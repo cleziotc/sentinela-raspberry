@@ -262,11 +262,13 @@ function scheduleChrome(){
  const {spawnSync,execFileSync}=require('node:child_process')
  const os=require('node:os'),path=require('node:path')
  const chrome=['google-chrome','chromium'].find(bin=>spawnSync(bin,['--version']).status===0)
- if(!chrome||process.getuid?.()===0)return
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fm-schedule-'))
  try{
   const file=path.join(dir,'settings.html')
   const mock=`<script>
+  // As variáveis do cenário não podem ocupar o escopo global do painel.
+  (()=>{
+   window.addEventListener('error',e=>document.body.dataset.problem=e.message)
    const initialRows=${fs.readFileSync('presets.json','utf8')}.map(r=>({...r,agc:false,ppm:0,window:1}))
    const ports=initialRows.map((r,i)=>({port:'123456789abc:'+(i+1),path:'1-'+(i+1)}))
    window.confirm=()=>true
@@ -319,13 +321,16 @@ function scheduleChrome(){
      document.body.dataset.scheduled=String(ok)
     },100)
    },150)
+  })()
   </script>`
   const page=fs.readFileSync('admin.html','utf8').replaceAll('location.pathname',"'/configuracoes'")
+  new vm.Script(mock.split('<script>')[1].split('</script>')[0]+';\n'+page.split('<script>')[1].split('</script>')[0])
+  if(!chrome||process.getuid?.()===0)return
   fs.writeFileSync(file,page.replace('<script>',()=>mock+'<script>'))
   for(const size of ['390,850','1366,900']){
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=700','--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']})
-   assert(out.includes('data-scheduled="true"'),size+' '+out.match(/id="botMsg"[^>]*>[^<]*/)?.[0]+' '+out.match(/id="fatal"[^>]*>[^<]*/)?.[0])
+   assert(out.includes('data-scheduled="true"'),size+' '+out.match(/<body[^>]*>/)?.[0]+' '+out.match(/id="botMsg"[^>]*>[^<]*/)?.[0]+' '+out.match(/id="fatal"[^>]*>[^<]*/)?.[0])
    console.log('Chrome OK · microSD, usuários, quatro bots e seleção de emissoras · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
