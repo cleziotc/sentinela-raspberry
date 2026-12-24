@@ -220,19 +220,29 @@ async function adminTest(path){
   await ui.botForm.onsubmit({preventDefault(){}})
   assert.match(ui.botMsg.textContent,/pelo menos uma emissora/)
   assert.equal(calls.length,6)
+  assert.equal(ui.typeFilters.hidden,true)
+  assert(ui.tgType2audio.checked&&ui.tgType2silence.checked)
   ui.tgStation2.checked=ui.tgStation4.checked=true
+  ui.tgType2audio.checked=false
+  ui.tgType4rf.checked=false
   ui.botForm.oninput()
-  replies['/telegram']={...bot,bot_id:4,owner:'789',chat:'789',stations:[2,4]}
+  assert(!ui.typeRow2.hidden&&ui.typeRow1.hidden)
+  const types=JSON.parse(JSON.stringify(ctx.selectedTypes()))
+  replies['/telegram']={...bot,bot_id:4,owner:'789',chat:'789',stations:[2,4],alert_types:types}
   await ui.botForm.onsubmit({preventDefault(){}})
   assert.deepEqual(calls[6][1].stations,[2,4])
   assert.equal(calls[6][1].bot_id,4)
+  assert(!calls[6][1].alert_types[2].includes('audio')&&calls[6][1].alert_types[2].includes('silence'))
+  assert(!calls[6][1].alert_types[4].includes('rf')&&calls[6][1].alert_types[4].includes('audio'))
   assert.equal(ui.token.value,'')
   await ui.testBot.onclick()
   assert.deepEqual(calls[7],['/telegram/test',{bot_id:4}])
   ui.pickBot0.onclick()
+  assert(ui.tgType2audio.checked&&ui.tgType4rf.checked)
   assert.equal(ui.owner.value,'123')
   assert.equal(ui.dailyTime.value,'17:45')
   ui.pickBot3.onclick()
+  assert(!ui.tgType2audio.checked&&!ui.tgType4rf.checked)
   assert.equal(ui.owner.value,'789')
   assert(!ui.tgStation1.checked&&ui.tgStation2.checked&&!ui.tgStation3.checked&&ui.tgStation4.checked)
  }else{
@@ -284,7 +294,7 @@ function scheduleChrome(){
     if(url==='/settings')return {rows:initialRows,ports,bot:savedBot,bots,gains:[14.4],windows:[1],viewers:['teste']}
     if(url==='/viewers')return {viewers:['teste',JSON.parse(opts.body).name]}
     submission=JSON.parse(opts.body)
-    return {...savedBot,stations:submission.stations,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
+    return {...savedBot,stations:submission.stations,alert_types:submission.alert_types,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
    }})
    setTimeout(()=>{
     const el=id=>document.getElementById(id)
@@ -294,6 +304,8 @@ function scheduleChrome(){
     if(!el('alerts_group').checked||el('alerts_private').checked||!el('reports_group').checked)return
     el('tgStation2').click()
     el('tgStation3').click()
+    el('tgType1silence').click()
+    el('tgType4clip').click()
     el('alerts_private').click()
     el('reports_private').click()
     el('dailyTime').value='17:45'
@@ -307,6 +319,10 @@ function scheduleChrome(){
     setTimeout(()=>{
      const ok=stations?.length===4&&stations.every((r,i)=>r.enabled&&r.port===ports[i].port)&&submission?.daily_enabled&&submission.daily_time==='17:45'&&submission.token===''
       &&submission.bot_id===1&&submission.stations.join()==='1,4'
+      &&!submission.alert_types[1].includes('silence')&&submission.alert_types[4].includes('silence')
+      &&el('typeRow2').hidden&&!el('typeRow4').hidden&&!el('tgType4clip').checked
+      &&document.querySelectorAll('#botTypes fieldset:not([hidden]) input').length===14
+      &&Array.from(document.querySelectorAll('#botTypes fieldset:not([hidden]) label')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)
       &&document.querySelectorAll('#botPicker button').length===4
       &&document.querySelectorAll('#botStations input').length===4
       &&Array.from(document.querySelectorAll('#botStations label,#botPicker button')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)
@@ -331,7 +347,7 @@ function scheduleChrome(){
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=700','--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']})
    assert(out.includes('data-scheduled="true"'),size+' '+out.match(/<body[^>]*>/)?.[0]+' '+out.match(/id="botMsg"[^>]*>[^<]*/)?.[0]+' '+out.match(/id="fatal"[^>]*>[^<]*/)?.[0])
-   console.log('Chrome OK · microSD, usuários, quatro bots e seleção de emissoras · '+size)
+   console.log('Chrome OK · quatro bots e filtros de alerta por emissora · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

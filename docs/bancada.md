@@ -29,6 +29,10 @@ Em um Pi dedicado, somente se `lsusb -t` mostrar `dvb_usb_rtl28xxu` ocupando o r
 | Ligar com zero emissoras ativas | Painel orienta a configurar e nenhum SDR é aberto |
 | Ativar 1, 2, 3 e 4 canais | Medições e escuta correspondem à frequência de cada porta |
 | Selecionar 01, 02, 01 + 02 e 03 + 04 em quatro bots de teste | Alertas e normalizações do canal 01 chegam somente ao primeiro e ao terceiro bot |
+| Aplicar filtros diferentes para a mesma emissora em dois bots | Cada bot envia o alerta e o retorno apenas para o tipo escolhido |
+| Simular áudio baixo seguido de silêncio contínuo | O bot com os dois tipos envia uma abertura e um retorno. O bot apenas de silêncio avisa quando o silêncio é confirmado |
+| Disparar o mesmo tipo em duas emissoras com dois segundos de diferença | Cada uma recebe aviso imediato após a confirmação, com o próprio horário de início |
+| Normalizar e provocar outra falha no mesmo canal | O novo alerta não sofre bloqueio pela ocorrência anterior |
 | Consultar /status e /falhas no privado do segundo bot | O texto, o gráfico e os totais consideram apenas o canal 02 |
 | Reiniciar com quatro bots ativos | A seleção e os destinos de cada bot permanecem salvos |
 | Repetir ou omitir uma porta ativa | Salvamento recusado e vínculos anteriores preservados |

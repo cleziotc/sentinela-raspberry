@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.4**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.5**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.4 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.5 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -53,17 +53,26 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 
 ## Alertas pelo Telegram
 
-Ao atualizar, o bot já configurado aparece como **Bot 1** com os quatro canais marcados. Essa seleção mantém o comportamento anterior e inclui canais que você ativar no futuro. Os demais bots começam desligados. Revise o Bot 1 se quiser dividir os avisos entre equipes.
+A v0.1.5 preserva os bots, canais e destinos da v0.1.4. Os sete tipos de alerta começam marcados para cada canal. Se a instalação tinha apenas o bot das versões anteriores à v0.1.4, ele continua como Bot 1 com os quatro canais selecionados.
 
 1. Escolha **Bot 1**, **Bot 2**, **Bot 3** ou **Bot 4** e ative a opção desse bot. Cada posição ativa exige um bot diferente do BotFather. Evite usar o mesmo bot também no BTV.
 2. Envie `/start` ao bot em conversa privada. Informe o token e o ID do proprietário. Para manter um token já cadastrado, deixe o campo vazio. Se usar grupo, adicione o bot, confira a permissão para mensagens e fotos e informe o ID negativo.
 3. Em **Emissoras deste bot**, marque um ou mais canais. A seleção acompanha o número do canal após uma mudança de nome ou frequência. Um canal pode participar de vários bots. Um canal inativo pode ficar selecionado para uso futuro.
-4. Confira os destinos de alertas e normalizações. Se quiser, programe o relatório diário com horário de Brasília e destinos próprios. Salve o bot antes de trocar de posição. O botão **Testar Bot** envia uma mensagem de teste para cada destino ativo daquele bot.
-5. No privado do proprietário, use `/status`, `/ultimo` ou `/falhas`. Os comandos e os relatórios de 24 horas também respeitam os canais marcados, inclusive na soma dos tempos de falha.
+4. Em **Tipos de alerta por emissora**, marque os avisos desejados para cada canal deste bot. Escolha entre áudio baixo, possível silêncio, RF baixa, piloto de 19 kHz, RDS de 57 kHz, falha no receptor e saturação. Deixar todos desmarcados mantém a emissora nas consultas e relatórios sem avisos imediatos.
+5. Confira os destinos de alertas e normalizações. Se quiser, programe o relatório diário com horário de Brasília e destinos próprios. Salve o bot antes de trocar de posição. O botão **Testar Bot** envia uma mensagem de teste para cada destino ativo daquele bot.
+6. No privado do proprietário, use `/status`, `/ultimo` ou `/falhas`. Os comandos e os relatórios de 24 horas também respeitam os canais marcados, inclusive na soma dos tempos de falha.
 
 Por exemplo, a equipe da Classic Pan pode usar o Bot 1 apenas no canal 01 e a da Jovem Pan, o Bot 2 apenas no canal 02. A engenharia pode receber ambos pelo Bot 3. Se dois bots enviarem a mesma emissora ao mesmo grupo, o grupo receberá uma mensagem de cada bot.
 
-As filas de envio são separadas por bot e destino. Após restringir a seleção, avisos pendentes sem canal identificável da versão anterior são descartados para evitar envio indevido. Guarde em local privado os arquivos de configuração `telegram.json` e `telegram-2.json` a `telegram-4.json` em `/var/lib/monitor-rf`. Eles contêm tokens. Antes de reverter para uma versão anterior à v0.1.4, desative o Bot 1 se ele não puder receber todas as emissoras. As versões anteriores ignoram o filtro.
+### Quando o Telegram envia um aviso
+
+Cada ocorrência tem um identificador próprio. O sistema enfileira imediatamente uma abertura e a respectiva normalização por bot e destino, com os filtros atuais. Falhas distintas em duas emissoras continuam gerando dois avisos. Se a mesma emissora voltar a falhar depois da normalização, o novo alerta sai assim que o temporizador da medição confirmar a falha.
+
+Se áudio baixo evoluir para possível silêncio, o bot que já enviou o primeiro aviso não repete a abertura. Para receber apenas a confirmação de silêncio, deixe marcado **Possível silêncio** e desmarque **Áudio baixo**. A normalização acompanha o tipo de abertura daquele destino. A mudança de descrição de uma falha contínua do receptor segue a mesma regra. A tela, o histórico, as consultas e os relatórios mantêm as medições e os eventos dos canais selecionados, independentemente do filtro dos avisos.
+
+Se o Telegram recusar uma foto por formato ou permissão, o sistema tenta enviar o texto. Se a rede perder a confirmação, a fila tenta novamente sem enviar uma cópia em texto imediatamente. Uma entrega já aceita pelo Telegram cuja resposta se perdeu ainda pode ser repetida na tentativa seguinte.
+
+As filas de envio são separadas por bot e destino. Após restringir a seleção, avisos pendentes sem canal identificável da versão anterior são descartados para evitar envio indevido. Guarde em local privado os arquivos de configuração `telegram.json` e `telegram-2.json` a `telegram-4.json` em `/var/lib/monitor-rf`. Eles contêm tokens. A v0.1.4 ignora os filtros por tipo de alerta. Antes de reverter para uma versão anterior à v0.1.4, desative o Bot 1 se ele não puder receber todas as emissoras. As versões anteriores ignoram o filtro.
 
 ## Configurar o painel HDMI
 

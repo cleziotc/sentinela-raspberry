@@ -119,7 +119,12 @@ class Reports(unittest.TestCase):
             self.assertIn(b'\x89PNG',req.data)
             self.assertIn(b'A &amp; &lt;FM&gt;',req.data)
             self.assertNotIn(b'reply_markup',req.data)
-            open_url.side_effect=OSError()
+            open_url.side_effect=TimeoutError()
+            with self.assertRaises(TimeoutError):
+                monitor.deliver('fake',12,self.sent[-1],True)
+            api.assert_not_called()
+            open_url.side_effect=None
+            open_url.return_value.__enter__.return_value.read.return_value=b'{"ok":false}'
             monitor.deliver('fake',12,self.sent[-1],True)
             self.assertEqual(api.call_args.args[1],'sendMessage')
             self.assertIn('ALERTA',api.call_args.kwargs['text'])

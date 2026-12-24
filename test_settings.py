@@ -206,7 +206,9 @@ class Settings(unittest.TestCase):
         initial=json.loads(get('/settings'))['bots']
         self.assertEqual(len(initial),4)
         secret='543210:'+'t'*33
-        req=dict(bot_id=4,stations=[3,1],enabled=True,token=secret,owner='313',chat='')
+        kinds={'1':['audio','pilot'],'2':[],'3':['rf','clip'],'4':['sdr']}
+        req=dict(bot_id=4,stations=[3,1],enabled=True,token=secret,owner='313',chat='',alert_types=kinds)
+        get('/telegram',dict(req,alert_types={'1':['audio']}),status=400)
         get('/telegram',req,auth=False,status=401)
         get('/telegram',req,header=False,status=403)
         get('/telegram',dict(req,stations=[]),status=400)
@@ -217,6 +219,7 @@ class Settings(unittest.TestCase):
         bots=json.loads(get('/settings'))['bots']
         self.assertEqual(bots[:3],initial[:3])
         self.assertEqual(bots[3]['stations'],[1,3])
+        self.assertEqual(bots[3]['alert_types'],kinds)
         self.assertNotIn(secret,json.dumps(bots))
         get('/telegram/test',dict(bot_id=2),status=400)
         get('/telegram/test',dict(bot_id=5),status=400)

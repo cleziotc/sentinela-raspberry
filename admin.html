@@ -34,6 +34,17 @@ button.primary{background:#68eac3;color:#0b2530;border-color:transparent}button:
 #botHeading{margin-top:19px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:780px){#botPicker,#botStations{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#botStations label{padding:9px;gap:7px}}
 @media(max-width:390px){#botStations{grid-template-columns:1fr}}
+#botTypes{display:grid;gap:12px;margin:14px 0}
+#botTypes fieldset{border:1px solid #304559;background:#0c1827;padding:12px 14px;border-radius:12px}
+#botTypes legend{padding:0 7px;font-weight:700;font-size:14px;max-width:100%;overflow-wrap:anywhere}
+#botTypes legend small{padding-left:10px;font-weight:500;color:var(--green)}
+.typeList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.typeList label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:550;color:var(--muted);padding:8px 10px;background:#121f30;border:1px solid var(--line);border-radius:8px}
+.typeList label:has(input:checked){color:#e7fff7;border-color:#275651;background:#12302f}
+.typeList input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--green);cursor:pointer}
+@media(max-width:830px){.typeList{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#botTypes fieldset{padding:10px 8px}.typeList{gap:6px}.typeList label{padding:8px 6px;gap:6px;font-size:12px}}
+@media(max-width:340px){.typeList{grid-template-columns:1fr}}
 .destinations{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(72px,16%));align-items:center;margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0c1928}
 .destinations>*{padding:10px 12px}.destinations .col{background:#182a40;font-size:12px;font-weight:650;color:#c1d3e7}
 .destinations .center{text-align:center}.destinations .desc{font-size:14px;font-weight:600}
@@ -147,6 +158,12 @@ main nav a{padding:11px 0 12px}
 <p class="hint">Escolha uma ou mais emissoras. A seleção vale para alertas, normalizações, relatório diário e consultas no privado. A mesma emissora pode participar de vários bots.</p>
 <div id="botStations" role="group" aria-labelledby="botHeading"></div>
 <p class="hint" id="botScope"></p>
+<div id="typeFilters">
+ <h3>Tipos de alerta por emissora</h3>
+ <p class="hint">Marque os avisos que deseja receber neste bot. Cada alerta inclui a normalização correspondente. Sem tipos marcados, a emissora fica apenas nas consultas e nos relatórios.</p>
+ <div id="botTypes"></div>
+ <p class="hint">Se o áudio baixo evoluir para possível silêncio, o bot envia um único alerta. Para receber apenas o aviso de silêncio, desmarque Áudio baixo e mantenha Possível silêncio.</p>
+</div>
 <div class="schedule">
  <div>
   <label class="switch">Relatório diário · últimas 24 h<input type="checkbox" role="switch" id="dailyEnabled" aria-describedby="dailyHint"></label>
@@ -339,11 +356,31 @@ function dailyControls(){
     'Envio diário às '+time.value+' '+destination+', mesmo sem falhas.')
 }
 let bots=[],botIndex=0
+const typeNames={audio:'Áudio baixo',silence:'Possível silêncio',rf:'RF baixa',pilot:'Piloto 19 kHz',rds:'RDS 57 kHz',sdr:'Falha no receptor',clip:'Saturação'}
+function selectedTypes(){
+ const result={}
+ config.rows.forEach((_,i)=>{result[i+1]=Object.keys(typeNames).filter(key=>$('tgType'+(i+1)+key).checked)})
+ return result
+}
+function setupTypes(){
+ $('botTypes').innerHTML=config.rows.map((_,i)=>{
+  const n=i+1
+  const boxes=Object.entries(typeNames).map(([key,label])=>
+   `<label><input type="checkbox" id="tgType${n}${key}">${label}</label>`).join('')
+  return `<fieldset id="typeRow${n}"><legend><span id="typeTitle${n}"></span><small id="typeCount${n}"></small></legend><div class="typeList">${boxes}</div></fieldset>`
+ }).join('')
+}
 function selectedStations(){
  return config.rows.map((_,i)=>i+1).filter(n=>$('tgStation'+n).checked)
 }
 function stationLabels(){
+ const types=selectedTypes()
+ $('typeFilters').hidden=!selectedStations().length
  config.rows.forEach((r,i)=>{
+  const n=i+1, count=types[n].length
+  $('typeRow'+n).hidden=!$('tgStation'+n).checked
+  txt('typeTitle'+n,'0'+n+' · '+r.name)
+  txt('typeCount'+n,count?count+' de '+Object.keys(typeNames).length:'Sem alertas')
   txt('tgName'+(i+1),r.name)
   txt('tgInfo'+(i+1),'Canal 0'+(i+1)+' · '+num(r.mhz)+' MHz'+(r.enabled?'':' · Inativo'))
  })
@@ -355,6 +392,7 @@ function setupBots(data){
  bots=data.bots||(data.bot?[data.bot]:[])
  $('botPicker').innerHTML=bots.map((_,i)=>`<button type="button" id="pickBot${i}" aria-pressed="false">Bot ${i+1}<small id="botInfo${i}"></small></button>`).join('')
  $('botStations').innerHTML=config.rows.map((_,i)=>`<label><input type="checkbox" id="tgStation${i+1}"><span><b id="tgName${i+1}"></b><small id="tgInfo${i+1}"></small></span></label>`).join('')
+ setupTypes()
  bots.forEach((_,i)=>{
   $('pickBot'+i).onclick=()=>{
    if(i===botIndex||$('botFields').disabled)return
@@ -381,6 +419,10 @@ function fillBot(data){
  $('botFields').disabled=false
  $('enabled').checked=bot.enabled
  config.rows.forEach((_,i)=>$('tgStation'+(i+1)).checked=bot.stations?bot.stations.includes(i+1):!!bot.configured)
+ config.rows.forEach((_,i)=>{
+  const checked=bot.alert_types?.[i+1]??Object.keys(typeNames)
+  for(const key of Object.keys(typeNames))$('tgType'+(i+1)+key).checked=checked.includes(key)
+ })
  stationLabels()
  $('owner').value=bot.owner
  $('chat').value=bot.chat===bot.owner?'':bot.chat
@@ -620,7 +662,7 @@ async function init(){
   $('botFields').disabled=true
   txt('botMsg','Salvando…')
   try{
-   fillBot(await request('/telegram',{bot_id:botIndex+1,stations,token:$('token').value.trim(),enabled:$('enabled').checked,
+   fillBot(await request('/telegram',{bot_id:botIndex+1,stations,alert_types:selectedTypes(),token:$('token').value.trim(),enabled:$('enabled').checked,
      owner:$('owner').value.trim(),chat:$('chat').value.trim(),
      routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
      daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))

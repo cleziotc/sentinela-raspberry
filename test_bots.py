@@ -143,3 +143,110 @@ class MultiBot(unittest.TestCase):
             with patch('monitor.deliver') as d:
                 monitor.telegram(self.fm,'simulado',34567,stations=(2,))
                 self.assertNotIn('Classic Pan',d.call_args.args[2])
+
+    def types(self, *slots):
+        return {str(i+1): list(slots[i]) if i<len(slots) else [] for i in range(4)}
+
+    def feed(self, index, count, **levels):
+        for _ in range(count):
+            self.fm.channels[index].update(dict(self.ok,**levels))
+
+    def test_simultaneous_silence_separate_and_recurrence(self):
+        self.bots.configure(config(1,[1,2]))
+        self.feed(0,40,audio=-52.7)
+        first=self.flush()
+        self.assertEqual(len(first),1)
+        self.assertEqual(first[0][2].graphic['slot'],1)
+        self.feed(1,40,audio=-55.2)
+        self.feed(0,8)
+        self.feed(1,8)
+        self.feed(0,40,audio=-52.7)
+        self.feed(0,8)
+        events=[r[2].graphic for r in first+self.flush()]
+        self.assertEqual([(g['slot'],g['recovered']) for g in events],
+                         [(1,False),(2,False),(1,True),(2,True),(1,False),(1,True)])
+        self.assertNotEqual(events[0]['event_id'],events[4]['event_id'])
+
+    def test_escalation_one_alert_per_destination_and_matching_return(self):
+        for n,keys in enumerate((['audio','silence'],['audio'],['silence'],[]),1):
+            self.bots.configure(config(n,[1],alert_types=self.types(keys),
+                                       routes=dict(alerts=['private','group'],reports=[])))
+        self.feed(0,40,audio=-43)
+        opened=self.flush()
+        self.assertEqual(len(opened),4)
+        self.feed(0,40,audio=-55)
+        escalated=self.flush()
+        self.assertEqual(len(escalated),2)
+        self.assertTrue(all(x[0]==config(3,[1])['token'] for x in escalated))
+        self.assertIn('silêncio',self.fm.channels[0].active['audio'])
+        self.feed(0,8)
+        recovery=self.flush()
+        self.assertEqual(len(recovery),6)
+        for token,target,notice,_ in opened+escalated:
+            matches=[x[2] for x in recovery if x[:2]==(token,target)]
+            self.assertEqual(len(matches),1)
+            self.assertEqual(matches[0].graphic['label'],notice.graphic['label'])
+            self.assertIn(notice.graphic['label'],matches[0])
+            self.assertEqual(matches[0].graphic['event_id'],notice.graphic['event_id'])
+
+    def test_sdr_change_and_replay_after_queue_reopen(self):
+        self.bots.configure(config(1,[1]))
+        a=self.fm.channels[0]
+        a.fault('Sem leitura USB')
+        a.fault('Tempo esgotado')
+        a.fault('Sem leitura USB')
+        opening=self.flush()
+        self.assertEqual(len(opening),1)
+        restarted=monitor.Bots(self.home)
+        restarted.emit(opening[0][2])
+        self.assertEqual(self.flush(restarted),[])
+        a.update(self.ok)
+        end=self.flush()
+        self.assertEqual(len(end),1)
+        restarted.emit(end[0][2])
+        restarted.emit(opening[0][2])
+        self.assertEqual(self.flush(restarted),[])
+
+    def test_filters_by_channel_recheck_pending_and_keep_other_metrics(self):
+        filters=self.types(['rf'],['rds','pilot'],['clip'],['sdr'])
+        response,audit=self.bots.configure(config(1,[1,2,3,4],alert_types=filters))
+        self.assertIn('Canal 3 · Saturação',audit)
+        self.assertEqual(set(response['alert_types']['2']),{'rds','pilot'})
+        self.feed(0,40,rf=-60)
+        self.feed(1,40,pilot=-46,rds=-68,audio=-55)
+        self.feed(2,1,clip=.3)
+        self.fm.channels[3].fault('USB')
+        for i in range(4):
+            self.feed(i,8)
+        sent=self.flush(monitor.Bots(self.home))
+        self.assertEqual(len(sent),10)
+        self.assertEqual({(x.graphic['slot'],monitor.alert_category(x.graphic)) for _,_,x,_ in sent},
+                         {(1,'rf'),(2,'rds'),(2,'pilot'),(3,'clip'),(4,'sdr')})
+        self.feed(0,40,rf=-60)
+        self.bots.configure(config(1,[1,2,3,4],alert_types=self.types(['audio'])))
+        self.feed(0,8)
+        self.assertFalse(self.flush())
+        self.assertIn('Classic Pan',self.fm.command('/status'))
+        self.assertIn('RF baixa',str(self.fm.log))
+
+    def test_migration_and_invalid_type_selections(self):
+        legacy=config(1,[1,4])
+        self.bots.configure(legacy)
+        self.assertEqual(self.bots.public()[0]['alert_types'],self.types(*([monitor.ALERT_TYPES]*4)))
+        for bad in [None,[],{'1':['rf']},self.types(['rf','rf']),self.types(['invalid']),
+                    self.types([True]),dict(self.types(),**{'2':'rf'})]:
+            with self.assertRaises(monitor.BotSelectionError):
+                self.bots.configure(dict(legacy,alert_types=bad))
+        self.assertEqual(self.bots.public()[0]['stations'],[1,4])
+        self.bots.configure(dict(legacy,alert_types=self.types(['pilot'])))
+        self.bots.configure(legacy)
+        self.assertEqual(monitor.Bots(self.home).public()[0]['alert_types'],self.types(['pilot']))
+
+    def test_timeout_keeps_one_pending_until_success(self):
+        self.bots.configure(config(1,[1]))
+        self.fm.channels[0].fault('USB')
+        with patch('monitor.telegram_photo',side_effect=TimeoutError),self.assertRaises(TimeoutError):
+            self.bots.items[0].flush('group')
+        self.assertNotIn('sendMessage',[c.args[1] for c in self.api.call_args_list])
+        self.assertEqual(len(self.flush()),1)
+        self.assertEqual(self.flush(),[])

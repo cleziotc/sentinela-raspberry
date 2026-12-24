@@ -22,6 +22,7 @@ import ssl
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import parse_qsl
 from zoneinfo import ZoneInfo
@@ -39,6 +40,8 @@ def brasilia_now():
     return dt.datetime.now(BRASILIA)
 
 
+SILENCE = 'Possível silêncio em L+R'
+SATURATION = 'Possível saturação do conversor'
 LABELS = dict(audio='Áudio baixo', rf='RF baixa', pilot='Piloto baixo', rds='Energia RDS baixa')
 RF_KEYS = {'enabled','port','name','mhz','gain','agc','ppm','window'}
 RF_DEFAULTS = dict(agc=False, ppm=0, window=1)
@@ -167,7 +170,7 @@ class Incidents:
         row = self.rows.get(key)
         if row is None or row['end'] is not None:
             at = stamp()
-            row = dict(key=key, start=time.monotonic(), at=at, since=at[-8:], end=None, until=None)
+            row = dict(key=key, event_id=secrets.token_hex(16), start=time.monotonic(), at=at, since=at[-8:], end=None, until=None)
             self.rows[key] = row
         # Uma mudança de gravidade mantém o início da mesma falha.
         row['label'] = label
@@ -240,7 +243,8 @@ class Channel:
             lines.append('Atualização  '+at)
         # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
         trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
-        graphic = dict(type='event', slot=self.slot, title=title, key=key, at=at, recovered=recovered,
+        graphic = dict(type='event', slot=self.slot, event_id=row['event_id'],
+                       title=title, key=key, at=at, recovered=recovered,
                        label=row['label'], value=value, limit=limit, trace=trace,
                        duration=duration(seconds) if recovered else None)
         self.notify(Notice('\n'.join(lines),graphic))
@@ -261,7 +265,7 @@ class Channel:
             if self.history:
                 self.history.append(self.slot, self.p, values=[m['clip'] if k=='clip' else None
                                                               for k in appliance.METRICS])
-            self.fault('Possível saturação do conversor')
+            self.fault(SATURATION)
             return
         levels = {'sdr':1, 'rf':m['rf']}
         if 'rds_power' in m:
@@ -303,7 +307,7 @@ class Channel:
                 self.silent = self.silent+radio.STEP if low and value <= -50 else 0
             reading = f'{value:.1f} {unit(k)} · limite {limit} {unit(k)}'
             if k not in self.active and self.below[k] >= seconds:
-                label = 'Possível silêncio em L+R' if k == 'audio' and self.silent >= seconds else LABELS[k]
+                label = SILENCE if k == 'audio' and self.silent >= seconds else LABELS[k]
                 self.active[k] = label
                 self.incidents.begin(k, label)
                 self.event(k, 'alert', f'ALERTA · {label} por {seconds} s\n{reading}')
@@ -311,9 +315,9 @@ class Channel:
                 self.incidents.finish(k)
                 self.event(k, 'recovery', f'NORMALIZADO · {self.active.pop(k)}\n{reading}')
             elif k == 'audio' and self.active.get(k) == LABELS[k] and self.silent >= seconds:
-                self.active[k] = 'Possível silêncio em L+R'
+                self.active[k] = SILENCE
                 self.incidents.begin(k, self.active[k])
-                self.event(k, 'alert', f'ALERTA · Possível silêncio em L+R por {seconds} s\n{reading}')
+                self.event(k, 'alert', f'ALERTA · {SILENCE} por {seconds} s\n{reading}')
 
     def state(self):
         return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below)
@@ -795,11 +799,43 @@ class Queue:
                 db.execute('ALTER TABLE outbox ADD COLUMN graphic TEXT')
             if 'report_day' not in columns:
                 db.execute('ALTER TABLE outbox ADD COLUMN report_day TEXT')
+            db.execute('''CREATE TABLE IF NOT EXISTS notified(
+                event_id TEXT PRIMARY KEY, label TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0)''')
             db.execute('CREATE TABLE IF NOT EXISTS daily_report(id INTEGER PRIMARY KEY, day TEXT)')
             self.last_day = db.execute("SELECT coalesce(max(day),'') FROM daily_report").fetchone()[0]
 
-    def put(self, body, report_day=None):
+    def put(self, body, report_day=None, allowed=None):
+        graphic = getattr(body,'graphic',None)
         with sqlite3.connect(self.path) as db:
+            # Uma base por bot e destino. Gravar o marcador e o aviso na mesma transação.
+            if graphic and graphic.get('type')=='event' and graphic.get('event_id'):
+                ident = graphic['event_id']
+                db.execute('BEGIN IMMEDIATE')
+                if graphic['recovered']:
+                    opened = db.execute('SELECT label FROM notified WHERE event_id=? AND closed=0',
+                                        (ident,)).fetchone()
+                    if not opened:
+                        return False
+                    # O retorno acompanha o tipo que esse destino recebeu na abertura.
+                    if opened[0]!=graphic['label']:
+                        lines = str(body).split('\n')
+                        if len(lines)>3:
+                            lines[3] = opened[0]
+                        graphic = dict(graphic,label=opened[0])
+                        body = Notice('\n'.join(lines),graphic)
+                    db.execute('UPDATE notified SET closed=1 WHERE event_id=?',(ident,))
+                    if allowed and not allowed(body):
+                        return False
+                else:
+                    if allowed and not allowed(body):
+                        return False
+                    added = db.execute('INSERT OR IGNORE INTO notified(event_id,label) VALUES(?,?)',
+                                       (ident,graphic['label']))
+                    if not added.rowcount:
+                        return False
+                    db.execute('DELETE FROM notified WHERE closed=1 AND rowid <= (SELECT max(rowid)-4096 FROM notified)')
+            elif allowed and not allowed(body):
+                return False
             if report_day:
                 # A data e a mensagem entram na mesma transação, inclusive após reinício.
                 changed = db.execute('''INSERT INTO daily_report(id,day) VALUES(1,?)
@@ -807,7 +843,6 @@ class Queue:
                     WHERE daily_report.day<excluded.day''', (report_day,))
                 if not changed.rowcount:
                     return False
-            graphic = getattr(body,'graphic',None)
             db.execute('INSERT INTO outbox(body,graphic,report_day) VALUES (?,?,?)',
                        (str(body),json.dumps(graphic,separators=(',',':')) if graphic else None,report_day))
             db.execute('DELETE FROM outbox WHERE id <= (SELECT max(id)-500 FROM outbox)')
@@ -822,6 +857,7 @@ class Queue:
     def cancel_alerts(self):
         with sqlite3.connect(self.path) as db:
             db.execute('DELETE FROM outbox WHERE report_day IS NULL')
+            db.execute('DELETE FROM notified')
 
     def flush(self, send, alerts=True, reports=True, allowed=None):
         with sqlite3.connect(self.path) as db:
@@ -832,6 +868,9 @@ class Queue:
                 notice = Notice(body,json.loads(graphic)) if graphic else body
                 if allowed is None or allowed(notice):
                     send(notice)
+                elif graphic and notice.graphic.get('event_id') and not notice.graphic.get('recovered'):
+                    # Um aviso descartado antes do envio não deve gerar um retorno isolado.
+                    db.execute('UPDATE notified SET closed=1 WHERE event_id=?',(notice.graphic['event_id'],))
                 db.execute('DELETE FROM outbox WHERE id=?', (idx,))
                 db.commit()
             return len(rows) == 5
@@ -1045,6 +1084,10 @@ def draw_event(c,g,accent):
         c.text(165+191*j-(34 if 0<j<4 else 0),545,label,21,MUTED,False,j==4)
 
 
+class PhotoRejected(Exception):
+    """Falha confirmada pelo Telegram. É possível tentar enviar somente o texto."""
+
+
 def telegram_photo(token, image, fields):
     boundary = secrets.token_hex(20)
     parts = []
@@ -1055,9 +1098,17 @@ def telegram_photo(token, image, fields):
                   image,f'\r\n--{boundary}--\r\n'.encode()])
     req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendPhoto',
             b''.join(parts), {'Content-Type':'multipart/form-data; boundary='+boundary})
-    with urllib.request.urlopen(req, timeout=12) as response:
-        if not json.load(response).get('ok'):
-            raise ValueError('Imagem recusada')
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            status = json.load(response).get('ok')
+            if status is False:
+                raise PhotoRejected()
+            if status is not True:
+                raise OSError('Envio de imagem sem confirmação.')
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400,403,413):
+            raise PhotoRejected() from None
+        raise
 
 
 def deliver(token, target, notice, private=False):
@@ -1070,11 +1121,17 @@ def deliver(token, target, notice, private=False):
     graphic = getattr(notice,'graphic',None)
     if graphic and len(notice.encode('utf-16-le')) <= 2048:
         try:
-            telegram_photo(token, render(graphic), dict(fields,caption=caption))
-            return
+            image = render(graphic)
         except Exception as exc:
-            # Imagens bloqueadas no grupo ou bibliotecas indisponíveis no aparelho.
             print('Envio em texto:',type(exc).__name__,flush=True)
+        else:
+            try:
+                telegram_photo(token, image, dict(fields,caption=caption))
+                return
+            except PhotoRejected:
+                pass
+            # Se a resposta se perdeu, a foto pode ter chegado. A fila controla a
+            # nova tentativa sem disparar uma segunda mensagem de texto imediata.
     tg_api(token,'sendMessage', text=caption, **fields)
 
 
@@ -1114,6 +1171,37 @@ def selection(cfg):
     return tuple(cfg.get('stations',CHANNELS))
 
 
+ALERT_TYPES = dict(audio='Áudio baixo', silence='Possível silêncio', rf='RF baixa',
+                   pilot='Piloto 19 kHz', rds='RDS 57 kHz', sdr='Falha no receptor',
+                   clip='Saturação')
+
+
+def alert_category(graphic):
+    key = graphic.get('key')
+    if key=='audio' and graphic.get('label')==SILENCE:
+        return 'silence'
+    if key=='sdr' and graphic.get('label')==SATURATION:
+        return 'clip'
+    return key
+
+
+def alert_types(cfg):
+    # A v0.1.4 não possuía filtro de tipos. Preservar todos até o primeiro ajuste.
+    saved = cfg.get('alert_types',{})
+    return {str(n):list(saved.get(str(n),ALERT_TYPES)) for n in CHANNELS}
+
+
+def validate_alert_types(value):
+    if not isinstance(value,dict) or set(value)!={str(n) for n in CHANNELS}:
+        raise BotSelectionError('Confira os tipos de alerta das quatro emissoras.')
+    for keys in value.values():
+        if (not isinstance(keys,list) or len(keys)>len(ALERT_TYPES)
+                or any(not isinstance(k,str) or k not in ALERT_TYPES for k in keys)
+                or len(keys)!=len(set(keys))):
+            raise BotSelectionError('Seleção de tipos de alerta inválida.')
+    return {slot:[k for k in ALERT_TYPES if k in keys] for slot,keys in value.items()}
+
+
 def permitted(cfg, body):
     """Reavalia a fila após edições, inclusive avisos anteriores à migração."""
     graphic = getattr(body,'graphic',None) or {}
@@ -1121,7 +1209,13 @@ def permitted(cfg, body):
     if graphic.get('type')=='daily':
         return tuple(graphic.get('stations',CHANNELS)) == selected
     slot = graphic.get('slot')
-    return slot in selected if slot is not None else selected == CHANNELS
+    if slot is None:
+        # Avisos antigos sem identificação só são seguros na seleção integral.
+        return selected==CHANNELS and all(len(v)==len(ALERT_TYPES) for v in alert_types(cfg).values())
+    if slot not in selected:
+        return False
+    keys = cfg.get('alert_types',{}).get(str(slot),ALERT_TYPES)
+    return alert_category(graphic) in keys
 
 
 class Bot:
@@ -1147,7 +1241,7 @@ class Bot:
 
     def public(self):
         c = self.config
-        return dict(bot_id=self.number, owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
+        return dict(bot_id=self.number, alert_types=alert_types(c), owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
                     stations=list(selection(c)) if c['token'] or 'stations' in c else [],
                     daily_enabled=c.get('daily_enabled',False), routes=routes(c),
                     daily_time=c.get('daily_time',DEFAULT_DAILY_TIME),
@@ -1164,6 +1258,7 @@ class Bot:
                 or any(type(slot) is not int or slot not in CHANNELS for slot in selected)
                 or len(set(selected))!=len(selected) or (req.get('enabled') and not selected)):
             raise BotSelectionError('Selecione pelo menos uma emissora para ativar o bot.')
+        filters = validate_alert_types(req.pop('alert_types')) if 'alert_types' in req else old.get('alert_types')
         fields = {'enabled','owner','chat','token'}
         timed = fields | {'daily_enabled','daily_time'}
         if not isinstance(req,dict) or set(req) not in (fields,timed,timed|{'routes'}):
@@ -1185,6 +1280,8 @@ class Bot:
             raise ValueError('Use o ID privado do proprietário e, opcionalmente, um ID de grupo negativo.')
         cfg = dict(enabled=req['enabled'],token=token,owner=owner,chat=chat,
                    daily_enabled=daily and req['enabled'],daily_time=hour)
+        if filters is not None:
+            cfg['alert_types'] = filters
         if explicit or 'stations' in old:
             cfg['stations'] = sorted(selected)
         if cfg['enabled'] and token:
@@ -1254,7 +1351,7 @@ class Bot:
         added = False
         for k in keys:
             try:
-                if self.queues[k].put(body,report_day=day):
+                if self.queues[k].put(body,report_day=day,allowed=lambda item:permitted(self.config,item)):
                     self.wake[k].set()
                     added = True
             except (OSError,sqlite3.Error) as exc:
@@ -1307,7 +1404,10 @@ class Bot:
 
     def emit(self, body):
         with self.lock:
-            if self.queues and permitted(self.config,body):
+            graphic = getattr(body,'graphic',None) or {}
+            # Uma mudança de gravidade pode ter ocorrido desde o primeiro envio.
+            recovery = graphic.get('recovered') and graphic.get('event_id')
+            if self.queues and (recovery or permitted(self.config,body)):
                 self.enqueue(destinations(self.config,'alerts'),body)
 
     def flush(self, key):
@@ -1463,6 +1563,10 @@ def bot_detail(a, b):
     lines = []
     if selection(a)!=selection(b):
         lines.append('Canais · '+(', '.join(map(str,selection(b))) or 'nenhum'))
+    old_types, new_types = alert_types(a), alert_types(b)
+    for slot,keys in new_types.items():
+        if keys!=old_types[slot]:
+            lines.append(f'Canal {slot} · '+(', '.join(ALERT_TYPES[k] for k in keys) or 'sem alertas'))
     for k,label in [('enabled','Alertas'), ('daily_enabled','Relatório diário')]:
         if a.get(k,False) != b.get(k,False):
             lines.append(label+(' · desativado → ativo' if b[k] else ' · ativo → desativado'))
