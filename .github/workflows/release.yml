@@ -1,0 +1,68 @@
+name: Publicar release estável
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sentinela-raspberry-releases
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir versão, origem e notas
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$(cat VERSION)"
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
+            echo "Versão de bancada. Publicação ignorada."
+            exit 0
+          fi
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/tags/$tag" ]]
+          git merge-base --is-ancestor HEAD origin/main
+          test -s "docs/releases/$tag.md"
+          if git show-ref --quiet --verify "refs/tags/$tag"; then
+            test "$(git rev-list -1 "refs/tags/$tag")" = "$(git rev-parse HEAD)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.version.outputs.tag
+        with:
+          python-version: '3.12'
+      - name: Validar aplicação e pacote
+        if: steps.version.outputs.tag
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -p 'test_*.py' -v
+          node test_panel.cjs
+          python teste_fluxos.py
+          bash scripts/package.sh
+          (cd dist && sha256sum -c *.sha256)
+      - name: Publicar o pacote aprovado e conferir os dois anexos
+        if: steps.version.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          file="sentinela-raspberry-$TAG.tar.gz"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "FM Sentinela Raspberry $TAG" \
+              --notes-file "docs/releases/$TAG.md" "dist/$file" "dist/$file.sha256"
+          fi
+          gh release view "$TAG" --json isDraft,isPrerelease,assets | \
+            jq -e --arg a "$file" '(.isDraft or .isPrerelease | not) and ([.assets[].name] | contains([$a, $a+".sha256"]))'

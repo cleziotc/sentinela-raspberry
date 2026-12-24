@@ -1,0 +1,26 @@
+[Unit]
+Description=Monitor RF • aquisição contínua e painel
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+User=monitor-rf
+Group=monitor-rf
+SupplementaryGroups=plugdev
+WorkingDirectory=/var/lib/monitor-rf
+StateDirectory=monitor-rf
+RuntimeDirectory=monitor-rf
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+Environment=HOME=/var/lib/monitor-rf
+EnvironmentFile=/etc/monitor-rf/monitor.env
+ExecStart=/usr/bin/python3 -Bu /opt/monitor-rf/current/monitor.py --ethernet ${FM_ETH} --port 8443 --cert /etc/monitor-rf/panel.crt --key /etc/monitor-rf/panel.key --presets /var/lib/monitor-rf/local.json --live $FM_TELEGRAM
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

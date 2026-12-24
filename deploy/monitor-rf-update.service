@@ -1,0 +1,12 @@
+[Unit]
+Description=Monitor RF • versão estável e reversão
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/monitor-rf/updater.py
+TimeoutStartSec=5min
+ProtectSystem=strict
+ReadWritePaths=/opt/monitor-rf -/run/monitor-rf
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=true

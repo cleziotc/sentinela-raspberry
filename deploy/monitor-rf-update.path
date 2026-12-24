@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor RF • pedidos de atualização pela LAN
+
+[Path]
+PathExists=/run/monitor-rf/check
+PathExists=/run/monitor-rf/install
+PathExists=/run/monitor-rf/rollback
+Unit=monitor-rf-update.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,47 @@
+# Dados analíticos e logs
+
+O equipamento coleta mesmo sem uma página aberta. Em **Dados analíticos**, escolha uma emissora e uma janela de tempo. O nome, a frequência e o número do canal identificam a série. Se mudar o nome ou a sintonia, a série antiga continua disponível até os registros expirarem.
+
+A cada bloco de 250 ms, o serviço registra os níveis usados pelo painel. O gravador reúne mínimos, máximos, soma e quantidade por minuto. A média exibida é aritmética na unidade indicada, ponderada pela quantidade de blocos válidos. RDS é uma estimativa da energia na faixa de 57 kHz. Também aparecem o valor por bloco, o piso estimado e a proporção de amostras saturadas. Sob RF baixa, a coleta dos parâmetros derivados é suspensa. Na saturação do conversor só o diagnóstico de saturação entra no histórico.
+
+| Janela | Intervalo por ponto e por linha do CSV |
+| --- | --- |
+| 1 h, 6 h e 24 h | 1 minuto |
+| 7 dias | 10 minutos |
+| 30 dias | 30 minutos |
+| 90 dias | 90 minutos |
+
+Os gráficos preservam os extremos de cada intervalo. Toque ou mova o ponteiro para ler os valores. As lacunas indicam intervalos inteiros sem amostras válidas. Um ponto pode representar um intervalo parcial. O arquivo CSV usa ponto e vírgula e horário de Brasília. Os gráficos térmicos mostram a máxima e a faixa de variação. O CSV informa o horário do pico. As barras mantêm o pico móvel de 24 horas. A TV continua mostrando os sensores disponíveis.
+
+**Logs** permite combinar emissora, período, parâmetro e classificação. Alertas indicam quedas confirmadas pelos temporizadores. Falhas do receptor incluem perda de leitura e saturação. Normalizações registram o retorno. Uma evolução de áudio baixo para possível silêncio deixa outro registro. A lista mostra 50 ocorrências por página, com ordenação por horário. Os eventos transitórios do Monitor e da TV compartilham o mesmo relógio e a mesma prioridade.
+
+## Armazenamento no cartão
+
+- Em modo dedicado, o serviço grava níveis e eventos em `/var/lib/monitor-rf/local.history.sqlite`. Na simulação usa um arquivo separado, `local-simulation.demo.sqlite`. Não são gravados áudio nem amostras I/Q.
+- O gravador assíncrono solicita gravações a cada 30 segundos, na mudança de minuto e ao receber um evento. O último lote ainda em memória pode se perder em uma interrupção abrupta. Erros de gravação e perdas por fila cheia são sinalizados nas páginas de histórico.
+- `thermal.sqlite` mantém até 90 dias de dados dos sensores disponíveis.
+- A limpeza segue o relógio do Raspberry Pi, em ciclos de minuto. Verifique a sincronização de horário. A retenção é móvel, sem recuperação retroativa de eventos da versão anterior. A ocupação varia com as ocorrências. O SQLite reutiliza páginas liberadas.
+- As consultas exigem a autenticação da rede no equipamento instalado. A interface local do HDMI não oferece os endpoints de histórico.
+
+## Duração e relatório de 24 horas
+
+O monitor registra a duração em segundos inteiros do disparo confirmado à normalização confirmada. A contagem usa o mesmo relógio monotônico do HDMI. Um alarme das 15:12:22 às 15:12:37 dura 00:00:15. O atraso configurado antes do disparo fica fora do tempo registrado. Se áudio baixo evoluir para possível silêncio, o início é mantido.
+
+O proprietário pode enviar `/falhas` no privado. A janela é móvel, de 24 horas até o momento da consulta. O relatório inclui as ocorrências encerradas e as ativas. Os horários de início e as durações exibidos são limitados à janela. Cada página traz até cinco ocorrências. Use `/falhas 2`, `/falhas 3` e assim por diante. A consulta é refeita a cada comando.
+
+O gráfico mostra quantidade e duração por parâmetro para cada canal atual. Cada emissora soma os intervalos com pelo menos um alerta, sem sobreposições. O total geral aplica a mesma regra entre as emissoras, incluindo eventuais sintonias anteriores. Se áudio falha por 15 s e o piloto falha por 10 s dentro desses 15 s, o gráfico mostra os dois tempos, e o total registra 15 s. O tempo com alerta inclui falhas locais de recepção e não comprova que o transmissor ficou desligado. Períodos sem monitoramento não permitem afirmar que a recepção esteve normal.
+
+## Auditoria
+
+Em **Logs → Auditoria**, a conta administradora `fm` pode combinar conta, período, ação, resultado e ordem. A consulta inicial mostra as últimas 24 horas em horário de Brasília. Há 50 registros por página e atualização automática a cada 15 segundos. A aba **Eventos de RF** continua disponível para as contas de consulta. A saída HDMI fica fora da auditoria web.
+
+Cada linha identifica data, hora, conta, IP observado pelo servidor, ação, resultado e detalhes. Compare a referência de sessão para distinguir acessos simultâneos da mesma conta. Ela é aleatória e independente da credencial de acesso. O IP pode ser o de um intermediário. Contas compartilhadas só identificam a conta usada.
+
+- **Login** registra entradas, falhas de credenciais e o início do bloqueio temporário por excesso de tentativas. Em caso de falha, o nome é o informado na tentativa e a identidade não foi comprovada.
+- **Logout** indica uso do botão Sair. **Expiração** indica 15 minutos sem interação, mesmo quando a aba foi fechada. O servidor verifica a cada cinco segundos e usa o horário limite da sessão. A duração conta desde o login.
+- **Encerramento** identifica substituição por novo login, revogação por troca de senha ou exclusão da conta, limite de sessões e reinício do serviço. Neste último caso, o horário corresponde à detecção no início seguinte, sem estimar uma duração.
+- **Operação** inclui abertura das páginas, início e fim de escuta, acessos negados e erros nas solicitações administrativas. As consultas automáticas e as renovações de sessão ficam fora do diário. Rejeições sem sessão são agrupadas por IP e operação em janelas de 30 segundos.
+- **Configuração** mostra canal e valores anteriores e novos de sintonia, ganho, AGC, correção, janela de RDS, limites e temporizadores. Registra também conta criada, removida ou com senha redefinida, mudanças no Telegram, horário do relatório e teste de envio. O diário omite senhas, cookies, credenciais e IDs privados do bot.
+- **Atualizações** registra a solicitação de verificar, instalar ou reverter uma versão. Consulte o resultado final em **Atualizações**. A inicialização do serviço registra a versão em execução.
+
+O histórico começa na primeira inicialização. O arquivo local `/var/lib/monitor-rf/local.audit.sqlite` é separado do histórico das emissoras. A limpeza ocorre ao iniciar e a cada minuto de execução, com janela de 90 dias. Em caso de falha de gravação, o serviço emite um aviso e mantém a aquisição. A aba indica perdas detectadas desde a inicialização quando a consulta está disponível. O diário cobre operações pelo painel. Edições diretas via SSH e operações externas ao aplicativo ficam fora do escopo.

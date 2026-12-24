@@ -1,0 +1,1760 @@
+"""FM Sentinela • Raspberry Pi 5 • até quatro canais • Ethernet."""
+import argparse
+from http.cookies import SimpleCookie, CookieError
+import copy
+from collections import deque
+import contextlib
+import tempfile
+import datetime as dt
+import hashlib
+import hmac
+import html
+import queue
+import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import ssl
+import subprocess
+import threading
+import time
+import urllib.request
+from urllib.parse import parse_qsl
+from zoneinfo import ZoneInfo
+
+import radio
+import usb_radio
+import appliance
+
+ROOT = Path(__file__).resolve().parent
+BRASILIA = ZoneInfo('America/Sao_Paulo')
+DEFAULT_DAILY_TIME = '08:00'
+
+
+def brasilia_now():
+    return dt.datetime.now(BRASILIA)
+
+
+LABELS = dict(audio='Áudio baixo', rf='RF baixa', pilot='Piloto baixo', rds='Energia RDS baixa')
+RF_KEYS = {'enabled','port','name','mhz','gain','agc','ppm','window'}
+RF_DEFAULTS = dict(agc=False, ppm=0, window=1)
+
+
+def write_json(path, value):
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False, encoding='utf8') as f:
+        tmp = Path(f.name)
+        try:
+            json.dump(value, f, ensure_ascii=False, indent=2, allow_nan=False)
+            f.flush()
+            os.fsync(f.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def receiver(row):
+    return {k:row[k] for k in RF_KEYS}
+
+
+def tune(row):
+    return (row['mhz'], row['ppm'], row['enabled'], row['port'], 0 if row['agc'] else row['gain'])
+
+
+def overlay(rows, changes):
+    if not isinstance(changes, list) or len(changes) != len(rows) or any(
+            not isinstance(r,dict) or set(r) != RF_KEYS for r in changes):
+        raise ValueError('Informe os ajustes de todos os canais.')
+    return validate([dict(row, **c) for row,c in zip(rows, changes)])
+
+
+MINIMUM = dict(audio=-65, rf=-85, pilot=-65, rds=-75)
+MAXIMUM = dict(audio=0, rf=0, pilot=-10, rds=-15)
+
+
+def validate(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 4:
+        raise ValueError('Use de um a quatro canais')
+    assigned = set()
+    for p in rows:
+        if not isinstance(p, dict):
+            raise ValueError('Emissora inválida')
+        for k, v in RF_DEFAULTS.items():
+            p.setdefault(k, v)
+        name, mhz = p.get('name'), p.get('mhz')
+        if not isinstance(name,str) or not 1 <= len(name.strip()) <= 40 or not name.isprintable():
+            raise ValueError('Nome inválido. Use de 1 a 40 caracteres.')
+        p['name'] = name.strip()
+        if (type(mhz) not in (float,int) or not 76 <= mhz <= 108
+                or round(mhz,2) != mhz):
+            raise ValueError('Use de 76 a 108 MHz, com até duas casas decimais.')
+        if type(p['agc']) is not bool or type(p['ppm']) is not int or not -100 <= p['ppm'] <= 100:
+            raise ValueError('Confira o AGC e a correção em ppm.')
+        if type(p['window']) not in (float,int) or p['window'] not in radio.WINDOWS:
+            raise ValueError('Janela de RDS inválida.')
+        if type(p.get('enabled')) is not bool or not isinstance(p.get('port'), str):
+            raise ValueError('Confira a ativação e a porta de cada canal.')
+        if (p['enabled'] or p['port']) and not usb_radio.valid_port(p['port']):
+            raise ValueError('Selecione uma porta USB física para cada emissora ativa.')
+        if p['enabled']:
+            if p['port'] in assigned:
+                raise ValueError('Uma porta USB só pode atender uma emissora ativa.')
+            assigned.add(p['port'])
+        if type(p.get('gain')) not in (float, int) or not .9 <= p['gain'] <= 49.6:
+            raise ValueError('Ganho inválido')
+        for key in ['limits', 'delays']:
+            if not isinstance(p.get(key), dict) or p[key].keys() != LABELS.keys():
+                raise ValueError('Parâmetros incompletos')
+        for k in LABELS:
+            level, delay = p['limits'][k], p['delays'][k]
+            if type(level) is not int or not MINIMUM[k] <= level <= MAXIMUM[k]:
+                raise ValueError('Limite inválido')
+            if type(delay) is not int or not 1 <= delay <= 300:
+                raise ValueError('Tempo inválido')
+    return rows
+
+
+def stamp():
+    return dt.datetime.now().astimezone().strftime('%d/%m %H:%M:%S')
+
+
+def unit(k):
+    return 'dBFS' if k == 'rf' else 'dBr'
+
+
+HDMI_PRIORITY = ('sdr', 'rf', 'audio', 'pilot', 'rds')
+GREEN_SECONDS = 120
+WHITE_SECONDS = 900
+
+
+NAMES = dict(audio='Áudio',rf='RF',pilot='Piloto',rds='RDS estimado',sdr='Receptor')
+
+
+def number(value):
+    return f'{value:.1f}'.replace('.',',')
+
+
+def station_title(p):
+    freq = str(p['mhz']).replace('.',',')
+    return f"{p['name']} · {freq} MHz"
+
+
+def elapsed(row, now):
+    return max(0,int((row['end'] if row['end'] is not None else now)-row['start']))
+
+
+def duration(seconds):
+    return f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}'
+
+
+class Notice(str):
+    """Texto utilizável mesmo sem mídia. O desenho é feito na thread de envio."""
+    def __new__(cls, body, graphic=None):
+        item = super().__new__(cls,body)
+        item.graphic = graphic
+        return item
+
+
+class Incidents:
+    """Uma ocorrência por parâmetro. A tela pode reiniciar sem perder a contagem."""
+    def __init__(self):
+        self.rows = {}
+
+    def begin(self, key, label):
+        row = self.rows.get(key)
+        if row is None or row['end'] is not None:
+            at = stamp()
+            row = dict(key=key, start=time.monotonic(), at=at, since=at[-8:], end=None, until=None)
+            self.rows[key] = row
+        # Uma mudança de gravidade mantém o início da mesma falha.
+        row['label'] = label
+
+    def finish(self, key):
+        row = self.rows[key]
+        row.update(end=time.monotonic(), until=stamp()[-8:])
+
+    def visible(self, now):
+        items = []
+        for key, row in self.rows.items():
+            end = row['end']
+            if end is None:
+                state, priority, stop = 'active', HDMI_PRIORITY.index(key), now
+            else:
+                age = now - end
+                if age >= GREEN_SECONDS + WHITE_SECONDS:
+                    continue
+                state = 'recent' if age < GREEN_SECONDS else 'resolved'
+                priority, stop = -end, end
+            data = dict(key=key, label=row['label'], since=row['since'], until=row['until'],
+                        seconds=elapsed(row, stop), state=state)
+            items.append(((end is not None, priority), data))
+        return [item for _, item in sorted(items, key=lambda pair: pair[0])]
+
+
+class Channel:
+    def __init__(self, p, notify, slot=1, history=None):
+        self.slot, self.history = slot, history
+        self.p = p
+        self.notify = notify
+        self.generation = 0
+        self.audio = radio.AudioFeed()
+        self.rds = deque(maxlen=12)
+        self.m = None
+        self.at = None
+        self.error = None
+        self.incidents = Incidents()
+        self.trace = deque(maxlen=260)
+        self.active = {}
+        self.reset()
+
+    def reset(self):
+        self.rds.clear()
+        self.below = dict.fromkeys(LABELS, 0)
+        self.good = dict.fromkeys(LABELS, 0)
+        self.silent = 0
+
+    def event(self, key, kind, text):
+        row = self.incidents.rows[key]
+        now, at = time.monotonic(), stamp()
+        recovered = kind == 'recovery'
+        seconds = elapsed(row,now) if recovered else None
+        if self.history:
+            self.history.append(self.slot, self.p, event=(key,kind,text,seconds))
+        title = station_title(self.p)
+        state = '✅ NORMALIZADO' if recovered else '🔴 ALERTA'
+        lines = [f'{state}  ·  FM Sentinela', f'📻 {title}', '',
+                 row['label'] if recovered else text.split(' · ',1)[-1].split('\n')[0]]
+        limit = self.p['limits'].get(key)
+        value = self.m[key] if key!='sdr' else None
+        if value is not None:
+            lines.append(f'📊 {number(value)} {unit(key)}   ·   Limite {limit} {unit(key)}')
+        elif recovered:
+            lines.append('Receptor · leituras retomadas')
+        lines.append('🕒 Início  '+row['at'])
+        if recovered:
+            lines.extend(['🏁 Retorno  '+at, '⏱ Duração  '+duration(seconds)])
+        elif row['at']!=at:
+            lines.append('Atualização  '+at)
+        # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
+        trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
+        graphic = dict(type='event', title=title, key=key, at=at, recovered=recovered,
+                       label=row['label'], value=value, limit=limit, trace=trace,
+                       duration=duration(seconds) if recovered else None)
+        self.notify(Notice('\n'.join(lines),graphic))
+
+    def fault(self, text):
+        self.audio.stop()
+        self.trace.append((time.monotonic(),{'sdr':0}))
+        self.reset()
+        self.m = None
+        self.at = stamp()
+        if self.error != text:
+            self.incidents.begin('sdr', text)
+            self.event('sdr', 'fault', 'Receptor · ' + text)
+        self.error = text
+
+    def update(self, m):
+        if m['clip'] >= .1:
+            if self.history:
+                self.history.append(self.slot, self.p, values=[m['clip'] if k=='clip' else None
+                                                              for k in appliance.METRICS])
+            self.fault('Possível saturação do conversor')
+            return
+        levels = {'sdr':1, 'rf':m['rf']}
+        if 'rds_power' in m:
+            m = m.copy()
+            power = m.pop('rds_power')
+            m['rds_raw'] = m['rds']
+            if m['rf'] < self.p['limits']['rf'] or 'rf' in self.active:
+                self.rds.clear()
+            else:
+                self.rds.append(power)
+                count = int(self.p['window']/radio.STEP)
+                values = list(self.rds)[-count:]
+                m['rds'] = radio.db(sum(values)/len(values))
+        if m['rf'] >= self.p['limits']['rf'] and 'rf' not in self.active:
+            levels.update({k:m[k] for k in ('audio','pilot','rds')})
+        self.trace.append((time.monotonic(),levels))
+        if self.error:
+            self.incidents.finish('sdr')
+            self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
+        self.error = None
+        self.m = m
+        self.at = stamp()
+        if self.history:
+            suspend = m['rf'] < self.p['limits']['rf'] or 'rf' in self.active
+            self.history.append(self.slot, self.p, values=[
+                None if suspend and k not in ('rf','clip') else m.get(k)
+                for k in appliance.METRICS])
+        for k in ('rf', 'audio', 'pilot', 'rds'):
+            if k != 'rf' and (m['rf'] < self.p['limits']['rf'] or 'rf' in self.active):
+                self.below[k] = self.good[k] = 0
+                self.silent = 0
+                continue
+            limit, seconds = self.p['limits'][k], self.p['delays'][k]
+            value = m[k]
+            low = value < limit
+            self.below[k] = self.below[k]+radio.STEP if low else 0
+            self.good[k] = self.good[k]+radio.STEP if value >= limit+1 else 0
+            if k == 'audio':
+                self.silent = self.silent+radio.STEP if low and value <= -50 else 0
+            reading = f'{value:.1f} {unit(k)} · limite {limit} {unit(k)}'
+            if k not in self.active and self.below[k] >= seconds:
+                label = 'Possível silêncio em L+R' if k == 'audio' and self.silent >= seconds else LABELS[k]
+                self.active[k] = label
+                self.incidents.begin(k, label)
+                self.event(k, 'alert', f'ALERTA · {label} por {seconds} s\n{reading}')
+            elif k in self.active and self.good[k] >= 2:
+                self.incidents.finish(k)
+                self.event(k, 'recovery', f'NORMALIZADO · {self.active.pop(k)}\n{reading}')
+            elif k == 'audio' and self.active.get(k) == LABELS[k] and self.silent >= seconds:
+                self.active[k] = 'Possível silêncio em L+R'
+                self.incidents.begin(k, self.active[k])
+                self.event(k, 'alert', f'ALERTA · Possível silêncio em L+R por {seconds} s\n{reading}')
+
+    def state(self):
+        return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below)
+
+
+class Viewers:
+    """Contas de consulta locais. A conta fm continua fora deste cadastro."""
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.work = threading.BoundedSemaphore(2)
+        self.users = {}
+        self.available = True
+        try:
+            data = json.loads(path.read_text(encoding='utf8'))
+            if not isinstance(data, dict):
+                raise ValueError()
+            for name, row in data.items():
+                if (not self.valid_name(name) or not isinstance(row, dict)
+                        or not re.fullmatch('[a-f0-9]{32}', row.get('salt', ''))
+                        or not re.fullmatch('[a-f0-9]{64}', row.get('hash', ''))):
+                    raise ValueError()
+            self.users = data
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, RecursionError):
+            self.available = False
+            print('Cadastro de consulta indisponível. Verifique o arquivo de usuários.', flush=True)
+
+    @staticmethod
+    def valid_name(name):
+        return (isinstance(name, str) and name.casefold() != 'fm'
+                and bool(re.fullmatch(r'[\w.-]{1,48}', name)))
+
+    @staticmethod
+    def derive(secret, salt):
+        return hashlib.pbkdf2_hmac('sha256', secret, bytes.fromhex(salt), 600_000).hex()
+
+    def names(self):
+        with self.lock:
+            return sorted(self.users, key=str.casefold) if self.available else None
+
+    def change(self, data):
+        if not self.available:
+            raise ValueError('Cadastro de usuários indisponível.')
+        if not isinstance(data, dict) or not self.valid_name(data.get('name')):
+            raise ValueError('Use letras, números, ponto, hífen ou sublinhado. O nome fm é reservado.')
+        op, name = data.get('action'), data['name']
+        if op == 'remove' and set(data) == {'action', 'name'}:
+            row = None
+        elif op in ('create', 'reset') and set(data) == {'action', 'name', 'password'}:
+            secret = data['password']
+            if not isinstance(secret, str) or not secret or any(ch in secret for ch in '\r\n\0'):
+                raise ValueError('Informe a senha.')
+            salt = secrets.token_hex(16)
+            with self.work:
+                row = dict(salt=salt, hash=self.derive(secret.encode(), salt))
+        else:
+            raise ValueError('Dados de usuário inválidos.')
+        with self.lock:
+            if op == 'create':
+                if any(s.casefold() == name.casefold() for s in self.users):
+                    raise ValueError('Este usuário já existe. Use Trocar senha.')
+            elif name not in self.users:
+                raise ValueError('Usuário não encontrado. Recarregue a página.')
+            updated = self.users.copy()
+            if row is None:
+                del updated[name]
+            else:
+                updated[name] = row
+            write_json(self.path, updated)
+            self.users = updated
+            return sorted(updated, key=str.casefold)
+
+    def current(self, session):
+        name, row = session
+        with self.lock:
+            return self.users.get(name) is row
+
+    def authenticate(self, name, secret):
+        with self.lock:
+            row = self.users.get(name)
+        if row is None:
+            return None
+        with self.work:
+            good = hmac.compare_digest(self.derive(secret, row['salt']), row['hash'])
+        if good and self.current((name, row)):
+            return name, row
+        return None
+
+
+IDLE_SECONDS = 15 * 60
+WEB_PAGES = ('/', '/analiticos', '/logs', '/configuracoes', '/atualizacoes')
+
+
+class Sessions:
+    """Só a interação humana renova o prazo. As leituras e o áudio não o alteram."""
+    def __init__(self, password, viewers, audit=None):
+        self.password = password.encode()
+        self.viewers = viewers
+        self.audit = audit
+        self.lock = threading.Lock()
+        self.active = {}
+        self.failures = {}
+        self.rejections = {}
+
+    def rejected(self, address, action):
+        # Uma ocorrência por IP e operação a cada 30 s para requisições sem sessão.
+        if not self.audit:
+            return
+        now = time.monotonic()
+        with self.lock:
+            self.rejections = {k:t for k,t in self.rejections.items() if t > now}
+            key = (address, action)
+            if key in self.rejections:
+                return
+            self.rejections[key] = now+30
+        self.audit.record('(sem sessão)', address, 'Acesso', 'Negado', action+' · Requisição inválida ou sem sessão')
+
+    def _close(self, token, action, reason, now, ip=None):
+        s = self.active.pop(token, None)
+        if not s or not self.audit:
+            return
+        end = min(now, s['until'])
+        duration = max(0, int(end-s['start']))
+        detail = f'{reason} · Duração {duration//3600:02}:{duration//60%60:02}:{duration%60:02}'
+        self.audit.record(s['actor'], ip or s['ip'], action, 'Sucesso', detail,
+                          s['ref'], ts=time.time()-(now-end))
+
+    def _valid(self, token, now):
+        s = self.active.get(token)
+        if not s:
+            return None
+        if s['until'] <= now:
+            self._close(token, 'Expiração', '15 minutos de inatividade', now)
+        elif s['viewer'] and not self.viewers.current(s['viewer']):
+            self._close(token, 'Encerramento', 'Conta removida ou senha alterada', now)
+        else:
+            return s
+
+    def sweep(self):
+        with self.lock:
+            now = time.monotonic()
+            for token in list(self.active):
+                self._valid(token, now)
+
+    def watch(self):
+        while True:
+            time.sleep(5)
+            self.sweep()
+            if self.audit:
+                self.audit.maintain()
+
+    def login(self, name, secret, address, old):
+        now = time.monotonic()
+        actor = name if name == 'fm' or Viewers.valid_name(name) else '(inválida)'
+        with self.lock:
+            self.failures = {k:v for k,v in self.failures.items() if v[1] > now}
+            attempts, end = self.failures.get(address, (0, now+30))
+            self.failures[address] = (attempts+1, end)
+            if attempts >= 6:
+                if attempts == 6 and self.audit:
+                    self.audit.record(actor, address, 'Login', 'Negado', 'Limite de tentativas por IP')
+                return 429, None
+        admin = name == 'fm' and hmac.compare_digest(secret, self.password)
+        viewer = None
+        if not admin and self.viewers and Viewers.valid_name(name):
+            viewer = self.viewers.authenticate(name, secret)
+        self.sweep()
+        with self.lock:
+            if not admin and (not viewer or not self.viewers.current(viewer)):
+                if self.audit:
+                    self.audit.record(actor, address, 'Login', 'Falha', 'Credenciais inválidas')
+                return 401, None
+            self.failures.pop(address, None)
+            now = time.monotonic()
+            self._close(old, 'Encerramento', 'Novo login no navegador', now, address)
+            if len(self.active) >= 128:
+                oldest = min(self.active, key=lambda k:self.active[k]['until'])
+                self._close(oldest, 'Encerramento', 'Limite de sessões simultâneas', now)
+            token = secrets.token_urlsafe(32)
+            ref = secrets.token_hex(8)
+            self.active[token] = dict(viewer=viewer, page=secrets.token_urlsafe(18),
+                                      actor=name, ip=address, ref=ref, start=now, until=now+IDLE_SECONDS)
+            if self.audit:
+                self.audit.record(name, address, 'Login', 'Sucesso',
+                                  'Administrador' if admin else 'Consulta', ref)
+            return 200, token
+
+    def get(self, token, renew=False):
+        with self.lock:
+            now = time.monotonic()
+            s = self._valid(token, now)
+            if s and renew:
+                s['until'] = now+IDLE_SECONDS
+            return s
+
+    def logout(self, token, address=None):
+        with self.lock:
+            now = time.monotonic()
+            if self._valid(token, now):
+                self._close(token, 'Logout', 'Saída pelo painel', now, address)
+
+
+class Monitor:
+    def __init__(self, rows, emit, live=False, config=None, history=None):
+        self.history = history
+        self.lock = threading.RLock()
+        self.log = []
+        self.config = config
+        self.audit = appliance.Audit(config.with_suffix(
+            '.audit.sqlite' if live else '.demo-audit.sqlite')) if config else None
+        self.viewers = Viewers(config.with_suffix(".viewers.json")) if config else None
+        self.live = live
+        self.emit = emit
+        self.bot = None
+        self.rows = validate(rows)
+        # O arquivo de sintonia é separado do arquivo de limites e atrasos.
+        self.legacy = copy.deepcopy(rows)
+        self.rf_path = config.with_suffix('.receivers.json') if config else None
+        if self.rf_path and self.rf_path.exists():
+            self.rows = overlay(self.rows, json.loads(self.rf_path.read_text(encoding='utf8')))
+        self.channels = [Channel(p, self.note, i, history) for i,p in enumerate(self.rows, 1)]
+
+    def usb_devices(self):
+        if not self.live:
+            return {f'123456789abc:{i}':dict(port=f'123456789abc:{i}',path=f'Simulação {i}')
+                    for i in range(1,5)}
+        return usb_radio.inventory()
+
+    def receivers(self, changes):
+        with self.lock:
+            new = overlay(self.rows, changes)
+            needed = {p['port'] for p, old in zip(new, self.rows)
+                      if p['port'] and (p['port'] != old['port'] or (p['enabled'] and not old['enabled']))}
+            if needed and not needed.issubset(self.usb_devices()):
+                raise ValueError('Conecte o receptor e atualize a lista de portas antes de vinculá-lo.')
+            for p, prev in zip(new, self.rows):
+                if p['gain'] not in radio.GAINS and p['gain'] != prev['gain']:
+                    raise ValueError('Escolha um ganho válido do receptor.')
+            if self.rf_path:
+                write_json(self.rf_path, [receiver(r) for r in new])
+            changed = []
+            for i,(c,p) in enumerate(zip(self.channels,new)):
+                if tune(p) != tune(c.p):
+                    c.generation += 1
+                    c.audio.stop()
+                    c.audio = radio.AudioFeed()
+                    changed.append(i+1)
+                    c.at = c.m = c.error = None
+                    c.active.clear()
+                    c.incidents.rows.clear()
+                    c.trace.clear()
+                    c.reset()
+                elif p['window'] != c.p['window']:
+                    c.rds.clear()
+                    c.below['rds'] = c.good['rds'] = 0
+                c.p = p
+            self.rows = new
+            return changed
+
+    def note(self, body):
+        if not self.live:
+            body = Notice('SIMULAÇÃO · ' + body, getattr(body,'graphic',None))
+        self.log = [str(body)] + self.log[:49]
+        try:
+            self.emit(body)
+        except (OSError, sqlite3.Error) as exc:
+            print('Falha ao armazenar aviso', type(exc).__name__, body, flush=True)
+
+    def state(self, display=False, web=False):
+        with self.lock:
+            channels = [c.state() for c in self.channels]
+            if display or web:
+                now = time.monotonic()
+                for view, channel in zip(channels, self.channels):
+                    view['incidents'] = channel.incidents.visible(now)
+            return copy.deepcopy(dict(live=self.live, rows=self.rows,
+                                      log=[] if display or web else self.log, channels=channels))
+
+    def save(self, changes):
+        with self.lock:
+            if not isinstance(changes, list) or len(changes) != len(self.rows):
+                raise ValueError('Confira a quantidade de canais')
+            candidate = copy.deepcopy(self.rows)
+            for p, change in zip(candidate, changes):
+                if not isinstance(change, dict) or set(change) != {'limits','delays'}:
+                    raise ValueError('Dados inválidos')
+                p.update(change)
+            validate(candidate)
+            if self.config:
+                legacy = [dict(base,limits=r['limits'],delays=r['delays'])
+                          for base,r in zip(self.legacy,candidate)]
+                write_json(self.config, legacy)
+            for c, new in zip(self.channels, candidate):
+                for k in LABELS:
+                    if any(c.p[key][k] != new[key][k] for key in ('limits','delays')):
+                        c.below[k] = c.good[k] = 0
+                        if k == 'audio':
+                            c.silent = 0
+                c.p = new
+            self.rows = candidate
+
+    def command(self, text):
+        command, *args = text.split() or ['/start']
+        if command in ('/falhas','/falhas24h','/24h'):
+            page = int(args[0]) if args and re.fullmatch(r'[1-9][0-9]{0,5}',args[0]) else 1
+            return self.daily(page)
+        if command not in ('/status','/ultimo'):
+            return ('📡 FM Sentinela  ·  Consultas\n\n'
+                    '📊 /status   Leituras dos canais ativos\n'
+                    '🕘 /ultimo   Últimas medições\n'
+                    '📋 /falhas   Ocorrências e duração nas últimas 24 h')
+        with self.lock:
+            lines = ['📡 FM Sentinela  ·  '+('Monitor ao vivo' if self.live else 'SIMULAÇÃO')]
+            panels = []
+            for c in self.channels:
+                if not c.p['enabled']:
+                    continue
+                title = station_title(c.p)
+                alarm = c.error or c.active
+                icon = '🔴' if alarm else '🟢' if c.m else '⚪'
+                lines.append(f"\n{icon} {title}  ·  {c.at or 'iniciando'}")
+                levels = []
+                panels.append(dict(title=title, levels=levels, error=c.error, alarm=bool(alarm)))
+                if c.m is None:
+                    lines.append(c.error or 'Aguardando aquisição')
+                    continue
+                for k in LABELS:
+                    label = NAMES[k]
+                    if k != 'rf' and (c.below['rf'] or 'rf' in c.active):
+                        lines.append(label+' · leitura suspensa')
+                        continue
+                    state = c.active.get(k, '')
+                    if not state and c.below[k]:
+                        state = f"{c.below[k]:g}/{c.p['delays'][k]} s"
+                    levels.append([k,c.m[k],c.p['limits'][k],bool(state)])
+                    lines.append(f'{label}  {number(c.m[k])} {unit(k)} {state}'.rstrip())
+            if not panels:
+                return 'Nenhum canal ativo. Configure as portas USB no painel.'
+            return Notice('\n'.join(lines),dict(type='status', panels=panels, at=stamp()))
+
+    def daily(self, page):
+        if not self.history:
+            return '📋 FM Sentinela  ·  Histórico indisponível'
+        # Copia o estado rapidamente. A consulta SQLite e o desenho ficam fora da aquisição.
+        with self.lock:
+            now, tick = int(time.time()), time.monotonic()
+            stations, ongoing = [], []
+            for c in self.channels:
+                if not c.p['enabled']:
+                    continue
+                identity = (c.slot, c.p['name'], c.p['mhz'])
+                stations.append(identity)
+                for key, row in c.incidents.rows.items():
+                    if row['end'] is None:
+                        ongoing.append((*identity, key, now, elapsed(row,tick)))
+            barrier = appliance.HistoryCut()
+            try:
+                self.history.queue.put_nowait(barrier)
+            except queue.Full:
+                return '⚠️ Histórico ocupado. Tente /falhas novamente em instantes.'
+        if not barrier.wait(3) or barrier.last_id is None:
+            return '⚠️ Não foi possível confirmar a gravação. Tente /falhas novamente.'
+        try:
+            closed, partial = self.history.day(now,barrier.last_id,ongoing)
+        except sqlite3.Error:
+            return '⚠️ Histórico indisponível. Confira o armazenamento do sistema.'
+        return daily_notice(now, stations, closed, ongoing, page, partial or self.history.dropped)
+
+
+def union_seconds(ranges):
+    total, cursor = 0, float('-inf')
+    for start,end in sorted(ranges):
+        total += max(0,end-max(start,cursor))
+        cursor = max(cursor,end)
+    return total
+
+
+def occurrence_count(count):
+    return '1 ocorrência' if count==1 else f'{count} ocorrências'
+
+
+def daily_notice(now, stations, closed, ongoing, page=1, dropped=0):
+    start = now-86400
+    grouped = {s:[] for s in stations}
+    items, unknown = [], 0
+    for active, source in ((False,closed),(True,ongoing)):
+        for slot,name,mhz,key,end,seconds in source:
+            if seconds is None or seconds < 0:
+                unknown += 1
+                continue
+            identity = slot,name,mhz
+            begin = max(start,end-seconds)
+            grouped.setdefault(identity,[]).append((begin,end,key))
+            items.append((end,begin,identity,key,active))
+    items.sort(reverse=True)
+    def date(ts):
+        return dt.datetime.fromtimestamp(ts,BRASILIA).strftime('%d/%m %H:%M')
+    period = date(start)+' → '+date(now)
+    total = union_seconds((b,e) for e,b,*_ in items)
+    lines = ['📋 FM Sentinela  ·  Últimas 24 h',period,
+             f'⏱ Tempo com alerta  {duration(total)}',
+             f'{occurrence_count(len(items))}  ·  {len(ongoing)} em andamento']
+    if unknown or dropped:
+        lines.append('⚠️ Histórico parcial. Há registros incompletos.')
+    panels = []
+    for identity, events in grouped.items():
+        slot,name,mhz = identity
+        title = station_title(dict(name=name,mhz=mhz))
+        seconds = union_seconds((b,e) for b,e,_ in events)
+        if identity in stations:
+            lines.append(f'\n📻 {title}\n{occurrence_count(len(events))}  ·  {duration(seconds)}')
+            stats = []
+            for key in HDMI_PRIORITY:
+                spans = [(b,e) for b,e,k in events if k==key]
+                stats.append([key,len(spans),union_seconds(spans)])
+            panels.append(dict(title=title, stats=stats, total=duration(seconds)))
+    if len(grouped)>len(stations):
+        lines.append('O total inclui emissoras anteriores.')
+    if items:
+        pages = (len(items)+4)//5
+        page = min(page,pages)
+        lines.append(f'\nOcorrências  ·  {page}/{pages}')
+        for end,begin,(_,name,_),k,active in items[(page-1)*5:page*5]:
+            icon = '🔴' if active else '✅'
+            label = name if len(name)<=20 else name[:19]+'…'
+            when = dt.datetime.fromtimestamp(begin,BRASILIA).strftime('%d/%m %H:%M:%S')
+            lines.append(f'{icon} {when}  {label} · {NAMES[k]}  {duration(end-begin)}')
+        if page<pages:
+            lines.append(f'Mais ocorrências → /falhas {page+1}')
+    else:
+        lines.append('\nNenhuma falha com duração conhecida.' if unknown or dropped else '\n✅ Nenhuma falha registrada.')
+    lines.append('\nTempos recortados em 24 h, sem somar sobreposições.')
+    return Notice('\n'.join(lines),dict(type='daily', panels=panels, at=period,total=duration(total)))
+
+
+def worker(monitor, i):
+    c = monitor.channels[i]
+    demo = None if monitor.live else radio.inspect(radio.synthetic())
+    while True:
+        with monitor.lock:
+            preset, generation, audio = c.p, c.generation, c.audio
+            if demo and preset['enabled']:
+                c.update(demo)
+        if not preset['enabled'] or demo:
+            time.sleep(radio.STEP)
+            continue
+        port = preset['port']
+        try:
+            if port not in monitor.usb_devices():
+                raise OSError('Sem receptor na porta vinculada')
+            source = radio.stream(preset, audio)
+            with contextlib.closing(source) as stream:
+                for m in stream:
+                    with monitor.lock:
+                        if generation != c.generation:
+                            break
+                        c.update(m)
+        except (OSError, subprocess.SubprocessError, ValueError, RuntimeError) as exc:
+            with monitor.lock:
+                if generation != c.generation:
+                    continue
+                detail = f'Sem leitura do receptor na USB {port}'
+                if c.error != detail:
+                    print(f'Canal {i+1} · {detail} · {exc!r}', flush=True)
+                c.fault(detail)
+            time.sleep(3)
+
+
+class Queue:
+    """Somente o processo local usa a base. Uma conexão por transação."""
+    def __init__(self, path):
+        self.path = str(path)
+        with sqlite3.connect(self.path) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)')
+            columns = {r[1] for r in db.execute('PRAGMA table_info(outbox)')}
+            if 'graphic' not in columns:
+                db.execute('ALTER TABLE outbox ADD COLUMN graphic TEXT')
+            if 'report_day' not in columns:
+                db.execute('ALTER TABLE outbox ADD COLUMN report_day TEXT')
+            db.execute('CREATE TABLE IF NOT EXISTS daily_report(id INTEGER PRIMARY KEY, day TEXT)')
+            self.last_day = db.execute("SELECT coalesce(max(day),'') FROM daily_report").fetchone()[0]
+
+    def put(self, body, report_day=None):
+        with sqlite3.connect(self.path) as db:
+            if report_day:
+                # A data e a mensagem entram na mesma transação, inclusive após reinício.
+                changed = db.execute('''INSERT INTO daily_report(id,day) VALUES(1,?)
+                    ON CONFLICT(id) DO UPDATE SET day=excluded.day
+                    WHERE daily_report.day<excluded.day''', (report_day,))
+                if not changed.rowcount:
+                    return False
+            graphic = getattr(body,'graphic',None)
+            db.execute('INSERT INTO outbox(body,graphic,report_day) VALUES (?,?,?)',
+                       (str(body),json.dumps(graphic,separators=(',',':')) if graphic else None,report_day))
+            db.execute('DELETE FROM outbox WHERE id <= (SELECT max(id)-500 FROM outbox)')
+        if report_day:
+            self.last_day = report_day
+        return True
+
+    def cancel_reports(self):
+        with sqlite3.connect(self.path) as db:
+            db.execute('DELETE FROM outbox WHERE report_day IS NOT NULL')
+
+    def cancel_alerts(self):
+        with sqlite3.connect(self.path) as db:
+            db.execute('DELETE FROM outbox WHERE report_day IS NULL')
+
+    def flush(self, send, alerts=True, reports=True):
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute('''SELECT id,body,graphic FROM outbox WHERE
+                (report_day IS NULL AND ?) OR (report_day IS NOT NULL AND ?)
+                ORDER BY id LIMIT 5''', (alerts,reports)).fetchall()
+            for idx, body, graphic in rows:
+                send(Notice(body,json.loads(graphic)) if graphic else body)
+                db.execute('DELETE FROM outbox WHERE id=?', (idx,))
+                db.commit()
+            return len(rows) == 5
+
+
+def tg_api(token, method, **data):
+    req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method,
+                                 json.dumps(data).encode(), {'Content-Type':'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            result = json.load(r)
+        if result.get('ok'):
+            return result['result']
+    except Exception:
+        pass
+    raise ValueError('Telegram indisponível. Confira a conexão, o token, o chat e as permissões.') from None
+
+
+# O sistema HDMI já fornece Cairo. Carregamento tardio mantém o monitor e os
+# avisos em texto operantes em instalações sem a biblioteca gráfica.
+class Canvas:
+    def __init__(self, height):
+        from ctypes import CDLL, c_void_p as P, c_int as I, c_double as D, c_char_p as S
+        lib = CDLL('libcairo.so.2')
+        def bind(name,result,*args):
+            fn = getattr(lib,'cairo_'+name)
+            fn.argtypes, fn.restype = args,result
+            setattr(self,name,fn)
+        bind('image_surface_create',P,I,I,I)
+        bind('create',P,P)
+        bind('destroy',None,P)
+        bind('surface_destroy',None,P)
+        bind('surface_write_to_png',I,P,S)
+        bind('set_source_rgb',None,P,D,D,D)
+        bind('rectangle',None,P,D,D,D,D)
+        bind('fill',None,P)
+        bind('move_to',None,P,D,D)
+        bind('line_to',None,P,D,D)
+        bind('set_line_width',None,P,D)
+        bind('stroke',None,P)
+        bind('select_font_face',None,P,S,I,I)
+        bind('set_font_size',None,P,D)
+        bind('text_extents',None,P,S,P)
+        bind('show_text',None,P,S)
+        self.extents = (D*6)()
+        self.surface = self.image_surface_create(0,1000,height)
+        self.ctx = self.create(self.surface)
+
+    def close(self):
+        self.destroy(self.ctx)
+        self.surface_destroy(self.surface)
+
+    def png(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'graph.png'
+            if self.surface_write_to_png(self.surface,os.fsencode(path)):
+                raise OSError('Falha de desenho')
+            return path.read_bytes()
+
+    def color(self, value):
+        self.set_source_rgb(self.ctx,*[int(value[i:i+2],16)/255 for i in (0,2,4)])
+
+    def rect(self,x,y,w,h,color):
+        self.color(color)
+        self.rectangle(self.ctx,x,y,w,h)
+        self.fill(self.ctx)
+
+    def line(self,x,y,u,v,color,width=3):
+        self.color(color)
+        self.move_to(self.ctx,x,y)
+        self.line_to(self.ctx,u,v)
+        self.set_line_width(self.ctx,width)
+        self.stroke(self.ctx)
+
+    def text(self,x,y,text,size,color='f3f7ff',bold=True,right=False,limit=916):
+        self.color(color)
+        self.select_font_face(self.ctx,b'DejaVu Sans',0,int(bold))
+        self.set_font_size(self.ctx,size)
+        label = str(text)
+        def width():
+            self.text_extents(self.ctx,label.encode(),self.extents)
+            return self.extents[4]
+        while width()>limit and len(label)>1:
+            label = label[:-2]+'…'
+        self.move_to(self.ctx,x-width() if right else x,y)
+        self.show_text(self.ctx,label.encode())
+
+
+MINT, BLUE, RED, GOLD = '63efc0','8dcaff','ff7285','ffce76'
+MUTED, EDGE, BG, CARD = 'acc1d8','2b415b','091322','122338'
+
+
+def render(g):
+    event = g['type']=='event'
+    height = 610 if event else 230 + 350 * max(2,len(g['panels']))
+    c = Canvas(height)
+    try:
+        accent = RED if event and not g['recovered'] else MINT
+        c.rect(0,0,1000,height,BG)
+        c.rect(0,0,1000,7,accent)
+        for i,h in enumerate((15,32,49,25,12)):
+            c.rect(40+i*10,54-h/2,6,h,MINT)
+        c.text(106,65,'FM Sentinela',32)
+        c.text(960,64,g['at'],25,MUTED,False,True)
+        c.rect(40,96,920,2,EDGE)
+        if event:
+            draw_event(c,g,accent)
+        else:
+            daily = g['type']=='daily'
+            c.text(40,157,'Falhas em 24 horas' if daily else 'Monitor de transmissão',39)
+            if daily:
+                c.text(960,155,'Tempo com alerta   '+g['total'],27,GOLD,True,True)
+            for i,panel in enumerate(g['panels']):
+                draw_panel(c,panel,190+350*i,BLUE if i else MINT,daily)
+            footer = ('Barras por duração relativa ao maior tempo de cada canal.' if daily else
+                      'O traço vertical marca o limite de alerta de cada parâmetro.')
+            c.text(40,height-22,footer,23,MUTED,False)
+        return c.png()
+    finally:
+        c.close()
+
+
+def draw_panel(c,p,y,accent,daily):
+    c.rect(40,y,920,328,CARD)
+    c.rect(40,y,920,5,accent)
+    c.text(65,y+53,p['title'],32,limit=624)
+    badge = p['total'] if daily else ('ALERTA' if p['alarm'] else 'NORMAL' if p['levels'] else 'AGUARDANDO')
+    c.text(932,y+53,badge,26,RED if not daily and p['alarm'] else accent,True,True)
+    c.rect(65,y+74,868,2,EDGE)
+    if daily:
+        maximum = max(1,max(t for k,n,t in p['stats']))
+        for j,(key,count,seconds) in enumerate(p['stats']):
+            base = y+115+46*j
+            c.text(65,base,NAMES[key],25)
+            c.text(350,base,count,25,MUTED,True,True)
+            c.rect(380,base-16,365,12,EDGE)
+            c.rect(380,base-16,365*seconds/maximum,12,accent)
+            c.text(933,base,duration(seconds),26,right=True)
+        return
+    if not p['levels']:
+        c.text(65,y+183,p['error'] or 'Aguardando leitura',28,MUTED,limit=865)
+        return
+    for j,key in enumerate(LABELS):
+        base = y+122+57*j
+        c.text(65,base,NAMES[key],25)
+        item = next((r for r in p['levels'] if r[0]==key),None)
+        if not item:
+            c.text(933,base,'Suspenso',25,MUTED,False,True)
+            continue
+        _,value,limit,warning = item
+        lo,hi = MINIMUM[key],MAXIMUM[key]
+        def scaled(v):
+            return max(0,min(1,(v-lo)/(hi-lo)))
+        color = RED if warning else accent
+        for n in range(40):
+            c.rect(300+n*10,base-18,8,17,color if n<40*scaled(value) else EDGE)
+        c.rect(300+398*scaled(limit),base-25,3,31,'ffffff')
+        c.text(933,base,number(value)+' '+unit(key),26,color,True,True)
+
+
+def draw_event(c,g,accent):
+    c.text(40,156,g['title'],36,limit=598)
+    c.text(960,154,'NORMALIZADO' if g['recovered'] else 'EM ALERTA',30,accent,True,True)
+    c.text(40,210,g['label'],30,MUTED,limit=615)
+    if g['duration']:
+        c.text(960,210,'Duração   '+g['duration'],28,right=True)
+    c.rect(40,245,920,328,CARD)
+    key, samples = g['key'],g['trace']
+    binary = key=='sdr'
+    if binary:
+        lo,hi = 0,1
+        c.text(65,295,'Leitura do receptor',30,accent)
+        c.text(930,294,'Últimos 60 s',24,MUTED,False,True)
+    else:
+        units = unit(key)
+        limit = g['limit']
+        vals = [v for _,v in samples if v is not None]+[limit,g['value']]
+        lo,hi = int(min(vals))-3,int(max(vals))+3
+        c.text(65,295,NAMES[key]+'   '+number(g['value'])+' '+units,29,accent)
+        c.text(934,294,'Limite   '+str(limit)+' '+units,25,GOLD,True,True)
+    def ordinate(value):
+        return 492-144*(value-lo)/(hi-lo)
+    for i in range(3):
+        if binary and i==1:
+            continue
+        y = 348+i*72
+        label = ('OK' if not i else 'Falha') if binary else number(hi-i*(hi-lo)/2)
+        c.text(143,y+7,label,21,MUTED,False,True)
+        c.rect(165,y,764,2,EDGE)
+    if not binary:
+        for x in range(165,927,20):
+            c.rect(x,ordinate(limit),12,3,GOLD)
+    prev = None
+    for age,value in samples:
+        if value is None:
+            prev = None
+            continue
+        x,y = 929-age*764/60,ordinate(value)
+        if prev and x-prev[0] <= (42 if binary else 11):
+            if binary:
+                c.line(*prev,x,prev[1],accent,4)
+                c.line(x,prev[1],x,y,accent,4)
+            else:
+                c.line(*prev,x,y,accent,4)
+        else:
+            c.rect(x-3,y-3,6,6,accent)
+        prev = x,y
+    if prev:
+        c.rect(prev[0]-6,prev[1]-6,12,12,accent)
+    for j,label in enumerate(('−60 s','−45 s','−30 s','−15 s','Evento')):
+        c.text(165+191*j-(34 if 0<j<4 else 0),545,label,21,MUTED,False,j==4)
+
+
+def telegram_photo(token, image, fields):
+    boundary = secrets.token_hex(20)
+    parts = []
+    for key, value in fields.items():
+        val = json.dumps(value) if isinstance(value,dict) else str(value)
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{val}\r\n'.encode())
+    parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="sentinela.png"\r\nContent-Type: image/png\r\n\r\n'.encode(),
+                  image,f'\r\n--{boundary}--\r\n'.encode()])
+    req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendPhoto',
+            b''.join(parts), {'Content-Type':'multipart/form-data; boundary='+boundary})
+    with urllib.request.urlopen(req, timeout=12) as response:
+        if not json.load(response).get('ok'):
+            raise ValueError('Imagem recusada')
+
+
+def deliver(token, target, notice, private=False):
+    # A legenda é segura inclusive com caracteres especiais nos nomes de emissoras.
+    title, _, body = str(notice).partition('\n')
+    caption = ('<b>'+html.escape(title)+'</b>\n'+html.escape(body)).strip()
+    fields = dict(chat_id=target, parse_mode='HTML')
+    if private:
+        fields['reply_markup'] = dict(keyboard=[['/status','/falhas']],resize_keyboard=True)
+    graphic = getattr(notice,'graphic',None)
+    if graphic and len(notice.encode('utf-16-le')) <= 2048:
+        try:
+            telegram_photo(token, render(graphic), dict(fields,caption=caption))
+            return
+        except Exception as exc:
+            # Imagens bloqueadas no grupo ou bibliotecas indisponíveis no aparelho.
+            print('Envio em texto:',type(exc).__name__,flush=True)
+    tg_api(token,'sendMessage', text=caption, **fields)
+
+
+TARGETS = {'private':'Privado', 'group':'Grupo'}
+
+
+def routes(cfg):
+    """Configurações anteriores usavam só o grupo, quando preenchido."""
+    if 'routes' in cfg:
+        return cfg['routes']
+    target = 'group' if cfg.get('chat') and cfg['chat'] != cfg['owner'] else 'private'
+    return dict(alerts=[target], reports=[target])
+
+
+def destinations(cfg, kind=None):
+    if not cfg['enabled']:
+        return {}
+    selected = routes(cfg)
+    return {k: int(cfg['owner'] if k == 'private' else cfg['chat']) for k in TARGETS
+            if (kind != 'reports' and k in selected['alerts']) or
+               (kind != 'alerts' and cfg.get('daily_enabled') and k in selected['reports'])}
+
+
+def first_day(cfg, target):
+    return cfg.get('report_from', {}).get(target, cfg.get('daily_from', ''))
+
+
+class Bot:
+    """Um leitor de comandos e uma fila persistente por destinatário."""
+    def __init__(self, folder, token='', owner=''):
+        self.folder = folder
+        self.path = folder/'telegram.json'
+        self.lock = threading.Lock()
+        self.signal = threading.Event()
+        self.reschedule = threading.Event()
+        self.wake = {k:threading.Event() for k in TARGETS}
+        self.message = ''
+        self.config = dict(token=token, owner=owner, chat=owner, enabled=bool(token and owner))
+        if self.path.exists():
+            self.config = json.loads(self.path.read_text(encoding='utf8'))
+        self.queues = self.outboxes(self.config)
+
+    def outboxes(self, cfg):
+        return {k:Queue(self.folder / f'.fm-sentinela-{dest}.sqlite')
+                for k,dest in destinations(cfg).items()}
+
+    def public(self):
+        c = self.config
+        return dict(owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
+                    daily_enabled=c.get('daily_enabled',False), routes=routes(c),
+                    daily_time=c.get('daily_time',DEFAULT_DAILY_TIME),
+                    configured=bool(c['token']), message=self.message)
+
+    def configure(self, req):
+        fields = {'enabled','owner','chat','token'}
+        timed = fields | {'daily_enabled','daily_time'}
+        if not isinstance(req,dict) or set(req) not in (fields,timed,timed|{'routes'}):
+            raise ValueError('Informe os dados do bot.')
+        if type(req['enabled']) is not bool or any(not isinstance(req[k],str) for k in ('token','owner','chat')):
+            raise ValueError('Dados do bot inválidos.')
+        old = self.config
+        daily = req.get('daily_enabled',old.get('daily_enabled',False))
+        hour = req.get('daily_time',old.get('daily_time',DEFAULT_DAILY_TIME))
+        if (type(daily) is not bool or not isinstance(hour,str)
+                or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',hour)):
+            raise ValueError('Horário inválido.')
+        token = req['token'].strip() or old['token']
+        owner = req['owner'].strip()
+        chat = req['chat'].strip() or owner
+        if token and not re.fullmatch(r'[0-9]{5,16}:[a-zA-Z0-9_-]{25,100}',token):
+            raise ValueError('Formato do token inválido.')
+        if ((owner and not re.fullmatch('[1-9][0-9]{0,15}',owner)) or
+                (chat and chat != owner and not re.fullmatch('-[1-9][0-9]{0,15}',chat))):
+            raise ValueError('Use o ID privado do proprietário e, opcionalmente, um ID de grupo negativo.')
+        cfg = dict(enabled=req['enabled'],token=token,owner=owner,chat=chat,
+                   daily_enabled=daily and req['enabled'],daily_time=hour)
+        if 'routes' in req:
+            selected = req['routes']
+            if not isinstance(selected,dict) or set(selected) != {'alerts','reports'}:
+                raise ValueError('Destinos inválidos.')
+            for items in selected.values():
+                if (not isinstance(items,list) or any(not isinstance(k,str) or k not in TARGETS for k in items)
+                        or len(items) != len(set(items)) or ('group' in items and chat==owner)):
+                    raise ValueError('Destinos inválidos.')
+            cfg['routes'] = selected
+        elif 'routes' in old and old['chat']==chat and old['owner']==owner:
+            cfg['routes'] = old['routes']
+        if cfg['enabled'] and (not owner or not token or not destinations(cfg)
+                               or (daily and not routes(cfg)['reports'])):
+            raise ValueError('Confira o proprietário, o token e os destinos.')
+        # A validação de rede não segura a trava usada pela aquisição.
+        current = destinations(cfg)
+        previous = destinations(old)
+        same_bot = old['enabled'] and token==old['token']
+        new_chats = [dest for k,dest in current.items() if not same_bot or previous.get(k)!=dest]
+        if new_chats:
+            tg_api(token,'getMe')
+            for dest in new_chats:
+                tg_api(token,'getChat',chat_id=dest)
+        reports = destinations(cfg,'reports')
+        if reports:
+            now = brasilia_now()
+            first = (now.date()+dt.timedelta(days=int(now.strftime('%H:%M')>hour))).isoformat()
+            was = destinations(old,'reports')
+            cfg['report_from'] = {
+                k: (first_day(old,k) or first) if was.get(k)==dest and old.get('daily_time')==hour else first
+                for k,dest in reports.items()}
+            cfg['daily_from'] = cfg['report_from'].get('group',cfg['report_from'].get('private'))
+        with self.lock:
+            queues = self.outboxes(cfg)
+            alerts = destinations(cfg,'alerts')
+            # Falha na gravação não deve descartar avisos da configuração anterior.
+            write_json(self.path,cfg)
+            known = {previous[k]:q for k,q in self.queues.items()}
+            known.update({current[k]:q for k,q in queues.items()})
+            for dest,q in known.items():
+                try:
+                    if dest not in reports.values():
+                        q.cancel_reports()
+                    if cfg['enabled'] and dest not in alerts.values():
+                        q.cancel_alerts()
+                except sqlite3.Error as exc:
+                    print('Falha ao limpar fila do Telegram',type(exc).__name__,flush=True)
+            self.queues = queues
+            self.message = 'Configuração salva.' if queues else 'Envio desativado.'
+            self.config = cfg
+            self.signal.set()
+            self.reschedule.set()
+            for event in self.wake.values():
+                event.set()
+        return self.public()
+
+    def enqueue(self, keys, body, day=None):
+        added = False
+        for k in keys:
+            try:
+                if self.queues[k].put(body,report_day=day):
+                    self.wake[k].set()
+                    added = True
+            except (OSError,sqlite3.Error) as exc:
+                print('Falha na fila do Telegram',TARGETS[k],type(exc).__name__,flush=True)
+        return added
+
+    def schedule_once(self, monitor, now):
+        """Registra no máximo um relatório por data local e destino."""
+        today = now.date().isoformat()
+        with self.lock:
+            c = self.config
+            if not c.get('daily_enabled') or now.strftime('%H:%M')<c['daily_time']:
+                return False
+            due = [k for k in destinations(c,'reports')
+                   if today>=first_day(c,k) and today>self.queues[k].last_day]
+        if not due:
+            return False
+        notice = monitor.daily(1)
+        if not isinstance(notice,Notice):
+            return False
+        with self.lock:
+            return self.config is c and self.enqueue(due,notice,today)
+
+    def schedule(self, monitor):
+        while True:
+            self.reschedule.clear()
+            try:
+                self.schedule_once(monitor,brasilia_now())
+            except (OSError,sqlite3.Error) as exc:
+                print('Relatório diário pendente:',type(exc).__name__,flush=True)
+            self.reschedule.wait(5 if self.config.get('daily_enabled') else None)
+
+    def test(self):
+        c = self.config
+        if not c['enabled']:
+            raise ValueError('Ative e salve o bot antes de testar.')
+        status = {}
+        for k,dest in destinations(c).items():
+            try:
+                deliver(c['token'],dest, '✅ FM Sentinela  ·  Teste de alertas\n'
+                        +stamp()+'\n\n🔔 Canal de notificações conectado.\n'
+                        'Consultas no privado do proprietário · /status e /falhas', k=='private')
+                status[k] = True
+            except (OSError,ValueError):
+                status[k] = False
+        return dict(tests=status)
+
+    def emit(self, body):
+        with self.lock:
+            if not self.queues:
+                print(body,flush=True)
+            else:
+                self.enqueue(destinations(self.config,'alerts'),body)
+
+    def flush(self, key):
+        with self.lock:
+            cfg = self.config
+            q = self.queues.get(key)
+        if not q:
+            return False
+        dest = destinations(cfg)[key]
+
+        def send(text):
+            if self.config is not cfg:
+                raise InterruptedError()
+            deliver(cfg['token'],dest,text,key=='private')
+
+        return q.flush(send, alerts=key in destinations(cfg,'alerts'),
+                       reports=key in destinations(cfg,'reports'))
+
+    def sender(self, key):
+        # Um chat lento ou bloqueado não impede a entrega no outro.
+        event = self.wake[key]
+        while True:
+            event.clear()
+            try:
+                if self.flush(key):
+                    continue
+                event.wait()
+            except Exception as exc:
+                print('Envio pendente',TARGETS[key],type(exc).__name__,flush=True)
+                event.wait(15)
+
+    def watch(self, monitor):
+        for key in TARGETS:
+            threading.Thread(target=self.sender,args=(key,),daemon=True).start()
+        offset, token = 0, None
+        while True:
+            self.signal.clear()
+            c = self.config
+            if not c['enabled']:
+                self.signal.wait()
+                continue
+            if token != c['token']:
+                token, offset = c['token'], 0
+            try:
+                offset = telegram(monitor, token, int(c['owner']), offset, lambda:self.config is c)
+                if self.config is c:
+                    self.message = 'Conectado ao Telegram.'
+            except Exception as exc:
+                print('Telegram indisponível:',type(exc).__name__,flush=True)
+                if self.config is c:
+                    self.message = 'Falha de comunicação. Nova tentativa em 15 s.'
+                    self.signal.wait(15)
+
+
+def telegram(monitor, token, owner, offset=0, active=lambda:True):
+    """Respostas aos comandos vão exclusivamente ao proprietário no privado."""
+    updates = tg_api(token,'getUpdates',offset=offset,timeout=4,allowed_updates=['message'])
+    for u in updates:
+        if not active():
+            break
+        offset = u['update_id'] + 1
+        msg = u.get('message', {})
+        if (msg.get('chat', {}).get('id') == owner and
+                msg.get('from', {}).get('id') == owner and
+                msg.get('chat', {}).get('type') == 'private' and
+                msg.get('text', '').startswith('/')):
+            parts = msg['text'].split()
+            parts[0] = parts[0].split('@')[0].lower()
+            result = monitor.command(' '.join(parts))
+            if active():
+                deliver(token,owner,result,True)
+    return offset
+
+
+AUDIT_ROUTES = {
+    '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
+    '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
+    '/telegram':'Telegram', '/telegram/test':'Teste do bot', '/update/check':'Verificação',
+    '/update/install':'Instalação', '/update/rollback':'Reversão', '/api/audit':'Auditoria',
+    '/settings':'Configurações', '/configuracoes':'Configurações', '/atualizacoes':'Atualizações',
+    '/updates':'Atualizações', '/api/audio/1':'Escuta', '/api/audio/2':'Escuta', '/api/audio/3':'Escuta', '/api/audio/4':'Escuta', '/logout':'Logout'
+}
+
+
+def changes_detail(before, after):
+    def value(v):
+        if type(v) is bool:
+            return 'ativo' if v else 'inativo'
+        return str(v).replace('.', ',') if isinstance(v, float) else str(v)
+
+    lines = []
+    for number, (a,b) in enumerate(zip(before, after), 1):
+        fields = [('Monitoramento','enabled',''), ('Porta USB','port',''), ('Emissora','name',''), ('Frequência','mhz',' MHz'), ('Ganho','gain',' dB'),
+                  ('AGC','agc',''), ('Correção','ppm',' ppm'), ('Janela RDS','window',' s')]
+        edits = [f'{label} · {value(a[k])} → {value(b[k])}{suffix}'
+                 for label,k,suffix in fields if a[k] != b[k]]
+        for key in LABELS:
+            for group,what,suffix in [('limits','limite',unit(key)),('delays','tempo','s')]:
+                x,y = a[group][key],b[group][key]
+                if x != y:
+                    edits.append(f'{NAMES[key]} · {what} {x} → {y} {suffix}')
+        if edits:
+            lines.append(f"Canal {number:02} · {b['name']}")
+            lines.extend(edits)
+    return '\n'.join(lines) or 'Salvo sem alterações'
+
+
+def bot_detail(a, b):
+    lines = []
+    for k,label in [('enabled','Alertas'), ('daily_enabled','Relatório diário')]:
+        if a.get(k,False) != b.get(k,False):
+            lines.append(label+(' · desativado → ativo' if b[k] else ' · ativo → desativado'))
+    if a.get('daily_time',DEFAULT_DAILY_TIME) != b['daily_time']:
+        lines.append(f"Horário · {a.get('daily_time',DEFAULT_DAILY_TIME)} → {b['daily_time']}")
+    for kind,label in [('alerts','Alertas'),('reports','Relatório')]:
+        for k,target in TARGETS.items():
+            if (k in routes(a)[kind]) != (k in routes(b)[kind]):
+                lines.append(label+' · '+target+(' ativado' if k in routes(b)[kind] else ' desativado'))
+    for k,label in [('owner','Proprietário'), ('chat','Destino'), ('token','Token')]:
+        if a[k] != b[k]:
+            lines.append(label+' alterado')
+    return '\n'.join(lines) or 'Salvo sem alterações'
+
+
+def handler(monitor, password, box=None, display=False):
+    can_listen = bool(not display and password and monitor.live)
+    viewers = monitor.viewers if password and not display else None
+    bot_edits = threading.Lock()
+    sessions = Sessions(password, viewers, monitor.audit) if password and not display else None
+    panel = (ROOT/'painel.html').read_bytes().replace(b'data-api="off"', b'data-api="on"')
+    if display:
+        panel = panel.replace(b'data-display="off"', b'data-display="on"')
+    readonly = panel.replace(b'data-display="off"', b'data-display="off" data-viewer="on"')
+    if not display:
+        # As páginas compartilham o pacote aceito pelo atualizador instalado.
+        source = (ROOT/'admin.html').read_bytes()
+        admin, _, templates = source.partition(b'<template id="login">')
+        admin += b'</body></html>'
+        login = templates.partition(b'</template>')[0]
+        account = templates.partition(b'<template id="account">')[2].partition(b'</template>')[0]
+
+    class Panel(BaseHTTPRequestHandler):
+        session_store = sessions
+
+        def record(self, action, detail, result='Sucesso'):
+            if self.session and monitor.audit:
+                monitor.audit.record(self.session['actor'], self.client_address[0], action,
+                                     result, detail, self.session['ref'])
+
+        def setup(self):
+            self.request.settimeout(8)
+            super().setup()
+
+
+        def log_message(self, *args):
+            pass
+
+        def reply(self, code, body, mime='application/json', cookie=None, location=None):
+            route = self.path.partition('?')[0]
+            if (sessions and not self.session and route in AUDIT_ROUTES and
+                    (code in (401,403) or (code == 400 and route == '/login'))):
+                sessions.rejected(self.client_address[0], AUDIT_ROUTES[route])
+            if code >= 400 and self.session and route in AUDIT_ROUTES:
+                action = AUDIT_ROUTES[route]
+                if code == 403:
+                    self.record('Acesso', action+' · Permissão negada ou aba desatualizada', 'Negado')
+                elif self.command == 'POST' or action == 'Escuta':
+                    self.record(action, f'Operação não concluída · HTTP {code}', 'Falha')
+            self.send_response(code)
+            if cookie:
+                self.send_header('Set-Cookie',cookie)
+            if location:
+                self.send_header('Location',location)
+            if self.session:
+                self.send_header('X-FM-Remaining',str(self.remaining()))
+            self.send_header('Content-Type', mime+'; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        session = None
+
+        def cookie_name(self):
+            return '__Host-fm' if isinstance(self.request, ssl.SSLSocket) else 'fm_session'
+
+        def cookie(self, token):
+            value = f'{self.cookie_name()}={token}; Path=/; HttpOnly; SameSite=Strict'
+            if isinstance(self.request, ssl.SSLSocket):
+                value += '; Secure'
+            return value if token else value+'; Max-Age=0'
+
+        def token(self):
+            try:
+                item = SimpleCookie(self.headers.get('Cookie','')).get(self.cookie_name())
+                return item.value if item else ''
+            except CookieError:
+                return ''
+
+        def login(self):
+            try:
+                size = int(self.headers.get('Content-Length',0))
+                if not 0 < size <= 8192:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(size))
+                if (not isinstance(data, dict) or set(data) != {'name','password'}
+                        or not isinstance(data['name'], str) or not isinstance(data['password'], str)):
+                    raise ValueError()
+                secret = data['password'].encode()
+            except (ValueError, RecursionError):
+                return self.reply(400,b'{}')
+            status, token = sessions.login(data['name'],secret,self.client_address[0],self.token())
+            if token:
+                return self.reply(200,b'{}',cookie=self.cookie(token))
+            self.reply(status,b'{}')
+
+        def allowed(self):
+            self.viewer = None
+            if not sessions:
+                return True
+            self.sid = self.token()
+            self.session = sessions.get(self.sid)
+            if not self.session:
+                if self.command == 'GET' and self.path.partition('?')[0] in WEB_PAGES:
+                    self.reply(303,b'',location='/login')
+                else:
+                    self.reply(401,b'{}')
+                return False
+            # Impede que uma aba antiga envie alterações com a conta de outra sessão.
+            page = self.headers.get('X-FM-Session')
+            if page != self.session['page'] and (page is not None or self.command == 'POST'):
+                self.reply(403,b'{}')
+                return False
+            self.viewer = self.session['viewer']
+            return True
+
+        def page(self, body):
+            if self.session:
+                name = self.viewer[0] if self.viewer else 'fm'
+                controls = account.replace(b'@USER@', html.escape(name).encode())
+                controls = controls.replace(b'@PAGE@', self.session['page'].encode())
+                controls = controls.replace(b'@IDLE@', str(self.remaining()).encode())
+                body = body.replace(b'</header>',controls+b'</header>',1)
+            self.reply(200,body,'text/html')
+
+        def remaining(self):
+            return max(0, int((self.session['until']-time.monotonic())*1000))
+
+        def listen(self, index):
+            if self.headers.get('X-FM-Panel') != '1':
+                return self.reply(403, b'{}')
+            with monitor.lock:
+                if index >= len(monitor.channels) or not monitor.channels[index].p['enabled']:
+                    return self.reply(404,b'{}')
+                c = monitor.channels[index]
+                audio = c.audio
+                listener = audio.subscribe() if c.m and not c.error else None
+            if listener is None:
+                return self.reply(503, b'{}')
+            try:
+                self.record('Escuta', f'Início · Canal {index+1:02}')
+                self.request.settimeout(2)
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Cache-Control', 'private, no-store, no-transform')
+                self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Connection', 'close')
+                self.end_headers()
+                while (packet := listener.get(timeout=3)) is not None:
+                    if sessions and not sessions.get(self.sid):
+                        break
+                    self.wfile.write(packet)
+            except (OSError, queue.Empty):
+                pass
+            finally:
+                audio.unsubscribe(listener)
+                self.record('Escuta', f'Fim · Canal {index+1:02}')
+
+        def do_GET(self):
+            if sessions and self.path.partition('?')[0] == '/login':
+                if sessions.get(self.token()):
+                    return self.reply(303,b'',location='/')
+                return self.reply(200,login,'text/html')
+            if not self.allowed():
+                return
+            route, _, query = self.path.partition('?')
+            if self.viewer and route not in ('/', '/state', '/analiticos', '/logs', '/thermal',
+                                             '/api/series', '/api/logs', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
+                return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
+            if sessions and not self.viewer and route == '/api/audit' and monitor.audit:
+                try:
+                    params = dict(parse_qsl(query, max_num_fields=8))
+                    data = monitor.audit.read(params, int(time.time()))
+                except (ValueError, OverflowError):
+                    return self.reply(400,b'{}')
+                except sqlite3.Error:
+                    return self.reply(503,b'{}')
+                data['live'] = monitor.live
+                return self.reply(200, json.dumps(data).encode())
+            if can_listen and self.path in ('/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
+                return self.listen(int(route[-1])-1)
+            if not display and route in ('/api/series','/api/logs'):
+                archive = monitor.history
+                if not archive or not archive.readers.acquire(blocking=False):
+                    return self.reply(503, b'{}')
+                try:
+                    params = dict(parse_qsl(query, max_num_fields=8))
+                    data = archive.read(route, params, int(time.time()))
+                    data['live'] = monitor.live
+                    encoded = json.dumps(data, separators=(',',':'), allow_nan=False).encode()
+                except (ValueError, OverflowError):
+                    return self.reply(400,b'{}')
+                except sqlite3.Error:
+                    return self.reply(503,b'{}')
+                finally:
+                    archive.readers.release()
+                return self.reply(200, encoded)
+            if self.path == '/' or (not display and self.path in ('/analiticos','/logs')):
+                self.record(AUDIT_ROUTES[route], 'Página aberta')
+                self.page(readonly if self.viewer else panel)
+            elif not display and self.path in ('/configuracoes','/atualizacoes'):
+                self.record(AUDIT_ROUTES[route], 'Página aberta')
+                self.page(admin)
+            elif sessions and not self.viewer and self.path == '/settings/storage':
+                usage = appliance.card_usage(monitor.config.parent) if monitor.config else None
+                self.reply(200, json.dumps(dict(storage=usage)).encode())
+            elif not display and self.path == '/settings':
+                state = monitor.state()
+                data = dict(rows=state['rows'], ports=list(monitor.usb_devices().values()), gains=radio.GAINS, windows=radio.WINDOWS,
+                            viewers=viewers.names() if viewers else None,
+                            bot=monitor.bot.public() if monitor.bot else None)
+                self.reply(200, json.dumps(data).encode())
+            elif not display and box and self.path == '/updates':
+                self.reply(200,json.dumps(box.update_info()).encode())
+            elif box and not display and self.path == '/thermal':
+                self.reply(200, json.dumps(box.thermal.history, separators=(',', ':')).encode())
+            elif self.path == '/state':
+                data = monitor.state(display=display, web=not display)
+                if not display:
+                    data['read_only'] = bool(self.viewer)
+                if can_listen:
+                    data['can_listen'] = True
+                if box:
+                    data['box'] = box.info(display)
+                data['indicator'] = appliance.panel_indicator(data)
+                self.reply(200, json.dumps(data).encode())
+            else:
+                self.reply(404,b'{}')
+
+        def do_POST(self):
+            if display or self.headers.get('X-FM-Panel') != '1':
+                return self.reply(403,b'{}')
+            if sessions and self.path == '/login':
+                return self.login()
+            if not self.allowed():
+                return
+            if sessions and self.path == '/logout':
+                sessions.logout(self.sid, self.client_address[0])
+                return self.reply(200,b'{}',cookie=self.cookie(''))
+            if sessions and self.path == '/session/activity':
+                if not sessions.get(self.sid, renew=True):
+                    return self.reply(401,b'{}')
+                return self.reply(200,b'{}')
+            if self.viewer:
+                return self.reply(403,b'{}')
+            if box and self.path.startswith('/update/'):
+                try:
+                    box.request(self.path[len('/update/'):])
+                except ValueError:
+                    return self.reply(400,b'{}')
+                except OSError:
+                    return self.reply(409,b'{}')
+                self.record(AUDIT_ROUTES[self.path], 'Versão atual · '+appliance.VERSION, 'Solicitado')
+                return self.reply(202,b'{}')
+            if self.path == '/viewers' and not viewers:
+                return self.reply(403,b'{}')
+            if self.path not in ('/limits','/receivers','/telegram','/telegram/test','/viewers'):
+                return self.reply(403,b'{}')
+            try:
+                n = int(self.headers.get('Content-Length',0))
+                if not 0 < n <= 4096:
+                    raise ValueError()
+                data = json.loads(self.rfile.read(n))
+                result = {}
+                if self.path == '/viewers':
+                    result['viewers'] = viewers.change(data)
+                    operation = {'create':'Conta criada','remove':'Conta excluída','reset':'Senha redefinida'}
+                    self.record('Usuários', operation[data['action']]+' · '+data['name'])
+                    sessions.sweep()
+                elif self.path in ('/limits','/receivers'):
+                    with monitor.lock:
+                        before = monitor.rows
+                        if self.path == '/limits':
+                            monitor.save(data)
+                        else:
+                            result['retuned'] = monitor.receivers(data)
+                        after = monitor.rows
+                    self.record(AUDIT_ROUTES[self.path], changes_detail(before, after))
+                elif not monitor.bot or not password or not box:
+                    return self.reply(403,b'{}')
+                elif self.path == '/telegram':
+                    with bot_edits:
+                        before = monitor.bot.config
+                        result = monitor.bot.configure(data)
+                        self.record('Telegram', bot_detail(before, monitor.bot.config))
+                else:
+                    result = monitor.bot.test()
+                    for key,ok in result['tests'].items():
+                        self.record('Teste do bot', TARGETS[key], 'Sucesso' if ok else 'Falha')
+            except (ValueError, RecursionError) as exc:
+                error = str(exc) if type(exc) == ValueError and not self.path.startswith('/telegram') else 'Dados inválidos.'
+                if self.path.startswith('/telegram') and type(exc) == ValueError:
+                    error = 'Verifique o token, o ID privado, o chat e o acesso ao Telegram.'
+                return self.reply(400,json.dumps(dict(error=error)).encode())
+            except (OSError,sqlite3.Error):
+                return self.reply(500,b'{}')
+            self.reply(200,json.dumps(result).encode())
+    return Panel
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--presets', type=Path, default=ROOT/'local.json')
+    parser.add_argument('--live', action='store_true')
+    parser.add_argument('--telegram', action='store_true')
+    parser.add_argument('--bind', default='127.0.0.1', type=ipaddress.IPv4Address)
+    parser.add_argument('--port', type=int, default=8080)
+    parser.add_argument('--cert', help='Certificado TLS em PEM')
+    parser.add_argument('--key', help='Chave privada TLS em PEM')
+    parser.add_argument('--ethernet', help='Modo dedicado, interface de rede cabeada')
+    args = parser.parse_args()
+    if args.ethernet and (not args.cert or len(os.getenv('FM_PASSWORD','')) < 12):
+        parser.error('Modo dedicado requer TLS e senha com 12+ caracteres')
+    if bool(args.cert) != bool(args.key):
+        parser.error('Forneça --cert e --key juntos')
+    password = os.getenv('FM_PASSWORD','')
+    if args.bind.is_unspecified or (not args.bind.is_loopback and len(password)<12):
+        parser.error('Informe o IPv4 da Ethernet e FM_PASSWORD com 12+ caracteres')
+    os.umask(0o077)
+    config = args.presets
+    if not args.live and config == ROOT/'local.json':
+        config = ROOT/'local-simulation.json'
+    if not config.exists() and config in (ROOT/'local.json',ROOT/'local-simulation.json'):
+        config.write_bytes((ROOT/'presets.json').read_bytes())
+    rows = validate(json.loads(config.read_text(encoding='utf8')))
+    if len(rows) != 4:
+        parser.error('Use o arquivo de quatro canais do Sentinela Raspberry.')
+
+    token, owner = os.getenv('FM_TOKEN',''), os.getenv('FM_OWNER','')
+    if args.telegram and (not args.live or not token or not owner.isdecimal() or int(owner) <= 0):
+        parser.error('Telegram exige --live, FM_TOKEN e FM_OWNER')
+    box = appliance.Appliance(args.ethernet,args.port) if args.ethernet else None
+    bot = None
+    if args.live and (box or args.telegram):
+        bot = Bot(Path.home(), token if args.telegram else '', owner if args.telegram else '')
+    archive = appliance.History(config.with_suffix('.history.sqlite' if args.live else '.demo.sqlite'),
+                                box.thermal if box else None)
+    threading.Thread(target=archive.watch, daemon=True).start()
+    monitor = Monitor(rows, bot.emit if bot else print, args.live, config, archive)
+    monitor.bot = bot
+    endpoint = ('127.0.0.1',8091) if box else (str(args.bind),args.port)
+    web = handler(monitor,password,box)
+    panel = handler(monitor,'',box,display=True) if box else web
+    with ThreadingHTTPServer(endpoint, panel) as server:
+        if web.session_store:
+            monitor.audit.maintain(startup=True)
+            monitor.audit.record('(sistema)', '', 'Serviço', 'Sucesso', 'Inicialização · v'+appliance.VERSION)
+            threading.Thread(target=web.session_store.watch, daemon=True).start()
+        if args.cert:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(args.cert, args.key)
+            if box:
+                threading.Thread(target=box.thermal.watch, daemon=True).start()
+                threading.Thread(target=box.watch, args=(web,ctx), daemon=True).start()
+            else:
+                server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        if bot:
+            threading.Thread(target=bot.watch,args=(monitor,),daemon=True).start()
+            threading.Thread(target=bot.schedule,args=(monitor,),daemon=True).start()
+        for i in range(len(rows)):
+            threading.Thread(target=worker,args=(monitor,i),daemon=True).start()
+        print('RF' if args.live else 'SIMULAÇÃO', server.server_address, flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

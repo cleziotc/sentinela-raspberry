@@ -1,0 +1,610 @@
+"""Saída HDMI local e serviço da Ethernet, independentes da aquisição."""
+import contextlib
+import queue
+from http.server import ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import threading
+import time
+
+VERSION = Path(__file__).with_name('VERSION').read_text().strip()
+REQUESTS = Path('/run/monitor-rf')
+STATUS = Path('/opt/monitor-rf/update.json')
+ACTIONS = ('check', 'install', 'rollback')
+
+
+def sd_device(path, sysdev=Path('/sys/dev/block')):
+    """Identifica o disco pelo dispositivo que contém o diretório de dados."""
+    dev = path.stat().st_dev
+    node = (sysdev / f'{os.major(dev)}:{os.minor(dev)}').resolve(strict=True)
+    disk = node.parent if (node/'partition').exists() else node
+    if not (re.fullmatch(r'(?:nvme\d+n\d+|sd[a-z]+)', disk.name)
+            or (disk/'device/type').read_text().strip() == 'SD'):
+        return None
+    return disk, dev
+
+
+def card_usage(path, boot=Path('/boot/firmware')):
+    """Conta a partição de boot apenas se for outra partição do mesmo disco."""
+    try:
+        source = sd_device(path)
+        if not source:
+            return None
+        disk, dev = source
+        # O atributo size do Linux é expresso em setores de 512 bytes.
+        capacity = int((disk/'size').read_text()) * 512
+        paths = [path]
+        try:
+            other = sd_device(boot)
+            if other and other[0] == disk and other[1] != dev:
+                paths.append(boot)
+        except (OSError, RuntimeError):
+            pass
+        total = used = available = 0
+        for mount in paths:
+            fs = os.statvfs(mount)
+            total += fs.f_blocks * fs.f_frsize
+            used += (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+            available += max(0, fs.f_bavail) * fs.f_frsize
+        if not 0 <= used <= total <= capacity or not total:
+            return None
+        return dict(capacity=capacity, total=total, used=used, available=available,
+                    boot=len(paths) == 2)
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def panel_indicator(data):
+    """Um único indicador para o navegador e o HDMI, independente dos alarmes de áudio."""
+    if not data['live']:
+        return dict(label='Simulação', level='warn')
+    channels = [c for i,c in enumerate(data['channels'])
+                if not data.get('rows') or data['rows'][i].get('enabled',True)]
+    box = data.get('box')
+    online = bool(box and box['ready'] and box['ip'])
+    network = 'Ethernet OK' if online else 'Sem Ethernet'
+    if not channels:
+        rf, level = 'Sem canais', 'warn'
+    elif any(c['error'] for c in channels):
+        rf, level = 'RF indisponível', 'bad'
+    elif any('rf' in c['active'] for c in channels):
+        rf, level = 'RF em alerta', 'bad'
+    elif any(not c['m'] for c in channels):
+        rf, level = 'Aguardando RF', 'warn'
+    elif any(c['below']['rf'] for c in channels):
+        rf, level = 'RF baixa', 'warn'
+    else:
+        rf, level = 'RF OK', 'ok'
+    if not box:
+        return dict(label=rf, level=level)
+    return dict(label=f'{network} - {rf}', level=level if online else 'bad')
+
+
+def update_text(text):
+    """Adapta mensagens de auxiliares antigos sem reescrever os registros locais."""
+    if not text:
+        return ''
+    match = re.match(r'GitHub HTTP (\d{3})\b', text, re.I)
+    if match:
+        code = match[1]
+        reason = ('Versão estável não encontrada ou indisponível.' if code == '404'
+                  else 'Não foi possível acessar o serviço de atualizações.')
+        return f'HTTP {code}. {reason} Tente novamente mais tarde.'
+    text = re.sub(r'https?://[^\s/]*github(?:usercontent)?\.com\b\S*|cleziotc/sentinela-raspberry|github',
+                  'serviço de atualizações', text, flags=re.I)
+    return text.replace('Consultando as releases…', 'Consultando versões…').replace(
+        'A release mudou.', 'A versão disponível mudou.')
+
+
+def address(iface):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', iface):
+        raise ValueError('Interface inválida')
+    try:
+        out = subprocess.check_output(['ip', '-j', '-4', 'addr', 'show', 'dev', iface],
+                                      timeout=2, stderr=subprocess.DEVNULL)
+        for dev in json.loads(out):
+            if 'LOWER_UP' not in dev.get('flags', []):
+                continue
+            for addr in dev.get('addr_info', []):
+                if addr.get('scope') == 'global':
+                    return str(ipaddress.IPv4Address(addr['local']))
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+        pass
+    return None
+
+
+def _millidegrees(path):
+    try:
+        value = int(path.read_text().strip())
+        if -50000 <= value <= 200000:
+            return value
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _zones(root):
+    """Preserva o tipo do driver e associa cada limite à sua própria zona."""
+    for zone in sorted(root.glob('thermal_zone[0-9]*')):
+        try:
+            kind = zone.joinpath('type').read_text().strip()
+        except (OSError, ValueError):
+            kind = ''
+        label = next((name for name in ('CPU', 'DDR', 'GPU', 'SOC')
+                      if name.lower() in kind.lower()), kind or zone.name)
+        trips = {}
+        for path in zone.glob('trip_point_*_type'):
+            try:
+                trip = path.read_text().strip()
+            except (OSError, ValueError):
+                continue
+            level = _millidegrees(path.with_name(path.name[:-4]+'temp'))
+            if trip in ('passive', 'hot', 'critical') and level and level > 0:
+                trips[trip] = min(level, trips.get(trip, level))
+        yield zone.name + '/' + kind, label, _millidegrees(zone/'temp'), trips
+
+
+class Temperatures:
+    """Uma coleta por equipamento, sem usar o lock dos canais nem depender da LAN."""
+    def __init__(self, path, root=Path('/sys/class/thermal')):
+        self.path, self.root = path, root
+        self.buckets = {}
+        self.pending = set()
+        self.minute = None
+        self.loaded = False
+        self.summary = None
+        self.history = {}
+        self.updated = 0
+
+    def persist(self, minute):
+        # Relógio pode saltar após o primeiro NTP. Só publica a janela em uso.
+        with sqlite3.connect(self.path, timeout=1) as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS thermal(
+                minute INTEGER, sensor TEXT, low INTEGER, high INTEGER, peak INTEGER,
+                PRIMARY KEY(minute, sensor))''')
+            if not self.loaded:
+                for m, key, low, high, peak in db.execute(
+                        'SELECT * FROM thermal WHERE minute BETWEEN ? AND ?', (minute-1439, minute)):
+                    self.merge((m, key), low, high, peak)
+            db.execute('DELETE FROM thermal WHERE minute <= ?', (minute-DAYS*1440,))
+            db.executemany('INSERT OR REPLACE INTO thermal VALUES(?,?,?,?,?)',
+                           [(*k, *self.buckets[k]) for k in self.pending])
+        self.loaded = True
+        self.pending.clear()
+
+    def merge(self, key, low, high, peak):
+        old = self.buckets.get(key)
+        if old:
+            low = min(old[0], low)
+            if old[1] >= high:
+                high, peak = old[1:]
+        self.buckets[key] = low, high, peak
+
+    def sample(self, now):
+        minute = now // 60
+        changed = minute != self.minute
+        zones = {key: (label, value, trips) for key, label, value, trips in _zones(self.root)}
+        if changed:
+            if self.minute is not None and abs(minute-self.minute) > 1:
+                self.loaded = False
+            self.buckets = {k:v for k,v in self.buckets.items() if minute-1440 < k[0] <= minute}
+            self.pending.intersection_update(self.buckets)
+        for key, (_, value, _) in zones.items():
+            if value is not None:
+                self.merge((minute, key), value, value, now)
+                self.pending.add((minute, key))
+        if changed or not self.loaded:
+            try:
+                self.persist(minute)
+            except sqlite3.Error as exc:
+                if changed:
+                    print('Histórico térmico em memória:', type(exc).__name__, flush=True)
+                self.loaded = False
+        self.minute = minute
+        sensors = []
+        history = {}
+        for key, (label, value, trips) in zones.items():
+            rows = [[m*60, *v] for (m,k),v in self.buckets.items() if k == key]
+            rows.sort()
+            best = max(rows, key=lambda row: row[2], default=[None]*4)
+            sensors.append(dict(id=key, label=label, current=value, trips=trips,
+                                peak=best[2], at=best[3]))
+            history[key] = rows
+        # As referências publicadas são imutáveis até a próxima coleta.
+        self.history = history
+        self.summary = dict(ts=now, sensors=sensors, saved=self.loaded)
+        self.updated = time.monotonic()
+
+    def info(self):
+        if time.monotonic()-self.updated > 30:
+            return None
+        return self.summary
+
+    def watch(self):
+        while True:
+            try:
+                self.sample(int(time.time()))
+            except Exception as exc:
+                self.summary = None
+                print('Leitura térmica indisponível:', type(exc).__name__, flush=True)
+            time.sleep(10)
+
+
+class Appliance:
+    def __init__(self, iface, port):
+        self.iface, self.port = iface, port
+        self.ip = None
+        self.thermal = Temperatures(Path.home() / "thermal.sqlite")
+        self.ready = False
+
+    def info(self, display):
+        state = dict(version=VERSION, ip=self.ip, port=self.port, ready=self.ready,
+                     interface=self.iface, display=display, thermal=self.thermal.info())
+        return state
+
+    def update_info(self):
+        try:
+            data = json.loads(STATUS.read_text())
+        except (OSError, ValueError):
+            data = {'message':'Nenhuma consulta realizada.'}
+        data.pop('access', None)
+        for key in ('message', 'notes'):
+            if key in data:
+                data[key] = update_text(data[key])
+        for item in data.get('history', []):
+            item['message'] = update_text(item.get('message'))
+        try:
+            previous = (STATUS.parent/'previous/VERSION').read_text().strip()
+        except OSError:
+            previous = None
+        pending = any((REQUESTS/k).exists() for k in ACTIONS)
+        return dict(data, version=VERSION, previous=previous, busy=pending or data.get('busy',False))
+
+    def request(self, action):
+        if action not in ACTIONS:
+            raise ValueError('Ação inválida')
+        if any((REQUESTS/k).exists() for k in ACTIONS):
+            raise FileExistsError()
+        (REQUESTS/action).touch(mode=0o600, exist_ok=False)
+
+    def watch(self, panel, context):
+        server = None
+        while True:
+            ip = address(self.iface)
+            if ip != self.ip or (ip and not self.ready):
+                self.ready = False
+                if server:
+                    server.shutdown()
+                    server.server_close()
+                    server = None
+                self.ip = ip
+                if ip:
+                    try:
+                        server = ThreadingHTTPServer((ip, self.port), panel)
+                        server.socket = context.wrap_socket(server.socket, server_side=True,
+                                                            do_handshake_on_connect=False)
+                        threading.Thread(target=server.serve_forever, daemon=True).start()
+                        self.ready = True
+                    except OSError as exc:
+                        print('Painel Ethernet indisponível', type(exc).__name__, flush=True)
+            time.sleep(3)
+
+
+# A aquisição apenas enfileira dados. Um gravador separado agrupa os blocos
+# recebidos e faz uma transação por lote, inclusive sem clientes conectados.
+DAYS = 90
+METRICS = ('rf', 'audio', 'pilot', 'rds', 'rds_raw', 'rds_floor', 'clip')
+CLASSES = ('alert', 'fault', 'recovery')
+PERIODS = (1, 6, 24, 168, 720, 2160)
+
+
+def escalation(metric, before, after):
+    return metric=='audio' and 'Áudio baixo' in before and 'silêncio em L+R' in after
+
+
+class HistoryCut(threading.Event):
+    """Último evento gravado antes da consulta às ocorrências ativas."""
+    last_id = None
+
+
+class History:
+    def __init__(self, path, thermal=None):
+        self.path = path
+        self.thermal = thermal
+        self.queue = queue.Queue(maxsize=8192)
+        self.dropped = 0
+        self.error = None
+        self.pending = {}
+        self.events = []
+        self.last_write = self.last_prune = 0
+        self.first_data = False
+        self.initialized = False
+        self.readers = threading.BoundedSemaphore(2)
+
+    def append(self, channel, preset, values=None, event=None):
+        try:
+            self.queue.put_nowait((int(time.time()), channel, preset['name'],
+                                   preset['mhz'], values, event))
+        except queue.Full:
+            self.dropped += 1
+
+    def collect(self, record):
+        ts, slot, name, mhz, values, event = record
+        if event:
+            self.events.append((ts, slot, name, mhz, *event))
+            return
+        key = (ts//60, slot, name, mhz)
+        if key not in self.pending:
+            self.pending[key] = [[None, None, 0., 0] for _ in METRICS]
+        for stat, value in zip(self.pending[key], values):
+            if value is not None:
+                stat[0] = min(stat[0], value) if stat[3] else value
+                stat[1] = max(stat[1], value) if stat[3] else value
+                stat[2] += value
+                stat[3] += 1
+
+    @staticmethod
+    def upgrade_events(db):
+        # Os registros da 0.4.0/1 não continham duração. Procure o disparo na
+        # base integral, antes de aplicar filtros, paginação ou recorte de 24 h.
+        if 'duration' not in {row[1] for row in db.execute('PRAGMA table_info(events)')}:
+            db.execute('ALTER TABLE events ADD COLUMN duration INTEGER')
+        if not db.execute("SELECT 1 FROM events WHERE kind='recovery' AND duration IS NULL LIMIT 1").fetchone():
+            return
+        started = {}
+        for ident, ts, station, metric, kind, detail, seconds in db.execute(
+                'SELECT id,ts,station,metric,kind,detail,duration FROM events ORDER BY id'):
+            key = station, metric
+            if kind == 'recovery':
+                start,_ = started.pop(key, (None,None))
+                if seconds is None:
+                    # -1 sinaliza um par incompleto, inclusive após a retenção.
+                    elapsed = ts-start if start is not None and ts >= start else -1
+                    db.execute('UPDATE events SET duration=? WHERE id=?', (elapsed,ident))
+            else:
+                prior, label = started.get(key, (ts,''))
+                started[key] = (prior if escalation(metric,label,detail) else ts, detail)
+
+    def flush(self, now):
+        columns, merge = [], []
+        for k in METRICS:
+            columns.extend([k+'_lo REAL', k+'_hi REAL', k+'_total REAL', k+'_n INTEGER'])
+            for suffix, op in (('_lo','min'), ('_hi','max')):
+                col = k + suffix
+                merge.append(f'{col}=coalesce({op}({col},excluded.{col}),{col},excluded.{col})')
+            for suffix in ('_total','_n'):
+                col = k + suffix
+                merge.append(f'{col}={col}+excluded.{col}')
+        prune = not self.initialized or now//60 != self.last_prune
+        with contextlib.closing(sqlite3.connect(self.path, timeout=2)) as db, db:
+            if not self.initialized:
+                db.execute('PRAGMA journal_mode=WAL')
+                db.executescript('''
+                    CREATE TABLE IF NOT EXISTS stations(
+                        id INTEGER PRIMARY KEY, slot INTEGER, name TEXT, mhz REAL,
+                        UNIQUE(slot,name,mhz));
+                    CREATE TABLE IF NOT EXISTS events(
+                        id INTEGER PRIMARY KEY, ts INTEGER, station INTEGER,
+                        metric TEXT, kind TEXT, detail TEXT);
+                    CREATE INDEX IF NOT EXISTS by_time ON events(ts);
+                    CREATE INDEX IF NOT EXISTS by_station ON events(station,ts);
+                    CREATE TABLE IF NOT EXISTS readings(
+                        minute INTEGER, station INTEGER, '''+','.join(columns)+''',
+                        PRIMARY KEY(station,minute)) WITHOUT ROWID;
+                    CREATE INDEX IF NOT EXISTS by_minute ON readings(minute);
+                ''')
+                self.upgrade_events(db)
+            ids = {}
+            def station(slot, name, mhz):
+                key = (slot, name, mhz)
+                if key not in ids:
+                    db.execute('INSERT OR IGNORE INTO stations(slot,name,mhz) VALUES(?,?,?)', key)
+                    ids[key] = db.execute('SELECT id FROM stations WHERE slot=? AND name=? AND mhz=?',key).fetchone()[0]
+                return ids[key]
+            sql = ('INSERT INTO readings VALUES('+','.join('?' for _ in range(2+len(columns)))+
+                   ') ON CONFLICT(station,minute) DO UPDATE SET '+','.join(merge))
+            for (minute,slot,name,mhz),stats in self.pending.items():
+                db.execute(sql,(minute,station(slot,name,mhz),*(v for stat in stats for v in stat)))
+            for ts,slot,name,mhz,metric,kind,detail,*extra in self.events:
+                db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration) VALUES(?,?,?,?,?,?)',
+                           (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None))
+            if prune:
+                db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
+                db.execute('DELETE FROM events WHERE ts<=?',(now-DAYS*86400,))
+                db.execute('''DELETE FROM stations WHERE NOT EXISTS
+                    (SELECT 1 FROM readings WHERE station=stations.id) AND NOT EXISTS
+                    (SELECT 1 FROM events WHERE station=stations.id)''')
+            last_id = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
+        self.last_id = last_id
+        self.first_data = self.first_data or bool(self.pending)
+        self.pending.clear()
+        self.events.clear()
+        self.initialized = True
+        self.last_prune, self.last_write = now//60, time.monotonic()
+        self.error = None
+
+    def watch(self):
+        while True:
+            try:
+                item = self.queue.get(timeout=1)
+                if isinstance(item, HistoryCut):
+                    # Todos os eventos anteriores já passaram pela gravação.
+                    if self.initialized and not self.error:
+                        item.last_id = self.last_id
+                    item.set()
+                    continue
+                self.collect(item)
+            except queue.Empty:
+                pass
+            now = int(time.time())
+            if (self.initialized and not self.events and (self.first_data or not self.pending)
+                    and self.last_prune == now//60
+                    and time.monotonic()-self.last_write < 30):
+                continue
+            try:
+                self.flush(now)
+            except (sqlite3.Error, OSError) as exc:
+                if not self.error:
+                    print('Arquivo histórico indisponível:', type(exc).__name__, flush=True)
+                self.error = 'Gravação indisponível. Verifique o disco e o espaço livre.'
+                # Limita o uso de RAM se o disco permanecer inacessível.
+                if len(self.pending) > 512 or len(self.events) > 4096:
+                    self.dropped += len(self.pending)+len(self.events)
+                    self.events.clear()
+                    self.pending.clear()
+                time.sleep(3)
+
+    def day(self, now, last_id, ongoing):
+        """Lê até o marcador, sem repetir uma falha que fechou durante a consulta."""
+        closed, pending = [], {}
+        partial = False
+        with contextlib.closing(sqlite3.connect(self.path, timeout=2)) as db:
+            for slot,name,mhz,metric,ts,seconds,kind,detail in db.execute("""
+                    SELECT slot,name,mhz,metric,ts,duration,kind,detail
+                    FROM events JOIN stations ON events.station=stations.id
+                    WHERE ts>? AND ts<=? AND events.id<=? ORDER BY ts,events.id""",
+                    (now-86400,now,last_id)):
+                identity = (slot,name,mhz,metric)
+                if kind=='recovery':
+                    closed.append((*identity,ts,seconds))
+                    pending.pop(identity,None)
+                else:
+                    if identity in pending and not escalation(metric,pending[identity],detail):
+                        partial = True
+                    pending[identity] = detail
+        return closed, partial or bool(pending.keys()-{r[:4] for r in ongoing})
+
+    def read(self, route, params, now):
+        hours = int(params.get('hours','24'))
+        sid = int(params.get('station','0'))
+        if hours not in PERIODS or not 0 <= sid <= 2**53:
+            raise ValueError()
+        end = now//60
+        start = end-hours*60+1
+        step = {1:1,6:1,24:1,168:10,720:30,2160:90}[hours]
+        data = dict(start=start*60, end=end*60, step=step, error=self.error, dropped=self.dropped)
+        with contextlib.closing(sqlite3.connect(self.path,timeout=2)) as db:
+            stations = db.execute('SELECT id,slot,name,mhz FROM stations ORDER BY slot,id DESC').fetchall()
+            data['stations'] = stations
+            if route == '/api/logs':
+                where, args = ['ts>?','ts<=?'], [now-hours*3600,now]
+                if sid:
+                    where.append('station=?')
+                    args.append(sid)
+                for name, choices in [('metric',METRICS[:4]+('sdr',)),('kind',CLASSES)]:
+                    val = params.get(name)
+                    if val:
+                        if val not in choices:
+                            raise ValueError()
+                        where.append(name+'=?')
+                        args.append(val)
+                page = int(params.get('page','0'))
+                if not 0 <= page <= 1000000:
+                    raise ValueError()
+                order = 'ASC' if params.get('order')=='asc' else 'DESC'
+                sql = ' FROM events WHERE '+' AND '.join(where)
+                data['count'] = db.execute('SELECT count(*)'+sql,args).fetchone()[0]
+                data['rows'] = db.execute('SELECT ts,station,metric,kind,detail,duration'+sql+
+                    f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?',args+[page*50]).fetchall()
+                return data
+
+            if not sid and stations:
+                sid = stations[0][0]
+            data['station'] = sid
+            # Até 1440 intervalos. Média ponderada pela quantidade de blocos válidos.
+            fields = ','.join(f'min({k}_lo),round(sum({k}_total)/sum({k}_n),4),max({k}_hi)' for k in METRICS)
+            data['rows'] = db.execute(f'''SELECT (minute-?)/? AS bucket,{fields}
+                FROM readings WHERE station=? AND minute BETWEEN ? AND ?
+                GROUP BY bucket ORDER BY bucket''',(start,step,sid,start,end)).fetchall()
+        data['heat'] = []
+        data['heatError'] = bool(self.thermal and self.thermal.summary and not self.thermal.loaded)
+        if self.thermal and self.thermal.path.exists():
+            with contextlib.closing(sqlite3.connect(self.thermal.path,timeout=2)) as db:
+                # Para empates, prefira o primeiro pico. O fator separa miligraus e Unix em segundos.
+                data['heat'] = db.execute('''SELECT sensor,(minute-?)/? AS bucket,min(low),max(high),
+                    -max(high * 10000000000 - peak) + max(high) * 10000000000
+                    FROM thermal WHERE minute BETWEEN ? AND ? GROUP BY sensor,bucket ORDER BY sensor,bucket''',
+                    (start,step,start,end)).fetchall()
+        return data
+
+
+class Audit:
+    """Diário local do painel, independente do histórico de medições."""
+    def __init__(self, path):
+        self.path = path
+        self.dropped = 0
+        self.lock = threading.Lock()
+        self.next_cleanup = 0
+
+    @contextlib.contextmanager
+    def connection(self):
+        with contextlib.closing(sqlite3.connect(self.path, timeout=1)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("""CREATE TABLE IF NOT EXISTS audit(
+                id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, actor TEXT NOT NULL,
+                ip TEXT NOT NULL, action TEXT NOT NULL, result TEXT NOT NULL,
+                detail TEXT NOT NULL, ref TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS audit_time ON audit(ts,id)")
+            db.execute("CREATE INDEX IF NOT EXISTS audit_actor ON audit(actor,ts)")
+            db.execute("CREATE INDEX IF NOT EXISTS audit_session ON audit(ref,action)")
+            yield db
+
+    def record(self, actor, ip, action, result, detail, ref='', ts=None):
+        # Apenas campos selecionados pelo servidor. A referência não autentica a sessão.
+        now = int(time.time())
+        with self.lock:
+            try:
+                with self.connection() as db:
+                    db.execute("""INSERT INTO audit(ts,actor,ip,action,result,detail,ref)
+                                  VALUES(?,?,?,?,?,?,?)""",
+                               (now if ts is None else int(ts), actor, ip, action, result, detail, ref))
+            except sqlite3.Error:
+                self.dropped += 1
+                print('Falha ao registrar auditoria do painel.', flush=True)
+
+    def maintain(self, startup=False):
+        now = int(time.time())
+        if not startup and now < self.next_cleanup:
+            return
+        with self.lock:
+            try:
+                with self.connection() as db:
+                    db.execute('DELETE FROM audit WHERE ts<=?', (now-DAYS*86400,))
+                    if startup:
+                        # Sessões ficam na memória. Não atribuir um logout ao operador.
+                        db.execute("""INSERT INTO audit(ts,actor,ip,action,result,detail,ref)
+                            SELECT ?,a.actor,a.ip,'Encerramento','Sucesso',
+                            'Sessão anterior encerrada por reinício. Horário da detecção.',a.ref
+                            FROM audit a WHERE a.action='Login' AND a.result='Sucesso'
+                            AND NOT EXISTS (SELECT 1 FROM audit b WHERE b.ref=a.ref
+                            AND b.action IN ('Logout','Expiração','Encerramento'))""", (now,))
+                self.next_cleanup = now + 60
+            except sqlite3.Error:
+                print('Falha na manutenção da auditoria.', flush=True)
+
+    def read(self, params, now):
+        hours = int(params.get('hours', 24))
+        page = int(params.get('page', 0))
+        order = params.get('order', 'desc')
+        if hours not in PERIODS or not 0 <= page <= 10**8 or order not in ('asc','desc'):
+            raise ValueError()
+        where, args = 'ts>? AND ts<=?', [now-hours*3600, now]
+        for key in ('actor','action','result'):
+            if params.get(key):
+                where += ' AND '+key+'=?'
+                args.append(params[key])
+        with self.connection() as db:
+            db.execute('BEGIN')
+            actors = [r[0] for r in db.execute(
+                'SELECT DISTINCT actor FROM audit WHERE ts>? ORDER BY actor COLLATE NOCASE',
+                (now-DAYS*86400,))]
+            count = db.execute('SELECT COUNT(*) FROM audit WHERE '+where, args).fetchone()[0]
+            rows = [dict(r) for r in db.execute(
+                'SELECT ts,actor,ip,action,result,detail,ref FROM audit WHERE '+where+
+                f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?', args+[page*50])]
+        return dict(actors=actors, count=count, rows=rows, dropped=self.dropped)

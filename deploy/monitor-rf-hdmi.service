@@ -1,0 +1,24 @@
+[Unit]
+Description=Monitor RF • saída HDMI exclusiva
+Wants=monitor-rf.service
+After=monitor-rf.service systemd-user-sessions.service
+Conflicts=getty@tty1.service display-manager.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+TTYPath=/dev/tty1
+StandardInput=tty-force
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+RuntimeDirectory=monitor-rf-x
+RuntimeDirectoryMode=0755
+ExecStart=/bin/bash /usr/local/lib/monitor-rf/screen.sh
+Restart=always
+RestartSec=4
+
+[Install]
+WantedBy=multi-user.target

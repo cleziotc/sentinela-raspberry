@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="pt-BR" data-api="off" data-display="off">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FM Sentinela</title>
+<style>
+*{box-sizing:border-box}body{background:#09111c;color:#eff5ff;font:14px/1.45 system-ui,-apple-system,sans-serif;--muted:#a1b4c9;--line:#27364a;--green:#52e1b4;--amber:#ffbd69;--red:#ff8089;margin:0}
+main{max-width:1120px;margin:auto;padding:20px 25px 36px}header,.row,.left,.tools,.act{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row,header{justify-content:space-between}header{border-bottom:1px solid var(--line);padding-bottom:17px}.brand{font-size:18px;font-weight:720;letter-spacing:-.4px}.label,.badge,.tag{font-size:11px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:var(--muted)}.badge,.tag{padding:5px 9px;border-radius:6px;letter-spacing:.5px;background:#1c3042}.ok{color:var(--green)}.warn{color:var(--amber)}.bad{color:var(--red)}.badge.warn{background:#3b2d1c}.badge.ok{background:#14352f}.badge.bad{background:#452330}h1,h2,p{margin:0}h1{font-size:clamp(24px,3.2vw,32px);letter-spacing:-1.1px}h2{font-size:22px;letter-spacing:-.6px}p,small,.muted{color:var(--muted)}small{font-size:12px}button,select,input{font:inherit;color:inherit}button,select,input[type=number]{border:1px solid #384d66;background:#17263a;border-radius:8px;padding:9px 12px}button{font-weight:600;cursor:pointer}button:hover,select:hover{border-color:#6da3d4}button:disabled{opacity:.6;cursor:default}.cta{background:#68eac3;color:#0b2530;border-color:transparent}#summary{margin:21px 0 17px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.card,.events{border:1px solid var(--line);background:#101d2c;border-radius:16px;overflow:hidden}.card{border-top:3px solid var(--color)}.head{padding:18px 21px 15px;background:linear-gradient(105deg,#18293c,#122032)}.freq{color:var(--color);font:600 23px ui-monospace,monospace}.freq small{color:inherit;font-size:13px}.head .row+.row{margin-top:6px}.scenario{margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:10px}.scenario select{flex:1;max-width:210px;padding:6px 8px;font-size:13px}.metric{padding:14px 21px 12px;border-top:1px solid var(--line)}.metric b{font-size:15px}.value{font:600 18px ui-monospace,monospace;letter-spacing:-.5px}.value small{font-size:12px}.meter{height:14px;background:#25374b;position:relative;margin-top:10px;border-radius:3px}.meter:after,.fill{position:absolute;inset:0}.meter:after{content:'';background:repeating-linear-gradient(to right,transparent 0,transparent calc(2% - 2px),#101d2c calc(2% - 2px),#101d2c 2%)}.fill{background:var(--color);width:0;transition:width .2s linear}.meter.low .fill{background:var(--amber)}.meter.alarm .fill{background:var(--red)}.mark{position:absolute;top:-4px;width:2px;height:22px;z-index:1;background:#f8fbff;box-shadow:0 0 3px #071223}.range{width:calc(100% + 18px);height:27px;display:block;margin:1px -9px 0;appearance:none;-webkit-appearance:none;cursor:pointer;background:transparent}.range::-webkit-slider-runnable-track{height:3px;background:#475c73;border-radius:3px;margin:0}.range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;background:#f4f8ff;width:16px;height:16px;border:2px solid #27384d;border-radius:50%;margin-top:-6.5px;box-shadow:0 0 0 1px #aec0d7}.range::-moz-range-track{height:3px;background:#475c73}.range::-moz-range-thumb{background:white;border:2px solid #27384d;border-radius:50%;width:14px;height:14px}.set{font-size:13px;color:var(--muted);gap:5px}.set output{color:#edf4fd;font-variant-numeric:tabular-nums}.set input{width:63px;padding:4px 5px;text-align:center;font-weight:650;color:#f5f8ff;appearance:textfield;-moz-appearance:textfield}.set label{display:flex;gap:6px;align-items:center}.notice{font-size:12px;line-height:1.4;letter-spacing:0}.events{margin-top:16px;padding:16px 21px}.events h2{font-size:17px}#feed{max-height:260px;overflow:auto}#feed div{padding:10px 0;border-top:1px solid var(--line);white-space:pre-line;font-size:13px}#feed div:first-child{margin-top:10px}footer{margin-top:12px;font-size:12px;color:var(--muted)}.savebar{margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:2px}.hint{color:var(--muted);font-size:12px}.act{gap:6px}[hidden]{display:none!important}
+@media(max-width:820px){main{padding:15px 12px}.grid{gap:12px}.metric,.head,.events{padding-left:14px;padding-right:14px}.set{font-size:12px}h2{font-size:19px}.freq{font-size:20px}.set input{width:48px}.metric b{font-size:14px}}
+@media(max-width:710px){.grid{grid-template-columns:1fr}.tools{gap:6px}header .label{display:none}#summary{margin:14px 0}#summary p{font-size:13px}.savebar{align-items:stretch}.savebar button{flex:1}.savebar span{width:100%}.set input{width:53px}.range{height:34px}.badge{font-size:10px}.head{padding-top:14px}.metric{padding-top:12px}.notice{font-size:11px}}
+#lan{font:600 16px ui-monospace,monospace;color:#81dfc8;overflow-wrap:anywhere}
+html[data-display=on] body{margin:0;background:#080f1b;overflow:hidden;cursor:none;user-select:none}
+html[data-display=on] main{display:none}
+#hdmi{width:100vw;height:100vh;display:grid;place-items:center;color:#ffbf60;font:700 2.3vw Inter,Arial,sans-serif}
+#hdmi>svg{display:block;width:100vw;height:100vh;min-width:0;min-height:0;font:400 18px Inter,Arial,sans-serif}
+#hdmi .pulse{animation:signal 1s steps(1,end) infinite}
+@keyframes signal{0%,100%{opacity:1}50%{opacity:.22}}
+#temps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr));gap:10px 18px;margin-bottom:14px}
+.sensor{display:flex;align-items:center;gap:14px;padding:11px 17px;border:1px solid var(--line);border-radius:12px;background:#101d2c;--heat:#55ddbd}
+.sensor.warning{--heat:var(--amber)}.sensor.danger{--heat:var(--red)}.sensor.missing{--heat:var(--muted)}
+.sensor .reading{color:var(--heat);font:600 22px ui-monospace,monospace;white-space:nowrap;letter-spacing:-1px}
+.sensor svg{width:18px;stroke:var(--heat)}.sensor .name{display:flex;gap:6px;align-items:center;font-weight:700}
+.heat-info{flex:1;min-width:0;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.heat-info b{color:var(--heat)}.heat-bar{height:6px;border-radius:6px;background:#293c52;position:relative;margin-top:6px}
+.heat-bar i{display:block;height:100%;border-radius:6px;background:var(--heat)}.heat-bar em{position:absolute;top:-3px;height:12px;width:2px;background:#edf5ff}
+@media(max-width:940px){
+ .sensor{padding:10px 12px;gap:10px}.sensor .reading{font-size:19px}
+ .heat-info .row{gap:3px}
+}
+@media(max-width:500px){
+ .sensor{display:grid;grid-template-columns:auto auto;gap:2px 10px}
+ .sensor .reading{text-align:right}.heat-info{grid-column:1/-1}
+}
+nav{display:flex;gap:22px;font-weight:620;font-size:14px;border-bottom:1px solid var(--line);margin-top:6px}
+nav a{color:var(--muted);padding:10px 0;text-decoration:none;border-bottom:2px solid transparent}
+nav a:hover,nav [aria-current]{color:var(--green);border-color:currentColor}
+html[data-display=on] nav,html[data-api=off] nav{display:none}
+.head h2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+@media(max-width:460px){nav{gap:15px;font-size:12px}}
+.mast{border:0;padding:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.signature,.network{display:flex;gap:12px;align-items:center;text-decoration:none;color:#f4f8ff}
+.signature{font-size:21px;font-weight:740;letter-spacing:-.75px;line-height:1.25}
+.network{flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted)}
+.network #lan{font:500 13px ui-monospace,monospace;color:#b3c8de}
+.network #version{border-left:1px solid #324457;padding-left:10px;font-variant-numeric:tabular-nums}
+.network #version:empty{display:none}
+.network #mode{display:inline-flex;align-items:center;gap:7px;text-transform:none;letter-spacing:.1px;font-size:12px;background:#17293a}
+.network #mode:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+.network #mode.ok{background:#11342f;color:#68e9bf}.network #mode.bad{color:#ff8996}
+main nav{display:flex;flex-wrap:wrap;gap:0 26px;margin:0 -1px;border-bottom:1px solid #28394f;font-size:14px;line-height:1.5}
+main nav a{padding:11px 0 12px}
+@media(max-width:735px){.network #lan{display:none}main nav{gap:0 15px;font-size:13px}.signature{font-size:18px}.network{gap:6px}}
+@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(n+4){grid-column:span 3}}
+.card{min-width:0;align-self:start}
+.stack:not(:empty){border-top:1px solid var(--line);padding:14px}
+.stack .row{padding:0 4px 6px;font-size:13px}.stack a{color:#98caff;text-decoration:none}
+.inc{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border-radius:9px;margin-top:6px;background:#19293c;padding:10px 13px;color:#e7eef8;position:relative;overflow:hidden}
+.inc strong{display:block;font-size:14px;overflow-wrap:anywhere}.inc small{color:inherit;font-size:11px}
+.elapsed{text-align:center;display:grid;gap:3px}.elapsed small{font-weight:650;letter-spacing:.6px;text-transform:uppercase;opacity:.88}.inc time{font:600 16px ui-monospace,monospace}.inc:before{position:absolute;content:"";inset:0 auto 0 0;width:4px;background:currentColor}
+.inc.active{background:#391e2b;color:#ff95a0}.inc.active:before{animation:signal 1s steps(1,end) infinite}
+.inc.active strong:before{content:"";display:inline-block;padding:4px;background:#ff5269;border-radius:50%;margin-right:7px;animation:signal 1s steps(1,end) infinite}
+.inc.recent{color:#65efb8;background:#10352d}.inc.resolved{color:white}
+#archiveTitle{margin:24px 0 18px}.filters{display:flex;align-items:end;flex-wrap:wrap;gap:12px;background:#101d2c;border:1px solid var(--line);padding:15px;border-radius:14px}
+.filters label{font-size:12px;color:#adc0d4;min-width:0;flex:1 1 125px}.filters label:first-child{flex:2 1 220px}
+.filters select{display:block;width:100%;margin-top:5px;color:white;font-size:14px;min-height:40px;padding:8px;background:#0b1725}
+#archiveStatus{margin:10px 0 20px;font-size:13px}#seriesTitle,.logrow span{overflow-wrap:anywhere}
+#charts .grid{margin:14px 0 22px;gap:14px}#charts .hint{margin-top:5px}
+.chart{min-width:0;border-radius:14px;padding:16px;background:#101d2c;border:1px solid var(--line)}
+.chart h3{margin:0;font-size:15px}.chart .stats{font-size:12px;font-variant-numeric:tabular-nums;margin:6px 0 12px}
+.chart canvas{width:100%;height:154px;display:block;background:#0b1725;border-radius:7px;cursor:crosshair;touch-action:pan-y}
+.chart .readout{display:block;min-height:18px;margin-top:7px;font-variant-numeric:tabular-nums}
+.chart .empty,.emptyLog{padding:55px 5px;text-align:center;color:var(--muted)}
+.heatTitle{margin:26px 0 12px}
+#logTabs{display:inline-flex;gap:4px;background:#0b1624;border:1px solid var(--line);padding:4px;border-radius:12px;margin-bottom:14px}
+#logTabs button{display:flex;align-items:center;gap:7px;border:1px solid transparent;padding:9px 14px;background:transparent;color:#b3c6db}
+#logTabs button[aria-pressed=true]{color:#73ebcb;background:#143337;border-color:#275652}
+#logTabs button:hover{color:#fff}
+#logTabs svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#ledger.audit .result{justify-self:start;border-radius:6px;padding:4px 8px;background:#1c3047;color:#95ceff}
+#ledger.audit .recovery{background:#103532;color:#75efd0}
+#ledger.audit .alert{background:#3a202c;color:#ff98a4}
+#ledger.audit .fault{background:#362c1d;color:#ffd293}
+#ledger.audit .reference{font:11px monospace;letter-spacing:.4px;color:#99b3ce;margin-top:6px}
+@media(min-width:781px){#ledger.audit .logrow{grid-template-columns:100px minmax(115px,1fr) 109px 100px 2fr}}
+.ledger{margin:14px 0;border:1px solid var(--line);border-radius:14px;background:#101d2c;overflow:hidden}
+.logrow{display:grid;align-items:center;grid-template-columns:105px 1.2fr 124px 92px 2fr;gap:14px;padding:14px 16px;font-size:13px;border-top:1px solid var(--line)}
+.logrow.legend{background:#182a40;letter-spacing:.9px;font-size:11px;text-transform:uppercase;color:#b2c8e1;border:0;font-weight:700}
+.logrow small{display:block;margin-top:2px}.logrow time{font-variant-numeric:tabular-nums}
+.logrow .detail{white-space:pre-line}.logrow .elapsedLog{color:#65efb8;display:block;font-variant-numeric:tabular-nums;margin-top:4px}.logrow b{font-size:12px}.logrow .fault{color:#ffbe6d}.logrow .alert{color:#ff848f}.logrow .recovery{color:#62dfbb}
+@media(max-width:780px){.legend.logrow{display:none}.logrow{grid-template-columns:1fr 1fr;gap:6px}.logrow .detail{grid-column:1/-1}.logrow span:nth-child(even){text-align:right}.logrow:first-child{border:none}.filters label:first-child{flex-basis:100%}}
+.head .tuning{flex-wrap:nowrap}
+.tuning .station{display:flex;gap:9px;align-items:center;min-width:0}
+.tuning .freq{white-space:nowrap}
+.listen{display:grid;place-items:center;flex:none;padding:0;width:36px;height:36px;color:var(--color);border:1px solid currentColor;background:#102133;border-radius:50%}
+.listen:hover:enabled,.listen[data-on=true]{color:#0d1c2c;background:var(--color);border-color:var(--color)}
+.listen:disabled{opacity:.4}
+.listen rect,.listen[data-on=true] path{display:none}.listen[data-on=true] rect{display:block}
+.audioBar,.audioBar label{display:flex;align-items:center;gap:8px;font-size:12px}
+.audioBar{margin-top:8px;color:var(--color);flex-wrap:wrap;justify-content:space-between;min-height:26px;font-weight:650}
+.audioBar label{font-weight:500;color:#ccdaeb}
+.audioBar input{accent-color:var(--color);width:clamp(80px,10vw,135px);height:26px;margin:0;cursor:pointer}
+.audioBar output{min-width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:390px){.tuning .freq{font-size:17px}.tuning .station{gap:5px}.tuning h2{font-size:17px}}
+html[data-viewer=on] #configLink,html[data-viewer=on] #updatesLink,html[data-viewer=on] .savebar{display:none}
+html[data-viewer=on] .set{margin-top:9px}
+html[data-viewer=on] .set strong{font-weight:600;color:#d2dfed}
+html[data-viewer=on] #homeLink:after{content:'Consulta';display:inline-block;font-size:10px;font-weight:700;letter-spacing:.4px;padding:2px 7px;margin-left:8px;border-radius:5px;background:#1a3040;color:#98caff}
+@media(max-width:530px){html[data-viewer=on] #homeLink:after{display:none}html[data-viewer=on] #lead:after{content:' · Só leitura'}}
+#cards .card[hidden],.savebar[hidden],#setupLink[hidden]{display:none!important}
+#setupLink{padding:22px;margin:18px 0;border-radius:14px;background:#132338;border:1px solid #2c4559}
+#setupLink a{color:#66e7c1;font-weight:700;display:inline-block;margin-top:9px}
+html[data-viewer=on] #setupLink a{display:none}
+#cards.single{grid-template-columns:minmax(0,1fr);max-width:740px;margin-inline:auto}
+</style></head>
+<body><main>
+<header class="mast">
+ <a class="signature" href="/"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect x="1" y="1" width="38" height="38" fill="#123635" stroke="#236053" rx="11"/><path d="M9 18v4m5.5-9v14M20 8v24m5.5-18v12M31 17v6" stroke="#65f1c7" stroke-width="2.8" stroke-linecap="round"/></svg>
+ <span>FM Sentinela</span></a>
+ <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
+</header>
+<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+
+<div id="monitor">
+<div class="row" id="summary"><div><h1>Monitor de transmissão</h1><p id="lead">Aguardando leituras</p></div></div>
+<div id="setupLink" hidden><h2>Nenhuma emissora ativa</h2><p>Vincule o primeiro receptor a uma porta USB nas configurações.</p><a href="/configuracoes">Configurar receptores →</a></div>
+<div class="grid" id="cards"></div>
+<div class="savebar" id="limitBar"><span id="msg" class="muted" role="status"></span><div class="act"><button id="cancel">Desfazer</button><button class="cta" id="save">Salvar limites</button></div></div>
+<section class="events" id="demoEvents" hidden><div class="row"><h2>Eventos da simulação</h2></div><div id="feed" aria-live="polite"></div></section>
+
+<footer>O traço branco indica o limite mínimo. Cada temporizador exige leituras consecutivas abaixo do limite. RF em dBFS e níveis do MPX em dBr relativos a 75 kHz. O medidor de RDS estima a energia na faixa de 57 kHz, sem verificar os dados transmitidos.</footer>
+</div>
+<div id="archive" hidden>
+ <div id="archiveTitle" class="row"><div><h1 id="pageTitle"></h1><p id="subtitle"></p></div><button id="reloadData">Atualizar</button></div>
+ <div id="logTabs" role="group" aria-label="Tipo de histórico" hidden>
+  <button id="radioTab" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>Eventos de RF</button>
+  <button id="auditTab" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6"/></svg>Auditoria</button>
+ </div>
+ <div class="filters">
+  <label id="actorField" hidden>Conta<select id="actor"><option value="">Todas as contas</option></select></label>
+  <label id="stationField">Emissora<select id="station"></select></label>
+  <label>Período<select id="hours"><option value="1">Última hora</option><option value="6">Últimas 6 h</option><option value="24" selected>Últimas 24 h</option><option value="168">Últimos 7 dias</option><option value="720">Últimos 30 dias</option><option value="2160">Últimos 90 dias</option></select></label>
+  <label id="metricField" class="logsOnly">Parâmetro<select id="metric"><option value="">Todos</option><option value="rf">RF</option><option value="audio">Áudio</option><option value="pilot">Piloto</option><option value="rds">RDS</option><option value="sdr">Receptor</option></select></label>
+  <label id="kindField" class="logsOnly">Classificação<select id="kind"><option value="">Todas</option><option value="alert">Alerta</option><option value="fault">Falha do receptor</option><option value="recovery">Normalização</option></select></label>
+  <label id="actionField" hidden>Ação<select id="action">
+   <option value="">Todas as ações</option>
+   <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
+   <optgroup label="Páginas"><option>Monitor</option><option>Dados analíticos</option><option>Logs</option></optgroup>
+   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Teste do bot</option></optgroup>
+   <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option></optgroup>
+  </select></label>
+  <label id="resultField" hidden>Resultado<select id="result"><option value="">Todos</option><option>Sucesso</option><option>Falha</option><option>Negado</option><option>Solicitado</option></select></label>
+  <label class="logsOnly">Ordem<select id="order"><option value="desc">Mais recentes</option><option value="asc">Mais antigos</option></select></label>
+  <button id="exportData" class="cta" disabled>Baixar CSV</button>
+ </div>
+ <p id="archiveStatus" role="status"></p>
+ <div id="charts" hidden>
+  <div class="row"><h2 id="seriesTitle"></h2><small id="resolution"></small></div>
+  <p class="hint">A linha indica a média e a faixa mostra os extremos. Toque ou passe o mouse no gráfico para consultar um intervalo.</p>
+  <div class="grid" id="signalPlots"></div>
+  <div class="row heatTitle"><h2>Temperatura do sistema</h2><small>Leitura a cada 10 s · máximas por intervalo</small></div>
+  <section id="temps" aria-label="Temperaturas do sistema"></section>
+  <div id="heatPlots" class="grid"></div>
+ </div>
+ <div id="journal" hidden>
+  <div class="row"><h2 id="total"></h2><small>Horário de Brasília</small></div>
+  <div class="ledger" id="ledger">
+   <div class="logrow legend" id="auditLegend" hidden><span>Data e hora</span><span>Conta · IP</span><span>Ação</span><span>Resultado</span><span>Detalhes</span></div>
+   <div class="logrow legend" id="radioLegend"><span>Data e hora</span><span>Emissora</span><span>Classificação</span><span>Parâmetro</span><span>Detalhes</span></div><div id="records"></div></div>
+  <div class="row pager"><button id="prev">Anterior</button><small id="pages"></small><button id="next">Próxima</button></div>
+ </div>
+</div>
+</main>
+<script>
+'use strict'
+const api=document.documentElement.dataset.api==='on'
+const $=id=>document.getElementById(id)
+const display=document.documentElement.dataset.display==='on'
+const readOnly=api&&!display&&document.documentElement.dataset.viewer==='on'
+let currentVersion
+let heat=null
+const subpage=api&&!display&&['/analiticos','/logs'].includes(location.pathname)
+const degrees=x=>Number.isFinite(x)?(x/1000).toFixed(1).replace('.',',')+' °C':'—'
+const fmtHeat=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+const heatClock=t=>fmtHeat.format(t*1000)
+const scaleHeat=x=>Math.max(0,Math.min(100,x/1100))+'%'
+const safeLabel=x=>x.replace(/[^a-z0-9_ .-]/gi,'').slice(0,30)
+function sensorCard(s){
+ const x=s.current, t=s.trips
+ const limit=t.passive??t.hot??t.critical
+ let state='',text=limit?(t.passive?'Passivo ':t.hot?'Alto ':'Crítico ')+degrees(limit):'Sem limite informado'
+ if(!Number.isFinite(x)){state='missing';text='Sem leitura'}
+ else if(x>=t.critical){state='danger';text='Crítica'}
+ else if(x>=t.hot){state='danger';text='Alta'}
+ else if(x>=t.passive){state='warning';text='Limite passivo atingido'}
+ const peak=s.at?'Pico 24 h · '+degrees(s.peak)+' às '+heatClock(s.at):'Sem histórico'
+ return `<div class="sensor ${state}">
+ <span class="name"><svg viewBox="0 0 18 26" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 14V5a3 3 0 0 1 6 0v9a5.7 5.7 0 1 1-6 0Z"/><path d="M9 9v10"/><circle cx="9" cy="19" r="1.6"/></svg>${safeLabel(s.label)}</span>
+ <span class="reading">${degrees(x)}</span><div class="heat-info">
+ <div class="row"><span class="${s.peak>=limit?'warn':''}">${peak}</span><b>${text}</b></div>
+ <div class="heat-bar" aria-hidden="true"><i style="width:${scaleHeat(x)}"></i>${limit?'<em style="left:'+scaleHeat(limit)+'"></em>':''}</div>
+ </div></div>`
+}
+function temperatures(data){
+ if(data&&data.ts===heat?.ts)return
+ heat=data
+ $('temps').innerHTML=data?.sensors?.length?data.sensors.map(sensorCard).join(''):'<small>Temperatura do sistema indisponível</small>'
+}
+function boxInfo(box){
+ if(!box)return
+ if(currentVersion&&currentVersion!==box.version){location.reload();return}
+ currentVersion=box.version
+ $('version').textContent='v'+box.version
+ if(subpage&&location.pathname==='/analiticos')temperatures(box.thermal)
+ $('lan').hidden=false
+ $('lan').textContent=box.ip?(box.ready?'https://'+box.ip+':'+box.port:box.ip+' · painel indisponível'):'Ethernet · aguardando IP'
+}
+const specs={audio:['Áudio L+R',-65,0,'dBr'],rf:['Sinal de RF',-85,0,'dBFS'],pilot:['Piloto · 19 kHz',-65,-10,'dBr'],rds:['RDS · 57 kHz',-75,-15,'dBr']}
+const keys=Object.keys(specs), clone=x=>JSON.parse(JSON.stringify(x))
+const demoNames=['Classic Pan','Jovem Pan']
+const initial=demoNames.map((name,i)=>({name,mhz:i?91.1:88.3,limits:{audio:-35,rf:-36,pilot:-30,rds:-44},delays:{audio:10,rf:3,pilot:5,rds:10}}))
+const escapeHTML=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const pretty=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})
+const stamp=()=>new Date().toLocaleTimeString('pt-BR')
+const empty=()=>Object.fromEntries(keys.map(k=>[k,0]))
+const newChannel=()=>({active:{},below:empty(),good:empty(),silent:0,at:null,m:null,error:null})
+const channels=[newChannel(),newChannel()]
+let rows=clone(initial), built=false, dirty=false, log=[], connected=false, busy=false
+const pct=(k,x)=>Math.max(0,Math.min(100,100*(x-specs[k][1])/(specs[k][2]-specs[k][1])))+'%'
+function info(t,c='muted'){$('msg').textContent=t;$('msg').className=c}
+function fillInputs(){
+ rows.forEach((r,i)=>keys.forEach(k=>{
+  if(readOnly)$(i+k+'delay').textContent=r.delays[k]+' s'
+  else{$(i+k+'limit').value=r.limits[k];$(i+k+'time').value=r.delays[k]}
+  mark(i,k)
+ }))
+ dirty=false
+}
+function mark(i,k){
+ const s=i+k, x=readOnly?rows[i].limits[k]:+$(s+'limit').value
+ $(s+'out').textContent=x+' '+specs[k][3]
+ $(s+'mark').style.left='calc('+pct(k,x)+' - 1px)'
+}
+// Escuta exclusiva da página Monitor. O volume é local a esta aba.
+let canListen=false, player=null
+const volumes=[40,40,40,40]
+const hues=['#51e0b8','#78bafd','#ffca78','#cca6ff']
+function listenButton(i){
+ return `<button type="button" id="play${i}" class="listen" disabled>
+  <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.7v12.6L16.5 10z"/><rect x="4.5" y="4.5" width="11" height="11" rx="2"/></svg></button>`
+}
+function listenPanel(i){
+ return `<div class="audioBar" id="bar${i}" hidden>
+  <span role="status" id="audioNote${i}"></span>
+  <label id="level${i}">Volume
+   <input type="range" min="0" max="100" value="${volumes[i]}" aria-label="Volume de ${escapeHTML(rows[i].name)}" id="volume${i}">
+   <output id="amount${i}" for="volume${i}">${volumes[i]}%</output>
+  </label></div>`
+}
+function audioState(i,message=''){
+ const on=player?.i===i,b=$('play'+i)
+ b.title=(on?'Parar de ouvir ':'Ouvir ')+rows[i].name
+ b.setAttribute('aria-label',b.title)
+ b.dataset.on=String(on)
+ $('bar'+i).hidden=!message
+ $('level'+i).hidden=!on
+ $('audioNote'+i).textContent=message
+ $('audioNote'+i).className=on?'':'warn'
+}
+function stopListening(message=''){
+ const p=player
+ if(!p)return
+ player=null
+ clearTimeout(p.timer)
+ p.abort.abort()
+ if(p.ctx)p.ctx.close().catch(()=>{})
+ audioState(p.i,message)
+}
+function scheduleAudio(p,bytes){
+ const ctx=p.ctx,now=ctx.currentTime
+ // PCM s16le, 32 kHz mono. Cada bloco contém 250 ms de áudio contínuo.
+ if(p.next>now+2.5)throw Error()
+ if(p.next<now+.025)p.next=now+.8
+ const buffer=ctx.createBuffer(1,8000,32000)
+ const samples=buffer.getChannelData(0),pcm=new DataView(bytes.buffer)
+ for(let j=0;j<samples.length;j++)samples[j]=pcm.getInt16(j*2,true)/32768
+ const src=ctx.createBufferSource()
+ src.buffer=buffer
+ src.connect(p.gain)
+ src.start(p.next)
+ p.next+=buffer.duration
+ if(!p.started){p.started=true;audioState(p.i,'Ao vivo · Mono')}
+}
+async function toggleListening(i){
+ const same=player?.i===i
+ stopListening()
+ if(same||!canListen||$('play'+i).disabled)return
+ const p=player={i,abort:new AbortController(),next:0}
+ audioState(i,'Conectando…')
+ function watchdog(){
+  clearTimeout(p.timer)
+  p.timer=setTimeout(()=>{if(player===p)stopListening('Áudio interrompido. Tente novamente.')},5000)
+ }
+ try{
+  watchdog()
+  const Audio=window.AudioContext||window.webkitAudioContext
+  try{p.ctx=new Audio({sampleRate:32000})}catch{p.ctx=new Audio()}
+  p.gain=p.ctx.createGain()
+  p.gain.gain.value=volumes[i]/100
+  p.gain.connect(p.ctx.destination)
+  await p.ctx.resume()
+  if(player!==p)return
+  const res=await (globalThis.fmFetch||fetch)('/api/audio/'+(i+1),{credentials:'same-origin',cache:'no-store',
+   signal:p.abort.signal,headers:{'X-FM-Panel':'1'}})
+  if(!res.ok||!res.body)throw Error()
+  const reader=res.body.getReader(),frame=new Uint8Array(16000)
+  let used=0
+  while(player===p){
+   const {value,done}=await reader.read()
+   if(player!==p)return
+   if(done)throw Error()
+   // Os pacotes de rede podem dividir até uma amostra de 16 bits.
+   for(let off=0;off<value.length;){
+    const n=Math.min(frame.length-used,value.length-off)
+    frame.set(value.subarray(off,off+n),used)
+    off+=n;used+=n
+    if(used===frame.length){
+     scheduleAudio(p,frame)
+     used=0;watchdog()
+    }
+   }
+  }
+ }catch{
+  if(player===p)stopListening('Escuta indisponível. Tente novamente.')
+ }
+}
+function setupAudio(i){
+ audioState(i)
+ $('play'+i).onclick=()=>toggleListening(i)
+ const slider=$('volume'+i)
+ slider.oninput=()=>{
+  const level=volumes[i]=Number(slider.value)
+  $('amount'+i).textContent=level+'%'
+  if(player?.i===i&&player.gain)player.gain.gain.setTargetAtTime(level/100,player.ctx.currentTime,.015)
+ }
+}
+function build(){
+ stopListening()
+ const n=rows.filter(r=>r.enabled!==false).length
+ $('setupLink').hidden=n>0
+ $('limitBar').hidden=!n
+ $('cards').className='grid'+(n===1?' single':'')
+ $('cards').innerHTML=rows.map((r,i)=>`<section class="card" ${r.enabled===false?'hidden':''} style="--color:${hues[i]}">
+ <div class="head"><div class="row"><span class="label">Canal 0${i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
+ <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div>
+ ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
+ ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `<div class="metric">
+ <div class="row"><b>${n}</b><span class="notice" id="${s}note"></span><span class="value" id="${s}value">—</span></div>
+ <div class="meter" id="${s}meter"><div class="fill" id="${s}fill"></div><div class="mark" id="${s}mark"></div></div>
+ ${readOnly?`<div class="row set"><span>Limite &nbsp;<output id="${s}out"></output></span><span>Disparar após <strong id="${s}delay"></strong></span></div>`:`
+ <input aria-label="${escapeHTML(r.name)} · Limite de ${n} em ${u}" type="range" class="range" min="${min}" max="${max}" step="1" id="${s}limit">
+ <div class="row set"><span>Limite &nbsp;<output id="${s}out"></output></span><label>Disparar após <input aria-label="${escapeHTML(r.name)} · Tempo de ${n}" type="number" min="1" max="300" step="1" required inputmode="numeric" id="${s}time"> s</label></div>`}</div>`}).join('')}<div class="stack" id="stack${i}"></div></section>`).join('')
+ if(!readOnly)rows.forEach((r,i)=>keys.forEach(k=>{
+  for(let suffix of ['limit','time'])$(i+k+suffix).oninput=()=>{mark(i,k);dirty=true;info('Alterações pendentes. Salve para aplicar.','warn')}
+ }))
+ if(canListen)rows.forEach((_,i)=>setupAudio(i))
+ fillInputs();built=true
+}
+function paintFeed(){
+ const items=log.length?log:['Nenhum alerta registrado.']
+ if($('feed').dataset.key===JSON.stringify(items))return
+ $('feed').dataset.key=JSON.stringify(items);$('feed').replaceChildren()
+ items.forEach(t=>{let d=document.createElement('div');d.textContent=t;$('feed').append(d)})
+}
+function stack(i,items){
+ const node=$('stack'+i)
+ const signature=JSON.stringify(items.map(({seconds,...rest})=>rest))
+ if(node.dataset.key!==signature){
+  node.dataset.key=signature
+  node.innerHTML=items.length?'<div class="row"><b>Eventos e alertas</b><a href="/logs">Ver logs ↗</a></div>'+items.map(e=>{
+   const active=e.state==='active',recent=e.state==='recent'
+   const label=active?e.label:({audio:'Áudio restabelecido',rf:'RF restabelecida',pilot:'Piloto restabelecido',rds:'RDS restabelecido',sdr:'Receptor normal'})[e.key]
+   return `<div class="inc ${e.state}"><div><strong>${escapeHTML(label)}</strong><small>${active?'Em alerta':recent?'Normalizado':'Resolvido'} · ${e.since}${e.until?' → '+e.until:''}</small></div><div class="elapsed"><small>Duração</small><time id="duration${i}${e.key}"></time></div></div>`
+  }).join(''):''
+ }
+ for(const e of items)$('duration'+i+e.key).textContent=hdDuration(e.seconds)
+}
+function show(cs){
+ cs.forEach((c,i)=>{
+  const alarm=Object.keys(c.active).length>0, pending=Object.values(c.below).some(v=>v>0)
+  if(canListen){
+   const unavailable=!!c.error||!c.m
+   $('play'+i).disabled=unavailable
+   if(unavailable&&player?.i===i)stopListening()
+  }
+  if(api)stack(i,c.incidents||[])
+  let state=$('state'+i)
+  state.textContent=c.error?'Falha no receptor':!c.m?'Aguardando':alarm?'Alerta':pending?'Em contagem':'Normal'
+  state.className='badge '+(c.error||alarm?'bad':pending||!c.m?'warn':'ok')
+  if(api)$('at'+i).textContent=c.error||c.at||'Sem leitura'
+  keys.forEach(k=>{
+   let s=i+k, mute=k!=='rf'&&(c.below.rf||c.active.rf), v=c.m&&!mute?c.m[k]:null
+   $(s+'value').textContent=v===null?'—':(v < specs[k][1]?'≤ '+specs[k][1]:v.toFixed(1).replace('.',','))+' '+specs[k][3]
+   $(s+'fill').style.width=v===null?'0%':pct(k,v)
+   $(s+'meter').className='meter '+(c.active[k]?'alarm':c.below[k]?'low':'')
+   const note=$(s+'note')
+   note.textContent=mute?'RF baixa':!c.m?'':c.active[k]?'Alarme':c.below[k]?c.below[k].toLocaleString('pt-BR')+' / '+rows[i].delays[k]+' s':''
+   note.className='notice '+(c.active[k]?'bad':'warn')
+  })
+ })
+ if(!api)paintFeed()
+}
+function event(i,t){log.unshift(stamp()+' · '+rows[i].name+' · '+t);log.length=Math.min(log.length,30)}
+function tick(){
+ channels.forEach((c,i)=>{
+  const scene=$('scene'+i).value,r=rows[i]
+  if(scene==='usb'){
+   if(!c.error)event(i,'Falha do receptor USB')
+   c.error='Sem receptor';c.m=null;c.good=empty();c.below=empty();c.silent=0;return
+  }
+  if(c.error)event(i,'Leituras retomadas')
+  c.error=null;c.at=stamp()
+  const a=()=>Math.random()-.5
+  const m=c.m={rf:-20-i*3+a(),audio:-13+a()*12,pilot:-24+a(),rds:-37+a()*2}
+  if(scene==='silence')m.audio=-59
+  if(scene==='low')m.audio=-42+a()*2
+  if(['rf','pilot','rds'].includes(scene))m[scene]=specs[scene][1]+2
+  for(let k of ['rf','audio','pilot','rds']){
+   if(k!=='rf'&&(m.rf<r.limits.rf||c.active.rf)){c.below[k]=c.good[k]=c.silent=0;continue}
+   let low=m[k]<r.limits[k], d=r.delays[k]
+   c.below[k]=low?c.below[k]+.25:0;c.good[k]=m[k]>=r.limits[k]+1?c.good[k]+.25:0
+   if(k==='audio')c.silent=low&&m[k]<=-50?c.silent+.25:0
+   const quiet=k==='audio'&&c.silent>=d
+   if((!c.active[k]&&c.below[k]>=d)||(quiet&&c.active[k]!=='Possível silêncio')){
+    c.active[k]=quiet?'Possível silêncio':k==='audio'?'Áudio baixo':specs[k][0]+' abaixo do limite'
+    event(i,c.active[k]+' por '+d+' s · '+m[k].toFixed(1)+' '+specs[k][3]+' · limite '+r.limits[k]+' '+specs[k][3])
+   }else if(c.active[k]&&c.good[k]>=2){event(i,'Normalizado · '+specs[k][0]);delete c.active[k]}
+  }
+ })
+ show(channels)
+}
+async function refresh(){
+ if(busy)return
+ busy=true
+ try{
+  const res=await (globalThis.fmFetch||fetch)('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)})
+  if(!res.ok)throw Error()
+  const data=await res.json();boxInfo(data.box)
+  if(Boolean(data.read_only)!==readOnly){stopListening();location.reload();return}
+  connected=true
+  $('mode').textContent=data.indicator.label
+  $('mode').className='badge '+data.indicator.level
+  if(subpage)return
+  const listen=api&&!display&&data.can_listen===true
+  if(!built||listen!==canListen){canListen=listen;rows=data.rows;build()}
+  else if(JSON.stringify(rows)!==JSON.stringify(data.rows)){
+   const rfChanged=rows.some((r,i)=>['name','mhz','gain','agc','ppm','window','enabled','port'].some(k=>r[k]!==data.rows[i][k]))
+   if(rfChanged){
+    const wasDirty=dirty
+    rows=data.rows;build()
+    if(wasDirty)info('Receptor alterado em outra janela. Confira os limites antes de editar.','warn')
+   }else if(!dirty){rows=data.rows;fillInputs()}
+  }
+  const n=rows.filter(r=>r.enabled!==false).length
+  $('lead').textContent=(n===1?'1 emissora ativa':n+' emissoras ativas')+' · Raspberry Pi 5'
+  show(data.channels)
+ }catch(e){
+  if(heat)temperatures(null)
+  connected=false;$('lan').hidden=true;$('mode').textContent='Sem conexão';$('mode').className='badge bad'
+  if(built)show(rows.map(newChannel))
+ }finally{busy=false}
+}
+$('cancel').onclick=()=>{if(built){fillInputs();info('Valores salvos restaurados.')}}
+$('save').onclick=async()=>{
+ if(readOnly)return
+ if(!built||(api&&!connected))return info('Sem conexão com o monitor.','bad')
+ let next=clone(rows)
+ for(let i of rows.keys())for(let k of keys){
+  let time=$(i+k+'time')
+  if(!time.reportValidity())return
+  next[i].limits[k]=+$(i+k+'limit').value
+  next[i].delays[k]=+time.value
+ }
+ if(api){
+  try{
+   const result=await (globalThis.fmFetch||fetch)('/limits',{method:'POST',headers:{'Content-Type':'application/json','X-FM-Panel':'1'},body:JSON.stringify(next.map(({limits,delays})=>({limits,delays}))),signal:AbortSignal.timeout(4000)})
+   if(!result.ok)throw Error()
+  }catch(e){return info('Não foi possível salvar no equipamento.','bad')}
+ }else{
+  next.forEach((r,i)=>keys.forEach(k=>{
+   if(r.limits[k]!==rows[i].limits[k]||r.delays[k]!==rows[i].delays[k]){
+    channels[i].below[k]=channels[i].good[k]=0;if(k==='audio')channels[i].silent=0
+   }
+  }))
+ }
+ rows=next;fillInputs()
+ let note=api?'Limites aplicados no equipamento.':'Limites salvos neste navegador.'
+ if(!api)try{localStorage.setItem('fm2',JSON.stringify(rows))}catch(e){note='Limites aplicados nesta sessão.'}
+ info(note,'ok')
+}
+// Saída local, sem controles. O desenho é reconstruído apenas se a disposição mudar.
+function hdDuration(seconds){
+ const pad=n=>String(n).padStart(2,'0')
+ return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(pad).join(':')
+}
+function hdLayout(data){
+ const {box,channels,rows}=data
+ const white='#f3f8ff',dim='#a7b9d1',mint='#56e6c2',blue='#84c6ff',bg='#080f1b',panel='#101d30',border='#28394f',red='#ff6375',green='#55efac'
+ const R=(x,y,w,h,f,r=0,b='none',sw=1,op=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" rx="${r}" stroke="${b}" stroke-width="${sw}" opacity="${op}"/>`
+ const C=(x,y,r,f,b='none',sw=1,op=1)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" stroke="${b}" stroke-width="${sw}" opacity="${op}"/>`
+ const path=(d,c,w=2,fill='none')=>`<path d="${d}" stroke="${c}" fill="${fill}" stroke-linecap="round" stroke-linejoin="round" stroke-width="${w}"/>`
+ const T=(x,y,t,size=24,c=white,b=400,align='start',space=0,mono=false)=>`<text x="${x}" y="${y}" fill="${c}" font-family="${mono?'DejaVu Sans Mono,monospace':'Inter,Arial,sans-serif'}" font-size="${size}" font-weight="${b}" text-anchor="${align}" letter-spacing="${space}">${escapeHTML(t)}</text>`
+ const M=(x,y,t,s=22,c=white,b=700,a='start')=>T(x,y,t,s,c,b,a,0,true)
+ const group=(x,y,data,scale=1)=>`<g transform="translate(${x} ${y}) scale(${scale})">${data}</g>`
+ const pill=(x,y,w,name,c,fill,dot=true)=>R(x,y,w,36,fill,9)+(dot?C(x+17,y+18,4.5,c):'')+T(x+w/2+(dot?8:0),y+24,name,16,c,700,'middle',.8)
+ const waves=(c)=>[15,26,42,28,13].map((h,i)=>R(i*8,-h/2,4.5,h,c,2)).join('')
+ const bell=c=>path('M4 20h22c-2-2-3-3-3-10a8 8 0 0 0-16 0c0 7-1 8-3 10ZM12 25q3 4 6 0',c,2.4)
+ const ico=(state,c)=>C(0,0,21,'none',c,3.2)+path(state===1?'M-10 0l7 7 14-15':'M0-12V0l9 6',c,3.4)
+ function mark(k,c){
+  const g=(d)=>path(d,c,2.9)
+  return [g('M-16 -3v6M-8 -10v20M0 -16v32M8 -8V8M16 -4v8'),
+  g('M-15 12V7M-5 12V0M5 12V-7M15 12V-14'),
+  g('M-18 0Q-9 -24 0 0T18 0'),
+  g('M-8 -8Q-15 0 -8 8M8 -8Q15 0 8 8M-13 -13Q-26 0 -13 13M13 -13Q26 0 13 13')+C(0,0,3.5,c),
+  g('M0 -16V16M-4 -12L0 -16 4 -12M0 9L-12 0V-7M0 4L12 -3V-9')+C(-12,-7,2,c)+R(9,-11,6,6,c,1)][k]
+ }
+
+ const left=40,step=932,cw=908,accent=[mint,blue,'#ffca78','#cca6ff']
+ const selected=rows.map((r,i)=>i).filter(i=>rows[i].enabled!==false)
+ const slots=Math.max(...channels.map(c=>c.incidents.length))
+ const id=(name,element)=>element.replace(' ',' id="'+name+'" ')
+ const recovered={audio:'Áudio restabelecido',rf:'RF restabelecida',pilot:'Piloto restabelecido',rds:'RDS restabelecido',sdr:'Receptor normal'}
+ const label={audio:'Áudio baixo',rf:'RF baixa',pilot:'Piloto baixo',rds:'RDS baixo',sdr:'Sem leitura'}
+ function incident(e,i,y){
+  const active=e.state==='active',recent=e.state==='recent'
+  const color=active?'#ff7382':recent?'#56edac':'#e2ebf8'
+  const fill=active?'#351a28':recent?'#0b302b':'#142133'
+  const stroke=active?'#b84054':recent?'#1b775b':'#384a61'
+  let title=active?label[e.key]:recovered[e.key]
+  if(active&&e.key==='audio'&&e.label.includes('silêncio'))title='Possível silêncio'
+  if(active&&e.key==='sdr'&&e.label.includes('saturação'))title='Saturação'
+  let s=R(0,0,cw,71,fill,12,stroke,1.25)
+  const icon=active?mark([...keys,'sdr'].indexOf(e.key),color):ico(recent?1:2,color)
+  const signal=R(0,7,6,57,color,3)+C(46,35.5,24,color,'none',0,.16)+group(46,35.5,icon,active ? .90 : .74)
+  s+=active?'<g class="pulse">'+R(0,0,cw,71,'#f52042',12,'none',0,.16)+signal+'</g>':signal
+  s+=T(86,32,title,24,white,700,'start',-.5)
+  s+=T(87,56,active?'EM ALERTA':recent?'NORMALIZADO':'RESOLVIDO',15.5,color,700,'start',1.3)
+  s+=M(442,44,e.since,22,active?'#ffced4':dim,400,'middle')
+  s+=M(622,44,e.until||'—',22,recent?green:dim,400,'middle')
+  s+=R(711,14,1,43,color,0,'none',1,.23)
+  s+=id('elapsed'+i+e.key,M(809,44,hdDuration(e.seconds),e.seconds>=360000?22:26,color,700,'middle'))
+  return group(0,y,s)
+ }
+ function column(c,i){
+  const r=rows[i],color=accent[i],count=c.incidents.filter(e=>e.state==='active').length
+  const head=100,dy=(1042-172-head-(slots?54+slots*79:0))/4,height=head+4*dy
+  let s=R(0,0,cw,height,panel,17,border,1.5)+path('M17 1H891',color,3)
+  s+=T(25,34,'CANAL 0'+(i+1)+'   ·   '+(r.agc?'AGC':pretty(r.gain)+' dB FIXO'),17,dim,700,'start',1.35)
+  const title=Array.from(r.name)
+  s+=T(24,79,title.length>21?title.slice(0,20).join('')+'…':r.name,title.length>14?24:37,white,700,'start',-.9)
+  s+=M(884,78,pretty(r.mhz)+' MHz',34,color,700,'end')
+  const status=count?count+' ALERTA'+(count>1?'S':''):!c.m?'INICIANDO':Object.values(c.below).some(Boolean)?'CONTAGEM':'NORMAL'
+  const state=count?red:status==='NORMAL'?mint:'#ffc364'
+  s+=pill(718,11,166,status,state,count?'#461f30':state===mint?'#103a35':'#402f1b')
+  for(const [j,k] of keys.entries()){
+   const code=i+k,alarm=!!c.active[k],col=alarm?red:color,y=head+j*dy
+   const offset=(dy-92)*.5+Math.max(0,(90-dy)*.11)
+   const bar=y+offset+49-Math.max(0,(90-dy)*.18),barH=Math.min(34,Math.max(18,dy*.2))
+   s+=R(1,y,cw-2,1,border)
+   if(alarm)s+=R(2,y+2,cw-4,dy-4,'#231c2d',10)
+   s+=T(25,y+offset+32,specs[k][0],24,alarm?'#ffadb6':white,700)
+   s+=id('val'+code,M(883,y+offset+33,'—',27,col,700,'end'))
+   s+=id('note'+code,T(446,y+offset+31,'',18,dim,400,'middle'))
+   // Um padrão compartilhado por barra evita recriar centenas de segmentos por leitura.
+   for(const [type,fill] of [['base','#293b53'],['bar',col]]){
+    const key=type+code
+    s+='<defs><pattern id="pat'+key+'" patternUnits="userSpaceOnUse" width="11.95" height="36">'+R(0,0,9.65,36,fill)+'</pattern></defs>'
+    s+=id(key,R(23.9,bar,type==='bar'?0:860,barH,'url(#pat'+key+')'))
+   }
+   const x=24+860*parseFloat(pct(k,r.limits[k]))/100
+   s+=R(x-2.25,bar-5,4.5,barH+10,'#fff',1,'#081320',.7)
+   s+=path('M'+(x-5)+' '+(bar+barH+8)+'h10l-5 -6Z','#fff',.5,'#fff')
+  }
+  if(c.incidents.length){
+   const y=height+41
+   s+=group(0,y-22,bell(dim),.88)+T(38,y,'Eventos e alertas',23,white,700,'start',-.4)
+   for(const [j,name] of ['INÍCIO','FIM','DURAÇÃO'].entries())s+=T([442,622,809][j],y,name,16.5,dim,700,'middle',1.35)
+   c.incidents.forEach((e,j)=>{s+=incident(e,i,height+62+j*79)})
+  }
+  return group(selected.length===1?506:left+selected.indexOf(i)*step,172,s)
+ }
+ function compact(i,pos){
+  const c=channels[i],r=rows[i],col=accent[i]
+  const active=c.incidents.filter(e=>e.state==='active').length
+  const bad=!!c.error||active>0,warn=!c.m||Object.values(c.below).some(Boolean)
+  const state=c.error?'SEM LEITURA':active?active+' ALERTA'+(active===1?'':'S'):!c.m?'INICIANDO':warn?'CONTAGEM':'NORMAL'
+  let s=R(0,0,cw,428,panel,16,border,1.5)+path('M16 1H892',col,3)
+  s+=T(24,36,'CANAL 0'+(i+1)+'  ·  '+(r.agc?'AGC':pretty(r.gain)+' dB FIXO'),17,dim,700)
+  s+=T(24,78,r.name.length>25?r.name.slice(0,24)+'…':r.name,r.name.length>18?24:34,white,700)
+  s+=M(674,69,pretty(r.mhz)+' MHz',30,col,700,'end')+pill(704,32,182,state,bad?red:warn?GOLD_UI:mint,bad?'#441e2c':warn?'#402f1b':'#103a35')
+  keys.forEach((k,j)=>{
+   const y=96+j*62,code=i+k,hue=c.active[k]?red:col
+   s+=R(22,y,864,1,border)+T(24,y+29,specs[k][0],22,hue,700)
+   s+=id('note'+code,T(454,y+29,'',17,dim,400,'middle'))+id('val'+code,M(883,y+30,'—',23,white,700,'end'))
+   s+=R(24,y+40,860,12,'#2a4057',4)+id('bar'+code,R(24,y+40,0,12,hue,4))
+   s+=R(22+8.6*parseFloat(pct(k,r.limits[k])),y+36,4,20,white)
+  })
+  if(!c.incidents.length)s+=T(24,394,'Sem ocorrências recentes',20,dim)
+  c.incidents.forEach((e,j)=>{
+   const x=24+j*173,alert=e.state==='active',color=alert?red:e.state==='recent'?mint:dim
+   s+=R(x,352,163,61,alert?'#401e2c':'#182d41',9)
+   s+=T(x+81,375,(alert?'! ':'✓ ')+({audio:'Áudio',pilot:'Piloto',rf:'RF',rds:'RDS',sdr:'Receptor'})[e.key],17,color,700,'middle')
+   s+=id('elapsed'+i+e.key,M(x+81,401,hdDuration(e.seconds),21,color,700,'middle'))
+  })
+  return group(left+(pos%2)*step,172+Math.floor(pos/2)*448,s)
+ }
+ const GOLD_UI='#ffc364'
+ let s=R(0,0,1920,1080,bg)+group(40,43,waves(mint))+T(94,54,'FM Sentinela',30,white,700,'start',-.8)
+ s+=R(322,25,1,37,border)+T(351,52,'Monitor de transmissão',26,white,700,'start',-.65)
+ const indicator=data.indicator
+ const ready=box.ready&&box.ip
+ s+=M(1316,52,ready?'https://'+box.ip+':'+box.port:box.ip?box.ip+' · painel indisponível':'Aguardando endereço IP',22,ready?mint:'#ffc364',700,'end')
+ const colors={ok:[mint,'#103a35'],warn:['#ffc364','#402f1b'],bad:[red,'#461f30']}
+ s+=pill(1340,25,324,indicator.label,...colors[indicator.level])
+ s+=R(1691,25,1,36,border)+id('tvclock',M(1880,54,'',31,white,700,'end'))
+ s+='<g id="tvheat"></g>'+(selected.length?selected.map((i,pos)=>selected.length>2?compact(i,pos):column(channels[i],i)).join(''):T(960,540,'Ative as emissoras em Configurações pelo navegador',35,dim,700,'middle'))
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">'+s+'</svg>'
+}
+
+function hdTemperatures(summary){
+ const sensors=summary?.sensors||[]
+ return (sensors.length && !sensors.some(s=>s.label==='DDR')?['CPU']:['CPU','DDR']).map((name,i)=>{
+  const s=sensors.find(z=>z.label===name),x=s?.current,t=s?.trips||{}
+  const limit=t.passive??t.hot??t.critical
+  const color=!Number.isFinite(x)?'#a7b9d1':x>=t.critical||x>=t.hot?'#ff6375':x>=t.passive?'#ffbf60':'#56e6c2'
+  const peak=s?.at?'Pico 24 h   '+degrees(s.peak)+' às '+heatClock(s.at):'Sem histórico'
+  const trip=!Number.isFinite(x)?'Sem leitura':limit?(t.passive?'Passivo ':t.hot?'Alto ':'Crítico ')+degrees(limit):'Sem limite'
+  return `<g transform="translate(${40+i*932} 97)" font-size="18" fill="#a7b9d1">
+   <rect width="908" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
+   <path d="M25 32V20a4 4 0 0 1 8 0v12a7 7 0 1 1-8 0Z M29 26v11" stroke="${color}" stroke-width="2.3" fill="none"/>
+   <text x="55" y="38" fill="#f3f8ff" font-size="22" font-weight="bold">${name}</text>
+   <text x="123" y="39" font-size="26" fill="${color}" font-weight="bold">${degrees(x)}</text>
+   <text x="263" y="37">${peak}</text>
+   <rect x="535" y="26" width="160" height="8" fill="#2b4057" rx="4"/>
+   <rect x="535" y="26" width="${Number.isFinite(x)?1.6*parseFloat(scaleHeat(x)):0}" height="8" fill="${color}" rx="4"/>
+   ${limit?'<rect x="'+(535+1.6*parseFloat(scaleHeat(limit)))+'" y="21" width="2" height="18" fill="white"/>':''}
+   <text x="886" y="37" text-anchor="end" font-size="17" font-weight="bold" fill="${color}">${trip}</text></g>`
+ }).join('')
+}
+
+function startHDMI(){
+ const screen=document.createElement('div')
+ screen.id='hdmi'
+ document.body.replaceChildren(screen)
+ const clock=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',timeStyle:'medium',hourCycle:'h23'})
+ let layout='',thermalStamp
+ const set=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value}
+ function paint(data){
+  const {channels,box,rows}=data
+  if(currentVersion&&currentVersion!==box.version){location.reload();return}
+  currentVersion=box.version
+  const signature=JSON.stringify([box.ip,box.ready,box.port,data.indicator,rows,channels.map(c=>[
+   !!c.m,Object.values(c.below).some(Boolean),c.incidents.map(({seconds,...e})=>e)])])
+  if(signature!==layout){
+   screen.innerHTML=hdLayout(data)
+   layout=signature;thermalStamp=-1
+  }
+  if(thermalStamp!==box.thermal?.ts){
+   $('tvheat').innerHTML=hdTemperatures(box.thermal);thermalStamp=box.thermal?.ts
+  }
+  set('tvclock',clock.format(new Date()))
+  channels.forEach((c,i)=>{
+   if(rows[i].enabled===false)return
+   const r=rows[i]
+   for(const k of keys){
+    const code=i+k,muted=k!=='rf'&&(c.below.rf||c.active.rf)
+    const value=muted||!c.m?null:c.m[k],unit=specs[k][3]
+    const note=!c.m?(c.error?'Sem leitura':'Aguardando receptor'):muted?'Leitura suspensa por RF baixa':
+      c.below[k]&&!c.active[k]?pretty(c.below[k])+' / '+r.delays[k]+' s abaixo do limite':
+      'Limite  '+r.limits[k]+' '+unit+'   ·   '+r.delays[k]+' s'
+    set('note'+code,note)
+    const level=value===null?'—':(value<specs[k][1]?'≤ '+specs[k][1]:pretty(value))+' '+unit
+    set('val'+code,level)
+    const node=$('bar'+code),w=String(value===null?0:Math.round(parseFloat(pct(k,value))*8.6))
+    if(node.getAttribute('width')!==w)node.setAttribute('width',w)
+   }
+   for(const e of c.incidents)set('elapsed'+i+e.key,hdDuration(e.seconds))
+  })
+ }
+ async function poll(){
+  try{
+   const response=await (globalThis.fmFetch||fetch)('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)})
+   if(!response.ok)throw Error()
+   paint(await response.json())
+  }catch(err){
+   layout=''
+   screen.textContent='FM Sentinela · Sem comunicação com o monitor. Reconectando…'
+  }finally{setTimeout(poll,500)}
+ }
+ poll()
+}
+
+// A escala de tempo vem do equipamento. Cada posição vazia interrompe a curva.
+const metrics=[['rf','Sinal de RF','dBFS'],['audio','Áudio L+R','dBr'],['pilot','Piloto · 19 kHz','dBr'],
+ ['rds','RDS · 57 kHz','dBr'],['rds_raw','RDS por bloco','dBr'],['rds_floor','Piso estimado de RDS','dBr'],['clip','Amostras saturadas','%']]
+const dateFmt=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
+const localDate=t=>dateFmt.format(t*1000)
+const decimal=x=>Number.isFinite(x)?x.toFixed(4).replace(/0{0,3}$/,'').replace('.',','):'—'
+function graph(container,name,unit,points,data,color,thermal=false){
+ const card=document.createElement('article')
+ card.className='chart'
+ const valid=points.filter(p=>p[1]!=null)
+ card.innerHTML='<div class="row"><h3>'+escapeHTML(name)+'</h3><small>'+unit+'</small></div>'
+ container.append(card)
+ if(!valid.length){
+  const empty=document.createElement('p');empty.className='empty';empty.textContent='Sem leituras no período'
+  card.append(empty);return
+ }
+ const low=Math.min(...valid.map(p=>p[1])), high=Math.max(...valid.map(p=>p[3]))
+ const digits=unit==='%'?4:1
+ const fmt=x=>x.toFixed(digits).replace('.',',')
+ const total=(data.end-data.start+60)/(60*data.step)
+ const last=valid[valid.length-1]
+ const when=i=>data.start+i*data.step*60
+ const details=p=>localDate(when(p[0])).slice(0,-3)+' · mín. '+fmt(p[1])+(thermal?'':' · méd. '+fmt(p[2]))+' · máx. '+fmt(p[3])+' '+unit
+ card.innerHTML+='<p class="stats">Mín. '+fmt(low)+' &nbsp; · &nbsp; Máx. '+fmt(high)+' &nbsp; · &nbsp; '+valid.length+'/'+total+' intervalos</p><canvas role="img" aria-label="'+escapeHTML(name)+'"></canvas><small class="readout"></small>'
+ const canvas=card.querySelector('canvas'),readout=card.querySelector('.readout')
+ const ctx=canvas.getContext('2d'),lookup=new Map(valid.map(p=>[p[0],p]))
+ const pad=Math.max(unit==='%' ? .001 : 1,(high-low)*.12),min=low-pad,max=high+pad
+ const label=t=>total*data.step<=1440?heatClock(t):localDate(t).slice(0,5)
+ const margin=unit==='%'?62:48
+ function draw(cursor){
+  const width=canvas.clientWidth, height=canvas.clientHeight, ratio=Math.min(devicePixelRatio||1,2)
+  if(width<=margin+12)return
+  canvas.width=width*ratio;canvas.height=height*ratio;ctx.scale(ratio,ratio)
+  const x=i=>margin+i*(width-margin-10)/(total-1),y=v=>15+(max-v)*(height-45)/(max-min)
+  ctx.font='11px system-ui';ctx.textAlign='right'
+  for(let j=0;j<4;j++){
+   const v=min+j*(max-min)/3
+   ctx.fillStyle='#a0b4ca';ctx.fillText(fmt(v),margin-6,y(v)+4)
+   ctx.fillStyle='#23364a';ctx.fillRect(margin,y(v),width-margin-10,1)
+  }
+  for(const j of [0,.5,1]){
+   const index=Math.floor((total-1)*j)
+   ctx.textAlign=j===0?'left':j===1?'right':'center';ctx.fillStyle='#a0b4ca'
+   ctx.fillText(label(when(index)),x(index),height-8)
+  }
+  ctx.fillStyle=color;ctx.globalAlpha=.23
+  for(const [i,l,,h] of valid)ctx.fillRect(x(i)-.6,y(h),Math.max(1.2,(width-margin-10)/total),Math.max(1,y(l)-y(h)))
+  ctx.globalAlpha=1;ctx.strokeStyle=color;ctx.lineWidth=1.7;ctx.beginPath()
+  for(const [i,,v] of valid){
+   if(lookup.has(i-1))ctx.lineTo(x(i),y(v))
+   else {ctx.moveTo(x(i),y(v));ctx.fillRect(x(i)-1.5,y(v)-1.5,3,3)}
+  }
+  ctx.stroke()
+  const cur=cursor===undefined?last[0]:Math.min(total-1,Math.max(0,Math.round((cursor-margin)*(total-1)/(width-margin-10))))
+  if(cursor!==undefined){ctx.fillStyle='#f5ffffa6';ctx.fillRect(x(cur),8,1,height-30)}
+  readout.textContent=lookup.has(cur)?details(lookup.get(cur)):localDate(when(cur)).slice(0,-3)+' · Sem dados'
+ }
+ canvas.onpointermove=canvas.onpointerdown=e=>draw(e.offsetX)
+ canvas.onpointerleave=()=>draw()
+ draw()
+}
+function chartPage(data,station){
+ const area=$('signalPlots'),temps=$('heatPlots')
+ area.replaceChildren();temps.replaceChildren()
+ $('seriesTitle').textContent=station?.[2]||'Recepção'
+ $('resolution').textContent='Intervalos de '+data.step+' min · horário de Brasília'
+ const color=hues[(station?.[1]||1)-1]
+ metrics.forEach(([key,name,unit],j)=>graph(area,name,unit,data.rows.map(r=>[r[0],...r.slice(1+3*j,4+3*j)]),data,color))
+ const sensors=new Map()
+ for(const [id,i,lo,hi] of data.heat){
+  if(!sensors.has(id))sensors.set(id,[])
+  sensors.get(id).push([i,lo/1000,hi/1000,hi/1000])
+ }
+ for(const [id,values] of sensors)graph(temps,heat?.sensors.find(s=>s.id===id)?.label||id,'°C',values,data,'#59dfcd',true)
+ if(!sensors.size)temps.textContent='Sem histórico térmico no período.'
+ $('exportData').disabled=!data.rows.length&&!data.heat.length
+ $('exportData').onclick=()=>{
+  const csv=[['Início (horário de Brasília)','Intervalo (min)','Canal','Emissora','MHz','Parâmetro','Unidade','Mínimo','Média','Máximo','Hora do pico térmico']]
+  for(const [i,...vals] of data.rows)metrics.forEach(([key,n,u],j)=>{
+   const [lo,avg,hi]=vals.slice(j*3,j*3+3)
+   if(lo!=null)csv.push([localDate(data.start+i*data.step*60),data.step,station[1],station[2],pretty(station[3]),n,u,decimal(lo),decimal(avg),decimal(hi),''])
+  })
+  for(const [id,i,lo,hi,peak] of data.heat)csv.push([localDate(data.start+i*data.step*60),data.step,'','','',id,'°C',decimal(lo/1000),'',decimal(hi/1000),localDate(peak)])
+  const field=v=>{
+   const s=String(v)
+   return '"'+(/^[=+@-]/.test(s)&&!/^[-+]?[0-9]+(,[0-9]+)?$/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
+  }
+  const link=document.createElement('a')
+  link.download='sentinela-analiticos.csv'
+  link.href=URL.createObjectURL(new Blob(['\ufeff'+csv.map(row=>row.map(field).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+ }
+}
+function auditPage(data,page,selected){
+ const actor=$('actor')
+ actor.replaceChildren()
+ actor.add(new Option('Todas as contas',''))
+ for(const name of data.actors)actor.add(new Option(name,name))
+ if(selected&&!data.actors.includes(selected))actor.add(new Option(selected,selected))
+ actor.value=selected
+ const colors={'Sucesso':'recovery','Falha':'alert','Negado':'fault','Solicitado':''}
+ const rows=data.rows.map(row=>{
+  const date=localDate(row.ts)
+  const ref=row.ref?'<small class="reference">Sessão · '+escapeHTML(row.ref)+'</small>':''
+  return '<div class="logrow"><time>'+date.slice(0,10)+'<small>'+date.slice(-8)+'</small></time>'+
+   '<span><strong>'+escapeHTML(row.actor)+'</strong><small>'+escapeHTML(row.ip)+'</small></span>'+
+   '<span>'+escapeHTML(row.action)+'</span><b class="result '+colors[row.result]+'">'+escapeHTML(row.result)+'</b>'+
+   '<span class="detail">'+escapeHTML(row.detail)+ref+'</span></div>'
+ })
+ showRecords(data.count,page,rows)
+}
+function logPage(data,page){
+ const stations=new Map(data.stations.map(s=>[s[0],s]))
+ const labels={alert:'Alerta',fault:'Falha do receptor',recovery:'Normalização'}
+ const params={audio:'Áudio',rf:'RF',pilot:'Piloto',rds:'RDS',sdr:'Receptor'}
+ const rows=data.rows.map(([ts,id,key,kind,detail,seconds])=>{
+  const duration=kind==='recovery'?'<b class="elapsedLog">Duração · '+(Number.isInteger(seconds)&&seconds>=0?hdDuration(seconds):'indisponível')+'</b>':''
+  const [,slot,name,freq]=stations.get(id),date=localDate(ts)
+  return '<div class="logrow"><time>'+date.slice(0,10)+'<small>'+date.slice(-8)+'</small></time><span>'+escapeHTML(name)+
+   '<small>Canal 0'+slot+' · '+pretty(freq)+' MHz</small></span><b class="'+kind+'">'+labels[kind]+'</b><span>'+
+   params[key]+'</span><span class="detail">'+escapeHTML(detail.replace(/^(ALERTA|NORMALIZADO|Receptor) · /,''))+duration+'</span></div>'
+ })
+ showRecords(data.count,page,rows)
+}
+function showRecords(count,page,rows){
+ $('total').textContent=count+' registro'+(count===1?'':'s')
+ $('records').innerHTML=rows.join('')||'<p class="emptyLog">Nenhum registro com estes filtros.</p>'
+ $('pages').textContent='Página '+(page+1)+' de '+Math.max(1,Math.ceil(count/50))
+ $('prev').disabled=!page;$('next').disabled=(page+1)*50>=count
+}
+function archivePage(isLog){
+ $('monitor').hidden=true;$('archive').hidden=false
+ $('journal').hidden=!isLog;$('charts').hidden=isLog;$('exportData').hidden=isLog
+ document.querySelectorAll('.logsOnly').forEach(el=>el.hidden=!isLog)
+ $('pageTitle').textContent=isLog?'Logs':'Dados analíticos'
+ document.title=$('pageTitle').textContent+' · FM Sentinela'
+ $('subtitle').textContent=isLog?'Eventos e alertas por emissora · até 90 dias':'Histórico de recepção e temperatura · até 90 dias'
+ $(isLog?'logsLink':'chartsLink').setAttribute('aria-current','page')
+ const station=$('station')
+ let seq=0,page=0,timeout,resize,redraw,audit=false
+ if(isLog&&!readOnly&&$('account')){
+  const original=$('subtitle').textContent
+  $('logTabs').hidden=false
+  function selectTab(next){
+   if(next===audit)return
+   audit=next
+   page=0
+   $('radioTab').setAttribute('aria-pressed',String(!audit))
+   $('auditTab').setAttribute('aria-pressed',String(audit))
+   $('subtitle').textContent=audit?'Sessões e ações no painel · acesso administrativo · até 90 dias':original
+   for(const id of ['stationField','metricField','kindField','radioLegend'])$(id).hidden=audit
+   for(const id of ['actorField','actionField','resultField','auditLegend'])$(id).hidden=!audit
+   for(const id of ['records','total','pages'])$(id).replaceChildren()
+   $('ledger').className=audit?'ledger audit':'ledger'
+   return load()
+  }
+  $('auditTab').onclick=()=>selectTab(true)
+  $('radioTab').onclick=()=>selectTab(false)
+ }
+ async function load(){
+  const id=++seq
+  clearTimeout(timeout)
+  $('archiveStatus').textContent='Consultando histórico…'
+  $('prev').disabled=$('next').disabled=true
+  $('exportData').disabled=true
+  try{
+   const filters=new URLSearchParams({page})
+   const keys=audit?['actor','hours','action','result','order']:['station','hours','metric','kind','order']
+   for(const key of keys)if($(key).value)filters.set(key,$(key).value)
+   const res=await (globalThis.fmFetch||fetch)((audit?'/api/audit?':isLog?'/api/logs?':'/api/series?')+filters,{cache:'no-store',signal:AbortSignal.timeout(30000)})
+   if(!res.ok)throw Error()
+   const data=await res.json()
+   if(id!==seq)return
+   if(isLog&&page&&page*50>=data.count){page=0;return load()}
+   if(audit)auditPage(data,page,filters.get('actor')||'')
+   else{
+    const selected=Number(filters.get('station'))||data.station||0
+    station.replaceChildren()
+    if(isLog)station.add(new Option('Todas as emissoras','0'))
+    for(const [key,slot,name,mhz] of data.stations)station.add(new Option('0'+slot+' · '+name+' · '+pretty(mhz)+' MHz',key))
+    if(!station.length)station.add(new Option('Aguardando leituras','0'))
+    station.value=String(selected)
+    if(station.selectedIndex<0){station.selectedIndex=0;page=0;return load()}
+    if(isLog)logPage(data,page)
+    else{redraw=()=>chartPage(data,data.stations.find(s=>s[0]===selected));redraw()}
+   }
+   $('archiveStatus').textContent=[data.live?'':'SIMULAÇÃO',data.error,data.heatError?'Falha na gravação térmica.':'',data.dropped?'Registros perdidos · '+data.dropped:'',
+    isLog?'':'Lacunas indicam ausência de leituras válidas.', 'Consultado às '+heatClock(Date.now()/1000)].filter(Boolean).join(' · ')
+   $('archiveStatus').className=(data.error||data.heatError||data.dropped)?'warn':''
+  }catch(e){
+   if(id!==seq)return
+   redraw=null
+   for(const id of ['records','signalPlots','heatPlots','total','seriesTitle','resolution','pages'])$(id).replaceChildren()
+   $('archiveStatus').className='bad'
+   $('archiveStatus').textContent='Falha ao consultar o histórico. Tente atualizar novamente.'
+  }
+  if(id===seq)timeout=setTimeout(load,isLog?15000:60000)
+ }
+ for(const el of document.querySelectorAll('.filters select'))el.onchange=()=>{page=0;load()}
+ $('reloadData').onclick=load
+ $('prev').onclick=()=>{page--;load()}
+ $('next').onclick=()=>{page++;load()}
+ window.addEventListener('resize',()=>{clearTimeout(resize);resize=setTimeout(()=>redraw?.(),180)})
+ load()
+}
+
+if(display)startHDMI()
+else if(api){
+ if(subpage)archivePage(location.pathname==='/logs')
+ else {
+  $('homeLink').setAttribute('aria-current','page')
+  window.addEventListener('pagehide',()=>stopListening())
+ }
+ refresh();setInterval(refresh,subpage?10000:500)
+}
+else{
+ try{
+  let stored=JSON.parse(localStorage.getItem('fm2'))
+  if(stored?.length===2&&stored.every(r=>keys.every(k=>Number.isInteger(r.limits[k])&&Number.isInteger(r.delays[k]))))rows=stored
+ }catch(e){}
+ $('demoEvents').hidden=false
+ build();info('Escolha uma falha para testar os alarmes.');tick();setInterval(tick,250)
+}
+</script></body></html>

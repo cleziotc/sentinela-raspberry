@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FM Sentinela</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09111c;color:#eff5ff;font:14px/1.5 system-ui,sans-serif;--muted:#a1b4c9;--line:#293a4e;--green:#60e5bb;--blue:#80bcff;--accent:var(--green);color-scheme:dark}
+main{max-width:1120px;margin:auto;padding:20px 25px 45px}header,.brand,.row,.actions,nav,.switch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.row,.actions{justify-content:space-between}
+header{padding-bottom:17px;border-bottom:1px solid var(--line)}.brand{font-weight:720;font-size:18px;letter-spacing:-.4px;color:inherit}
+a{text-decoration:none;color:var(--green)}nav{gap:22px;font-weight:620;border-bottom:1px solid var(--line);margin-top:6px}
+nav a{color:var(--muted);padding:10px 0;border-bottom:2px solid transparent}nav a:hover,nav [aria-current]{color:var(--green);border-color:currentColor}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,32px);letter-spacing:-1px;margin-top:20px}h2{font-size:20px;letter-spacing:-.4px}h3{font-size:16px}
+p,small,.muted{color:var(--muted)}small{font-size:12px}.ok{color:var(--green)}.warn{color:#ffbf6b}.error{color:#ff969e}
+.label,.badge{font-size:11px;font-weight:750;text-transform:uppercase;letter-spacing:1px;color:var(--accent)}.badge{background:#1a3040;padding:5px 9px;border-radius:6px;letter-spacing:.5px}
+.grid,.fields,.stats{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid>article:nth-child(2){--accent:var(--blue)}article,section{background:#101d2c;margin-top:18px;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+article{border-top:3px solid var(--accent)}.cap{padding:16px 20px;background:linear-gradient(110deg,#192c41,#132032);border-bottom:1px solid var(--line)}
+.cap h2{margin-top:5px;overflow-wrap:anywhere}.pad,section{padding:18px 20px}.fields{gap:14px;margin-top:12px}.fields:first-child{margin-top:0}.full{grid-column:1/-1}
+button,input,select{font:inherit;color:inherit;border:1px solid #384d66;border-radius:8px;background:#0b1726;padding:10px 12px;min-width:0}
+label{display:block;font-weight:600;font-size:13px}input,select{width:100%;display:block;margin-top:5px;font-size:15px;font-weight:450}
+button{background:#1b2b41;cursor:pointer;font-weight:650}button:hover,select:hover{border-color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:#68eac3;color:#0b2530;border-color:transparent}button:disabled,input:disabled,select:disabled{opacity:.53;cursor:default}
+.actions{gap:8px;margin-top:14px}.actions span{flex:1;min-width:140px}.switch{margin-top:16px;cursor:pointer;justify-content:space-between}
+.switch input{appearance:none;background:#32455b;padding:0;margin:0;border:none;width:40px;height:23px;border-radius:20px;cursor:pointer}
+.switch input:checked{background:var(--accent)}.switch input:before{content:"";display:block;width:17px;height:17px;margin:3px;border-radius:50%;background:white}
+.switch input:checked:before{transform:translateX(17px);background:#102537}
+.destinations{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(72px,16%));align-items:center;margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0c1928}
+.destinations>*{padding:10px 12px}.destinations .col{background:#182a40;font-size:12px;font-weight:650;color:#c1d3e7}
+.destinations .center{text-align:center}.destinations .desc{font-size:14px;font-weight:600}
+.destinations .switch{justify-content:center;margin:0;min-height:48px}
+.destinations input:disabled{opacity:.35;cursor:default}
+#targetHint{font-size:13px;margin-top:9px}
+@media(max-width:520px){.destinations>*{padding:9px 5px}.destinations .desc{font-size:13px;padding-left:10px}}
+.schedule{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 182px;gap:18px;margin-top:18px;padding:16px 18px;border:1px solid #304559;background:#0d1928;border-radius:12px}
+.schedule .switch{margin:0;font-size:15px;flex-wrap:nowrap}.schedule .switch input{flex-shrink:0}
+.schedule .hint{margin:6px 0 0}.schedule input[type=time]{font-variant-numeric:tabular-nums}
+.schedule .clock{border-left:1px solid var(--line);padding-left:18px}
+@media(max-width:600px){.schedule{grid-template-columns:1fr;padding:14px;gap:12px}.schedule .clock{padding:0;border:0}}
+.stats{border-top:1px solid var(--line);padding-top:14px;margin-top:16px;gap:9px 15px}
+.stats b,.ver{font:600 16px ui-monospace,monospace;display:block;color:var(--accent)}.ver{margin:8px 0;font-size:21px}
+.hint{font-size:13px;margin-top:10px}section p{margin:6px 0}.status{padding:11px 14px;margin-top:14px;border-radius:8px;background:#0a1523}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#c8d9eb;margin-bottom:0;max-height:300px;overflow:auto}
+.entry{display:grid;grid-template-columns:155px 145px 1fr;align-items:baseline;gap:8px;border-top:1px solid var(--line);padding:11px 0}
+#history{margin-top:14px}#history .entry:last-child{padding-bottom:0}
+#notify{font-size:13px;margin-top:8px}fieldset{min-width:0;padding:0;border:0;margin:0}h2{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:760px){main{padding:15px 12px}.grid{grid-template-columns:1fr;gap:0}.pad,section,.cap{padding:14px}nav{gap:16px;font-size:13px}.entry{grid-template-columns:1fr 1fr}.entry span:last-child{grid-column:1/-1}.actions span{min-width:100%}input,select{font-size:16px}}
+@media(max-width:380px){nav{font-size:12px;gap:10px}.fields{grid-template-columns:1fr}.stats b{font-size:14px}}
+.mast{border:0;padding:0 0 10px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.signature,.network{display:flex;gap:12px;align-items:center;text-decoration:none;color:#f4f8ff}
+.signature{font-size:21px;font-weight:740;letter-spacing:-.75px;line-height:1.25}
+.network{flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted)}
+.network #lan{font:500 13px ui-monospace,monospace;color:#b3c8de}
+.network #version{border-left:1px solid #324457;padding-left:10px;font-variant-numeric:tabular-nums}
+.network #version:empty{display:none}
+.network #mode{display:inline-flex;align-items:center;gap:7px;text-transform:none;letter-spacing:.1px;font-size:12px;background:#17293a}
+.network #mode:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
+.network #mode.ok{background:#11342f;color:#68e9bf}.network #mode.bad{color:#ff8996}
+main nav{display:flex;flex-wrap:wrap;gap:0 26px;margin:0 -1px;border-bottom:1px solid #28394f;font-size:14px;line-height:1.5}
+main nav a{padding:11px 0 12px}
+@media(max-width:735px){.network #lan{display:none}main nav{gap:0 15px;font-size:13px}.signature{font-size:18px}.network{gap:6px}}
+@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(n+4){grid-column:span 3}}
+#storage h2{display:flex;align-items:center;gap:9px}
+#storage svg{color:var(--green)}
+#storage .row strong{font-size:15px;font-variant-numeric:tabular-nums}
+#storage progress{display:block;width:100%;height:9px;margin:15px 0 12px;appearance:none;border:none;border-radius:8px;overflow:hidden;background:#293d53}
+#storage progress::-webkit-progress-bar{background:#293d53}
+#storage progress::-webkit-progress-value{background:currentColor;border-radius:8px}
+#storage progress::-moz-progress-bar{background:currentColor;border-radius:8px}
+#storage dl{display:flex;gap:10px 32px;flex-wrap:wrap;margin:0}
+#storage dl div{min-width:88px;flex:auto}
+#storage dt{color:var(--muted);font-size:13px}
+#storage dd{margin:2px 0 0;font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+#storage .hint{margin-bottom:0}
+@media(max-width:600px){#storage dl{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
+#access .fields{margin-top:16px}
+.secretField{display:flex;align-items:stretch;margin-top:5px}
+.secretField input{margin:0;border-radius:8px 0 0 8px}
+.secretField button{border-radius:0 8px 8px 0;border-left:0;color:#bccee2}
+#viewerName:read-only{color:var(--blue);background:#132335}
+#viewerList:not(:empty){margin-top:18px}
+.account{display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.account:last-child{padding-bottom:0}
+.account b{margin-right:auto;overflow-wrap:anywhere}
+.account button{font-size:13px;padding:8px 12px}
+.account button:last-child{color:#ff9ba4;background:none;border-color:#614051}
+#accessMsg{overflow-wrap:anywhere}
+@media(max-width:600px){#access .fields{grid-template-columns:1fr}.account{flex-wrap:wrap}.account b{flex-basis:100%}#saveViewer{flex:1}}
+#usbsetup{padding:17px 20px;background:linear-gradient(105deg,#102b30,#102034);border-color:#30505c}
+#usbsetup p{font-size:14px;max-width:76ch;line-height:1.6;margin-top:7px}
+#usbsetup h2{font-size:18px}#usbsetup button{font-size:13px}
+#receivers article:nth-child(3){--accent:#ffca78}#receivers article:nth-child(4){--accent:#cca6ff}
+#receivers .switch:first-child{margin:0 0 12px;font-size:14px}
+#receivers .badge{overflow-wrap:anywhere;max-width:100%}
+#receivers .pad{padding-top:15px}#receivers .portline{font-size:12px;margin-top:8px;overflow-wrap:anywhere}
+#receivers .portselect{background:#0a1623}#receivers .stats[hidden]{display:none}
+#receivers .cap h2{font-size:22px}
+#radioForm .actions{position:sticky;bottom:10px;background:#101d2cf7;z-index:2;padding:12px;border-radius:13px;border:1px solid #334861;box-shadow:0 7px 24px #050a1266}
+</style></head>
+<body><main>
+<header class="mast">
+ <a class="signature" href="/"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect x="1" y="1" width="38" height="38" fill="#123635" stroke="#236053" rx="11"/><path d="M9 18v4m5.5-9v14M20 8v24m5.5-18v12M31 17v6" stroke="#65f1c7" stroke-width="2.8" stroke-linecap="round"/></svg>
+ <span>FM Sentinela</span></a>
+ <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
+</header>
+<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+
+<div id="fatal" class="error" role="alert"></div>
+<div id="config" hidden>
+<h1>Configurações</h1><p>Raspberry Pi 5 · Selecione até quatro emissoras e uma porta física exclusiva para cada uma.</p>
+<section id="usbsetup"><div class="row"><h2>Receptores USB</h2>
+<button type="button" id="scan">Atualizar portas</button></div>
+<p id="usbtotal" aria-live="polite"></p>
+<p>Conecte um SDR por vez e atualize a lista. Escolha a nova porta, ative o canal e salve. Se um SDR sair, a emissora aguardará nessa mesma porta.</p></section>
+<form id="radioForm">
+<fieldset id="tuning"><div id="receivers" class="grid"></div>
+<p class="hint">O ganho fixo facilita a comparação do nível de RF. Com AGC, o sintonizador ajusta o ganho automaticamente. Reavalie o limite de RF após mudar o ganho ou a frequência.</p>
+<p class="hint">RDS estimado pela energia em 57 kHz. A janela suaviza a leitura usada no alarme e pode atrasar o disparo. Escolha 0,25 s para ver cada bloco. O piso é a estimativa de ruído na mesma largura de banda.</p>
+<div class="actions"><span id="rfMsg" role="status"></span><button type="button" id="undo">Desfazer</button><button class="primary" id="saveRF">Salvar receptores</button></div></fieldset>
+</form>
+<section>
+<div class="row"><h2>Alertas pelo Telegram</h2><span class="badge" id="botState">Carregando</span></div>
+<p id="notify">Use um bot exclusivo criado com @BotFather. Envie /start ao bot no privado. Apenas o proprietário pode consultar /status, /ultimo e /falhas em conversa privada. Use /falhas para ver as ocorrências e a duração nas últimas 24 horas.</p>
+<form id="botForm" autocomplete="off"><fieldset id="botFields" disabled>
+<label class="switch">Ativar bot do Telegram<input type="checkbox" role="switch" id="enabled"></label>
+<div class="fields">
+<label class="full">Token do bot<input type="password" maxlength="120" id="token" autocomplete="new-password" spellcheck="false" placeholder="Cole o token do BotFather"></label>
+<label>ID do proprietário<input id="owner" inputmode="numeric" maxlength="16" pattern="[1-9][0-9]{0,15}" placeholder="ID numérico da conta"></label>
+<label>ID do grupo · opcional<input id="chat" maxlength="17" placeholder="ID negativo do grupo"></label>
+</div>
+<p class="hint">Para usar o grupo, adicione o bot com permissão para enviar mensagens e fotos. Informe o ID negativo e escolha os destinos abaixo.</p>
+<div class="schedule">
+ <div>
+  <label class="switch">Relatório diário · últimas 24 h<input type="checkbox" role="switch" id="dailyEnabled" aria-describedby="dailyHint"></label>
+  <p class="hint" id="dailyHint" aria-live="polite"></p>
+ </div>
+ <label class="clock">Horário de Brasília<input id="dailyTime" type="time" step="60" required value="08:00" disabled></label>
+</div>
+<div class="destinations" role="group" aria-label="Destinos das notificações">
+ <span class="col">Notificação</span><span class="col center">Privado</span><span class="col center">Grupo</span>
+ <span class="desc">Alertas e normalizações</span>
+ <label class="switch"><input type="checkbox" role="switch" id="alerts_private" aria-label="Alertas e normalizações no privado"></label>
+ <label class="switch"><input type="checkbox" role="switch" id="alerts_group" aria-label="Alertas e normalizações no grupo"></label>
+ <span class="desc">Relatório diário</span>
+ <label class="switch"><input type="checkbox" role="switch" id="reports_private" aria-label="Relatório diário no privado"></label>
+ <label class="switch"><input type="checkbox" role="switch" id="reports_group" aria-label="Relatório diário no grupo"></label>
+</div>
+<p id="targetHint">O teste envia uma mensagem a cada destino ativo após salvar. Os comandos continuam restritos ao privado.</p>
+<div class="actions"><span id="botMsg" role="status"></span><button type="button" id="testBot" disabled>Enviar teste</button><button class="primary">Salvar Telegram</button></div>
+</fieldset></form></section>
+<section id="access" hidden>
+ <div class="row"><h2>Usuários de consulta</h2><span class="badge" id="accessCount"></span></div>
+ <p>Esses usuários podem ouvir as emissoras, consultar o monitor, os gráficos e os logs e baixar CSV. Somente o administrador <b>fm</b> pode alterar limites, configurar o sistema e instalar versões.</p>
+ <form id="accessForm" autocomplete="off">
+  <fieldset id="accessFields">
+   <div class="fields">
+    <label>Usuário<input required id="viewerName" maxlength="48" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ex. plantao"></label>
+    <div><label for="viewerPassword" id="passwordLabel">Senha</label><span class="secretField"><input required type="password" autocomplete="new-password" id="viewerPassword" spellcheck="false"><button type="button" id="reveal" aria-controls="viewerPassword" aria-pressed="false">Mostrar</button></span></div>
+   </div>
+   <div class="actions"><span id="accessMsg" role="status"></span><button id="cancelReset" type="button" hidden>Cancelar</button><button id="saveViewer" class="primary">Cadastrar usuário</button></div>
+   <div id="viewerList"></div>
+  </fieldset>
+ </form>
+</section>
+<section id="storage" aria-labelledby="storageTitle">
+ <div class="row">
+  <h2 id="storageTitle"><svg width="21" height="24" viewBox="0 0 21 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6" aria-hidden="true"><path d="M2 10 9 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM10 6v4m3-4v4m3-4v4M6 18h9"/></svg>Cartão microSD</h2>
+  <strong id="cardPercent"></strong>
+ </div>
+ <div id="cardDetails" hidden>
+  <progress id="cardMeter" max="100" aria-label="Ocupação do espaço formatado"></progress>
+  <dl>
+   <div><dt>Capacidade total</dt><dd id="cardCapacity"></dd></div>
+   <div><dt>Espaço formatado</dt><dd id="cardTotal"></dd></div>
+   <div><dt>Ocupado</dt><dd id="cardUsed"></dd></div>
+   <div><dt>Disponível</dt><dd id="cardAvailable"></dd></div>
+  </dl>
+ </div>
+ <p class="hint" id="cardHint">Consultando o cartão…</p>
+</section>
+</div>
+<div id="updates" hidden>
+<h1>Atualizações</h1>
+<div class="grid">
+<article><div class="cap"><span class="label">Neste equipamento</span><div class="ver" id="installed">—</div><p id="health"></p></div>
+<div class="pad"><h3>Versão anterior</h3><p id="previous">—</p><div class="actions"><button id="rollback" disabled>Voltar à anterior</button></div></div></article>
+<article><div class="cap"><span class="label">Última versão estável</span><div class="ver" id="latest">—</div><p id="published">Aguardando consulta</p></div>
+<div class="pad"><h3>Última consulta</h3><p id="checked">—</p><div class="actions"><button id="check" disabled>Verificar versões</button><button class="primary" id="install" disabled>Instalar versão</button></div></div></article>
+</div>
+<section><div class="row"><h2>Estado da atualização</h2><span class="badge" id="phase">Aguardando</span></div>
+<div id="operation" role="status" class="status"></div>
+<p class="hint">A instalação confere o SHA-256 e reinicia a aquisição. Se o teste da versão, da rede ou dos canais ativos falhar, o sistema tenta restaurar a versão anterior. A reversão também interrompe a recepção por alguns segundos.</p>
+<p class="hint">O painel instala versões estáveis do aplicativo. Os ajustes de RF, o Telegram e os históricos ficam no equipamento. A reversão restaura o aplicativo e mantém os dados locais.</p></section>
+<section><h2>Notas da versão estável</h2><pre id="notes"></pre></section>
+<section><h2>Histórico local</h2><p>Últimas 20 operações concluídas.</p><div id="history"></div></section>
+</div>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), settings=location.pathname==='/configuracoes'
+const num=x=>String(x).replace('.',','), db=x=>Number.isFinite(x)?(x< -75?'≤ −75':x.toFixed(1).replace('.',','))+' dBr':'—'
+const txt=(id,value)=>$(id).textContent=value
+const report=(id,value,bad=false)=>{$(id).className=bad?'error':'ok';txt(id,value)}
+const date=x=>x?new Date(x).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—'
+async function request(url,body){
+ const opts={cache:'no-store',signal:AbortSignal.timeout(url==='/telegram'?45000:body?30000:6000)}
+ if(body)Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json','X-FM-Panel':'1'},body:JSON.stringify(body)})
+ const res=await (globalThis.fmFetch||fetch)(url,opts)
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error||'Pedido recusado. Confira a conexão e a versão instalada.')
+ return data
+}
+let config,bot,dirtyRF=false,dirtyBot=false,version,changing=false
+function portOptions(i, selected){
+ const el=$('port'+i),ports=config.ports||[]
+ el.replaceChildren()
+ el.add(new Option('Selecione uma porta USB',''))
+ for(const d of ports){
+  const key=d.port.split(':')
+  el.add(new Option('USB '+d.path+' · '+key[0].slice(-6).toUpperCase()+' / '+key[1],d.port))
+ }
+ if(selected&&!ports.some(d=>d.port===selected))el.add(new Option('Ausente · '+selected,selected))
+ el.value=selected
+}
+function usbSummary(){
+ const active=config.rows.filter((r,i)=>$('use'+i).checked).length
+ const count=(config.ports||[]).length
+ txt('usbtotal',count+' SDR'+(count===1?' detectado':'s detectados')+'   ·   '+active+' de '+config.rows.length+' canais selecionados')
+ config.rows.forEach((r,i)=>{
+  const key=$('port'+i).value, on=$('use'+i).checked, here=config.ports?.some(d=>d.port===key)
+  const clash=on&&key&&config.rows.some((_,j)=>i!==j&&$('use'+j).checked&&$('port'+j).value===key)
+  txt('dev'+i,!on?'Desativado':clash?'Porta repetida':!key?'Escolha a porta':here?'Vinculado':'Ausente')
+  $('dev'+i).className='badge '+(!on?'muted':clash||!key?'error':here?'ok':'warn')
+  txt('porthint'+i,key?'Identificador fixo · '+key:'Sem vínculo')
+  $('stats'+i).hidden=!on
+ })
+}
+function fillRadio(){
+ $('receivers').innerHTML=config.rows.map((r,i)=>`<article>
+ <div class="cap"><div class="row"><span class="label">Canal 0${i+1}</span><span class="badge" id="dev${i}"></span></div><h2 id="station${i}"></h2></div>
+ <div class="pad"><label class="switch">Monitorar emissora<input type="checkbox" role="switch" id="use${i}"></label>
+ <label>Porta USB do receptor<select class="portselect" id="port${i}"></select></label>
+ <p id="porthint${i}" class="portline"></p>
+ <div class="fields"><label>Nome da emissora<input required maxlength="40" id="name${i}"></label>
+ <label>Frequência (MHz)<input required inputmode="decimal" maxlength="6" id="mhz${i}"></label></div>
+ <label class="switch">Ganho automático (AGC)<input role="switch" type="checkbox" id="agc${i}"></label>
+ <div class="fields"><label>Ganho manual (dB)<select id="gain${i}"></select></label>
+ <label>Correção (ppm)<input type="number" required step="1" min="-100" max="100" id="ppm${i}"></label>
+ <label class="full">Janela de RDS<select id="window${i}"></select></label></div>
+ <div class="stats" id="stats${i}">
+ <div><small>RF</small><b id="rf${i}">—</b></div><div><small>Amostras saturadas</small><b id="clip${i}">—</b></div>
+ <div><small>RDS por bloco</small><b id="raw${i}">—</b></div><div><small>RDS no monitor</small><b id="avg${i}">—</b></div>
+ <div><small>Piso estimado</small><b id="floor${i}">—</b></div><div><small>Ganho configurado</small><b id="mode${i}">—</b></div></div>
+ <p class="hint" id="reading${i}"></p></div></article>`).join('')
+ config.rows.forEach((r,i)=>{
+  txt('station'+i,r.name)
+  $('use'+i).checked=!!r.enabled
+  portOptions(i,r.port||'')
+  $('use'+i).onchange=$('port'+i).onchange=usbSummary
+  for(const k of ['name','ppm'])$(k+i).value=r[k]
+  $('mhz'+i).value=num(r.mhz)
+  const gains=[...new Set([...config.gains,r.gain])].sort((a,b)=>a-b)
+  for(const [k,list] of [['gain',gains],['window',config.windows]]){
+   for(const value of list)$(k+i).add(new Option(num(value)+(k==='window'?' s':''),String(value)))
+   $(k+i).value=r[k]
+  }
+  const check=$('agc'+i)
+  check.checked=r.agc
+  check.onchange=()=>{$('gain'+i).disabled=check.checked}
+  check.onchange()
+ })
+ usbSummary();dirtyRF=false
+}
+function radioValues(i){
+ const mhz=$('mhz'+i).value.trim().replace(',','.')
+ if(!/^\d{2,3}(\.\d{1,2})?$/.test(mhz)|| +mhz<76 || +mhz>108)throw Error('Frequência de 76 a 108 MHz. Exemplo: 88,3.')
+ return {enabled:$('use'+i).checked,port:$('port'+i).value,name:$('name'+i).value.trim(),mhz:+mhz,gain:+$('gain'+i).value,
+         ppm:+$('ppm'+i).value,window:+$('window'+i).value,agc:$('agc'+i).checked}
+}
+const kinds=['alerts','reports'], targets=['private','group']
+function selectedRoutes(){
+ const selected={}
+ for(const kind of kinds)selected[kind]=targets.filter(k=>$(kind+'_'+k).checked)
+ return selected
+}
+function dailyControls(){
+ const enabled=$('enabled').checked,group=!!$('chat').value.trim()
+ const daily=$('dailyEnabled'), time=$('dailyTime')
+ daily.disabled=!enabled
+ time.disabled=!enabled||!daily.checked
+ for(const kind of kinds)for(const k of targets){
+  const field=$(kind+'_'+k)
+  if(k==='group'&&!group)field.checked=false
+  field.disabled=!enabled||(kind==='reports'&&!daily.checked)||(k==='group'&&!group)
+ }
+ const {reports}=selectedRoutes()
+ const destination=reports.length===2?'no privado e no grupo':reports.includes('group')?'no grupo':'no privado'
+ txt('dailyHint',!enabled?'Ative o bot para configurar os envios.':
+    !daily.checked?'Ative o relatório para escolher os destinos na tabela.':
+    !time.value?'Escolha o horário de envio.':
+    !reports.length?'Marque pelo menos um destino para o relatório.':
+    'Envio diário às '+time.value+' '+destination+', mesmo sem falhas.')
+}
+function fillBot(data){
+ bot=data
+ if(!bot){$('botForm').hidden=true;txt('botState','Indisponível');txt('notify','O cadastro do bot exige o painel HTTPS do Raspberry Pi.');return}
+ $('botFields').disabled=false
+ $('enabled').checked=bot.enabled
+ $('owner').value=bot.owner
+ $('chat').value=bot.chat===bot.owner?'':bot.chat
+ for(const kind of kinds)for(const k of targets){
+  $(kind+'_'+k).checked=bot.routes?bot.routes[kind].includes(k):k===($('chat').value?'group':'private')
+ }
+ $('dailyEnabled').checked=!!bot.daily_enabled
+ $('dailyTime').value=bot.daily_time||'08:00'
+ dailyControls()
+ $('token').value=''
+ $('token').placeholder=bot.configured?'Token cadastrado · deixe vazio para manter':'Cole o token do BotFather'
+ $('testBot').disabled=!bot.enabled
+ txt('botState',bot.enabled?'Ativo':'Desativado')
+ report('botMsg',bot.message||'')
+ dirtyBot=false
+}
+function initAccess(names){
+ if(names===undefined)return
+ $('access').hidden=false
+ const name=$('viewerName'),secret=$('viewerPassword'),list=$('viewerList')
+ if(names===null){
+  $('accessFields').disabled=true
+  return report('accessMsg','Cadastro de usuários indisponível neste equipamento.',true)
+ }
+ let editing=''
+ function reveal(show){
+  secret.type=show?'text':'password'
+  txt('reveal',show?'Ocultar':'Mostrar')
+  $('reveal').setAttribute('aria-pressed',String(show))
+ }
+ function edit(user=''){
+  editing=user
+  name.value=user
+  name.readOnly=!!user
+  secret.value=''
+  reveal(false)
+  txt('passwordLabel',user?'Nova senha':'Senha')
+  txt('saveViewer',user?'Salvar nova senha':'Cadastrar usuário')
+  $('cancelReset').hidden=!user
+  report('accessMsg','')
+ }
+ function render(users){
+  list.replaceChildren()
+  txt('accessCount',users.length===1?'1 conta':users.length+' contas')
+  for(const user of users){
+   const row=document.createElement('div'),label=document.createElement('b')
+   row.className='account'
+   label.textContent=user
+   row.append(label)
+   for(const action of ['reset','remove']){
+    const b=document.createElement('button')
+    b.type='button'
+    b.textContent=action==='reset'?'Trocar senha':'Excluir'
+    b.setAttribute('aria-label',b.textContent+' · '+user)
+    b.onclick=()=>{
+     if(action==='reset'){edit(user);secret.focus()}
+     else if(confirm('Excluir o acesso de '+user+'? A escuta desse usuário será encerrada.'))return save({action,name:user})
+    }
+    row.append(b)
+   }
+   list.append(row)
+  }
+ }
+ async function save(body){
+  const fields=$('accessFields')
+  if(fields.disabled)return
+  fields.disabled=true
+  reveal(false)
+  report('accessMsg','Salvando…')
+  try{
+   const result=await request('/viewers',body)
+   render(result.viewers)
+   if(body.action!=='remove'||editing===body.name)edit()
+   const action={create:'Acesso criado',reset:'Senha alterada',remove:'Acesso excluído'}[body.action]
+   report('accessMsg',action+' · '+body.name)
+  }catch(err){report('accessMsg',err.message,true)}
+  finally{fields.disabled=false}
+ }
+ $('reveal').onclick=()=>reveal(secret.type==='password')
+ $('cancelReset').onclick=()=>{edit();name.focus()}
+ $('accessForm').onsubmit=e=>{
+  e.preventDefault()
+  return save({action:editing?'reset':'create',name:editing||name.value.trim(),password:secret.value})
+ }
+ render(names)
+}
+let nextCardRead=0
+async function readCard(){
+ nextCardRead=Date.now()+60000
+ let card
+ try{card=(await request('/settings/storage')).storage}catch{}
+ $('cardDetails').hidden=!card
+ if(!card){
+  txt('cardPercent','')
+  txt('cardHint','Leitura do cartão indisponível. Nova tentativa em um minuto.')
+  return
+ }
+ const percent=100*card.used/card.total
+ const size=n=>num((n/1e9).toFixed(2))+' GB'
+ const tone=percent>=95?'error':percent>=85?'warn':'ok'
+ $('cardMeter').value=percent
+ $('cardMeter').className=$('cardPercent').className=tone
+ txt('cardPercent',num(percent.toFixed(1))+'% em uso')
+ txt('cardCapacity',size(card.capacity))
+ txt('cardTotal',size(card.total))
+ txt('cardUsed',size(card.used))
+ txt('cardAvailable',size(card.available))
+ txt('cardHint',(card.boot?'Sistema e inicialização':'Partição do sistema')+
+  ' · Percentual sobre o espaço formatado. O disponível exclui a reserva do sistema.')
+}
+async function init(){
+ const data=await request('/settings')
+ config=data;fillRadio();fillBot(data.bot);initAccess(data.viewers)
+ $('config').hidden=false
+ $('radioForm').oninput=()=>{dirtyRF=true;txt('rfMsg','Alterações pendentes')}
+ $('scan').onclick=async()=>{
+  $('scan').disabled=true
+  try{
+   const latest=await request('/settings')
+   config.ports=latest.ports
+   config.rows.forEach((r,i)=>portOptions(i,$('port'+i).value))
+   usbSummary()
+   report('rfMsg','Lista de portas atualizada. Os vínculos foram mantidos.')
+  }catch(e){report('rfMsg',e.message,true)}finally{$('scan').disabled=false}
+ }
+ $('undo').onclick=()=>{fillRadio();txt('rfMsg','')}
+ $('radioForm').onsubmit=async e=>{
+  e.preventDefault()
+  try{
+   const rows=config.rows.map((r,i)=>radioValues(i))
+   const selected=rows.filter(r=>r.enabled).map(r=>r.port)
+   if(selected.some(p=>!p))throw Error('Escolha uma porta USB para cada emissora ativa.')
+   if(new Set(selected).size!==selected.length)throw Error('Escolha uma porta diferente para cada emissora ativa.')
+   const retune=rows.some((r,i)=>['mhz','ppm','agc','enabled','port'].some(k=>r[k]!==config.rows[i][k])||(!r.agc&&r.gain!==config.rows[i].gain))
+   if(retune&&!confirm('Aplicar a nova sintonia? A aquisição será interrompida brevemente nos receptores alterados.'))return
+   $('tuning').disabled=true
+   const res=await request('/receivers',rows)
+   rows.forEach((r,i)=>Object.assign(config.rows[i],r))
+   fillRadio();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
+  }catch(err){report('rfMsg',err.message,true)}finally{$('tuning').disabled=false}
+ }
+ $('botForm').oninput=()=>{dailyControls();dirtyBot=true;$('testBot').disabled=true;txt('botMsg','Alterações pendentes')}
+ $('botForm').onsubmit=async e=>{
+  e.preventDefault()
+  const routes=selectedRoutes()
+  if($('enabled').checked){
+   if(!routes.alerts.length&&!$('dailyEnabled').checked)return report('botMsg','Escolha um destino para alertas ou desative o bot.',true)
+   if($('dailyEnabled').checked&&!routes.reports.length)return report('botMsg','Escolha um destino para o relatório diário.',true)
+  }
+  $('botFields').disabled=true
+  txt('botMsg','Salvando…')
+  try{
+   fillBot(await request('/telegram',{token:$('token').value.trim(),enabled:$('enabled').checked,
+     owner:$('owner').value.trim(),chat:$('chat').value.trim(),
+     routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
+     daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))
+   report('botMsg',bot.daily_enabled?'Relatório diário salvo para as '+bot.daily_time+'.':bot.enabled?'Telegram configurado.':'Envio desativado.')
+  }catch(err){report('botMsg',err.message,true)}finally{$('botFields').disabled=false}
+ }
+ $('testBot').onclick=async()=>{
+  $('botFields').disabled=true;txt('botMsg','Enviando…')
+  try{
+   const {tests}=await request('/telegram/test',{})
+   const labels={private:'Privado',group:'Grupo'}
+   const entries=Object.entries(tests)
+   report('botMsg',entries.map(([k,ok])=>labels[k]+(ok?' · enviado':' · falha')).join('  |  '),
+          entries.some(([,ok])=>!ok))
+  }
+  catch(err){report('botMsg',err.message,true)}finally{$('botFields').disabled=false}
+ }
+}
+function diagnostics(s){
+ s.channels.forEach((c,i)=>{
+  const m=c.m||{},r=s.rows[i]
+  txt('station'+i,r.name)
+  txt('rf'+i,Number.isFinite(m.rf)?num(m.rf)+' dBFS':'—')
+  txt('clip'+i,Number.isFinite(m.clip)?num(m.clip)+'%':'—')
+  txt('raw'+i,db(m.rds_raw));txt('avg'+i,db(m.rds));txt('floor'+i,db(m.rds_floor))
+  txt('mode'+i,r.agc?'AGC':num(r.gain)+' dB')
+  report('reading'+i,!r.enabled?'Monitoramento desativado':c.error||(c.at?num(r.mhz)+' MHz · '+c.at:'Aguardando leitura…'),!!c.error)
+ })
+}
+const actions=['check','install','rollback']
+function disableActions(){for(const id of actions)$(id).disabled=true}
+function updates(u,s){
+ txt('installed','v'+u.version);txt('previous',u.previous?'v'+u.previous:'Nenhuma versão anterior')
+ txt('latest',u.latest||'—');txt('published',u.published?'Publicada em '+date(u.published):'Sem publicação confirmada')
+ txt('checked',date(u.checked*1000));txt('notes',u.notes||'Clique em “Verificar versões” para consultar as notas.')
+ txt('health',(s.box.ready?'Ethernet conectada':'Sem Ethernet')+' · '+s.channels.filter(c=>c.m&&!c.error).length+'/'+s.rows.filter(r=>r.enabled).length+' receptores ativos')
+ const failed=/HTTP [45]\d\d|não concluída|falha no teste/i.test(u.message||'')
+ txt('phase',u.busy?'Em andamento':failed?'Confira o aviso':u.available?'Disponível':u.latest==='v'+u.version?'Atualizado':'Em espera')
+ txt('operation',u.message)
+ const h=$('history');h.textContent=''
+ for(const e of u.history||[]){
+  const entry=document.createElement('div');entry.className='entry'
+  for(const v of [date(e.ts*1000),'v'+e.version,e.message]){
+   const span=document.createElement('span');span.textContent=v;entry.append(span)
+  }
+  h.append(entry)
+ }
+ if(!h.childElementCount)h.textContent='Nenhuma operação registrada.'
+ $('check').disabled=u.busy
+ $('install').disabled=u.busy||!u.available||!u.latest
+ $('rollback').disabled=u.busy||!u.previous
+ for(const id of actions)$(id).onclick=()=>execute(id,u)
+}
+let timer,epoch=0
+async function execute(id,u){
+ if(changing||$(id).disabled)return
+ if(id!=='check'&&!confirm((id==='rollback'?'Voltar para v'+u.previous:'Instalar '+u.latest)+'? A recepção será interrompida durante o reinício.'))return
+ changing=true;epoch++;clearTimeout(timer);disableActions()
+ txt('operation','Enviando solicitação…')
+ try{await request('/update/'+id,{})}
+ catch(e){alert('Não foi possível confirmar a solicitação. Confira o histórico antes de tentar novamente.')}
+ finally{changing=false;poll()}
+}
+async function poll(){
+ const id=++epoch
+ let delay=settings?1000:4000
+ try{
+  const s=await request('/state')
+  if(id!==epoch)return
+  if(s.read_only){dirtyRF=dirtyBot=false;location.replace('/');return}
+  txt('mode',s.indicator.label)
+  $('mode').className='badge '+s.indicator.level
+  $('lan').hidden=!s.box?.ip
+  if(s.box?.ip)txt('lan','https://'+s.box.ip+':'+s.box.port)
+  if(!s.box&&!settings)throw Error('Administração disponível no modo dedicado do Raspberry Pi.')
+  if(version&&version!==s.box?.version){location.replace('/');return}
+  version=s.box?.version;txt('version',version?'v'+version:'Bancada')
+  if(settings){
+   if(!config)await init()
+   diagnostics(s)
+   if(Date.now()>=nextCardRead)readCard()
+  }else{
+   const u=await request('/updates')
+   if(id!==epoch)return
+   updates(u,s)
+   if(u.busy)delay=1200
+  }
+  txt('fatal','')
+ }catch(e){
+  if(id!==epoch)return
+  txt('mode','Sem conexão');$('mode').className='badge bad'
+  disableActions()
+  if(settings&&config)diagnostics({rows:config.rows,channels:config.rows.map(()=>({error:'Sem conexão'}))})
+  txt('fatal','Dados indisponíveis. Tentando reconectar… '+e.message)
+  delay=3000
+ }
+ if(id===epoch)timer=setTimeout(poll,delay)
+}
+window.addEventListener('beforeunload',e=>{if(!window.fmLeaving&&(dirtyRF||dirtyBot)){e.preventDefault();e.returnValue=''}})
+$(settings?'configLink':'updatesLink').setAttribute('aria-current','page')
+document.title=(settings?'Configurações':'Atualizações')+' · FM Sentinela'
+$('updates').hidden=settings
+poll()
+</script>
+<template id="login"><!doctype html>
+<html lang="pt-BR"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entrar · FM Sentinela</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;padding:32px;display:grid;place-items:center;background:radial-gradient(ellipse at 23% 32%,#09293277,transparent 52%),radial-gradient(ellipse at 83% 70%,#0e214077,transparent 50%),#070e18;font:15px/1.45 system-ui,-apple-system,sans-serif;color:#edf6ff;color-scheme:dark}
+main{display:grid;grid-template-columns:1fr 1fr;border-radius:24px;overflow:hidden;background:#101c2c;border:1px solid #293b50;width:min(100%,986px);box-shadow:0 28px 80px #02070e80}
+.art{position:relative;isolation:isolate;overflow:hidden;min-height:538px;border-right:1px solid #293d4f;background:#0a2335;padding:40px}
+.land{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.brand{display:flex;align-items:center;gap:13px;font-size:26px;line-height:1.2;font-weight:740;letter-spacing:-1px}
+.brand small{display:block;font-size:13px;letter-spacing:.25px;color:#b0c8d8;margin-top:5px;font-weight:500}
+form{padding:60px clamp(34px,5vw,68px);align-self:center;min-width:0}
+h1{font-size:clamp(27px,3vw,33px);line-height:1.2;margin:0 0 8px;letter-spacing:-1.2px}
+p{color:#a7bcd1;margin:0 0 32px}
+label{display:block;font-size:14px;font-weight:620;margin:20px 0 8px}
+.control{display:flex;align-items:center;background:#0a1422;border:1px solid #344a60;border-radius:11px;padding:0 0 0 15px;gap:12px;color:#8ea7bf}
+.control:focus-within{border-color:#62e3bf;box-shadow:0 0 0 3px #60e6bf1c;color:#64e5bf}
+input,button{font:inherit;border:0;background:none;color:inherit}
+input{min-width:0;flex:1;padding:14px 0;outline:0;color:#f2f7ff;font-size:16px}
+input::placeholder{color:#8096ae;font-size:14px}
+#username{padding-right:12px}
+button{cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:10px}
+button:focus-visible{outline:3px solid #9bd7ff;outline-offset:3px}
+#eye{width:46px;height:48px}#eye:hover{color:white}#eye[aria-pressed=false] line{display:none}
+#enter{height:51px;font-size:16px;gap:11px;background:#62e5bd;color:#09272a;width:100%;font-weight:720;box-shadow:0 6px 20px #0bd3ad12}
+#enter:hover{background:#82f1d1}#enter:disabled{opacity:.65;cursor:progress}
+#message{color:#ffadb3;font-size:13px;min-height:30px;padding:5px 0}#message.info{color:#92d9ff}
+.idle{display:flex;align-items:center;gap:7px;justify-content:center;font-size:12px;color:#a1b6cc;margin:22px 0 0}
+svg{flex:none}
+@media(max-width:760px){
+ body{padding:18px}main{grid-template-columns:1fr;max-width:450px;border-radius:20px}
+ .art{min-height:0;height:150px;border-right:0;border-bottom:1px solid #2b475a;padding:24px}
+ .land{height:310px;width:100%;inset:-38px 0 auto auto;transform:translateX(26%);mask-image:linear-gradient(90deg,transparent,#000 40%)}
+ .brand{font-size:21px;gap:10px}.brand small{font-size:11px}.brand svg{width:38px}
+ form{padding:30px 26px}p{font-size:14px;margin-bottom:24px}.idle{font-size:11px;margin-top:18px}
+}
+@media(max-width:400px){.art{padding:18px}.brand{font-size:19px}.brand small{font-size:10px}form{padding:26px 20px}body{padding:12px}}
+@media(max-height:685px) and (max-width:760px){.art{height:94px}.land{top:-50px}form{padding-block:22px}label{margin-top:14px}}
+</style></head>
+<body><main>
+<div class="art">
+ <div class="brand">
+  <svg width="48" height="48" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect x="1" y="1" width="38" height="38" fill="#103637" stroke="#27635a" rx="11"/><path d="M9 18v4m5.5-9v14M20 8v24m5.5-18v12M31 17v6" stroke="#65f1c7" stroke-width="2.8" stroke-linecap="round"/></svg>
+  <div>FM Sentinela<small>Monitoramento de rádio FM</small></div>
+ </div>
+ <svg class="land" viewBox="0 0 500 560" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+   <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0d1f33"/><stop offset=".36" stop-color="#113451"/><stop offset=".68" stop-color="#1e8c96"/><stop offset=".88" stop-color="#123454"/></linearGradient>
+   <radialGradient id="halo"><stop stop-color="#39ffda" stop-opacity=".33"/><stop offset="1" stop-color="#11b5bd" stop-opacity="0"/></radialGradient>
+   <radialGradient id="beacon"><stop stop-color="#dffff6"/><stop offset=".2" stop-color="#65fbd8" stop-opacity=".85"/><stop offset="1" stop-color="#20f7c4" stop-opacity="0"/></radialGradient>
+   <linearGradient id="waves" x2="0" y2="1"><stop stop-color="#7efade" stop-opacity=".02"/><stop offset=".5" stop-color="#70fbdf"/><stop offset="1" stop-color="#7efade" stop-opacity=".01"/></linearGradient>
+   <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r=".9" fill="#ade8ff" opacity=".21"/></pattern>
+   <pattern id="scale" width="40" height="20" patternUnits="userSpaceOnUse" x="50"><path d="M0 19V5m8 14v-7m8 7v-7m8 7v-7m8 7v-7" stroke="#7facc3"/></pattern>
+   <path id="hill" d="M0 447L44 435 85 440 126 422 149 421 189 402 204 399 222 388 241 384 258 385 289 395 303 404 322 402 367 422 406 430 438 442 462 445 500 438V560H0Z"/>
+  </defs>
+  <rect width="500" height="560" fill="url(#sky)"/><circle cx="250" cy="265" r="235" fill="url(#halo)"/>
+  <rect y="100" width="500" height="315" fill="url(#dots)"/>
+  <g transform="translate(250 229)" stroke="url(#waves)" stroke-width="1.4" fill="none">
+   <circle r="33"/><circle r="60" opacity=".9"/><circle r="89" opacity=".65"/><circle r="121" opacity=".55"/>
+   <circle r="156" opacity=".35"/><circle r="194" opacity=".26"/><circle r="236" opacity=".16"/>
+   <path d="M-24 -22a33 33 0 0 0 0 44m48 0a33 33 0 0 0 0 -44M-43 -42a60 60 0 0 0 0 84m86 0a60 60 0 0 0 0 -84" stroke="#9cffe6" stroke-width="3.2" stroke-linecap="round"/>
+  </g>
+  <path fill="#19556e" d="M0 317l43 25 12 -3 51 23 64 -34 18 4 39 -22 53 28 36 7 34 -20 16 4 48 -28 21 13 21 -1 44 14V560H0Z"/>
+  <path fill="#133e59" d="M0 293l25 9 47 44 19 2 62 36 33 -15 43 11 70 -29 56 20 43 -33 23 8 40 -13 39 -27V560H0Z"/>
+  <path fill="#112d47" d="M0 354l51 -12 17 9 50 16 48 32 59 -15 92 21 39 -25 28 3 44 -22 29 2 43 -12V560H0Z"/>
+  <g stroke="#83c7d1" fill="none" stroke-width="1.3">
+   <path opacity=".43" d="M250 271L144 431m106 -160 106 160M250 318l-64 101m64 -101 64 101"/>
+   <path stroke="#b6fff1" stroke-width="2.6" d="M250 229v29l-19 131m19 -131 19 131"/>
+   <path d="M245 294h10l-13 19h16l-19 21h22l-25 24h28l-33 29h38l-33 -29m28 0-25 -24m22 0-19 -21m16 0-13 -19M250 258v129"/>
+   <path stroke="#ddfffa" stroke-width="3" d="M240 288h20m-22 42h24"/>
+  </g>
+  <g fill="#76f9d7"><circle cx="250" cy="288" r="3"/><circle cx="250" cy="330" r="3"/></g>
+  <circle cx="250" cy="229" r="30" fill="url(#beacon)"/><circle cx="250" cy="229" r="6.5" fill="#ebfffa"/>
+  <use href="#hill" fill="#0b1d31" stroke="#28747a"/>
+  <path fill="#0a192a" d="M0 420l48 3 67 27 47 -1 55 -10 72 8 35 -5 73 12 41 -18 62 -25V560H0Z"/>
+  <rect x="50" width="400" y="480" height="20" fill="url(#scale)"/>
+  <path d="M50 500h400" stroke="#547690"/><path stroke="#54e8c3" stroke-width="2" d="M250 469v40"/>
+  <path fill="#54e8c3" d="M244 467h12l-6 7z"/>
+  <g fill="#9bbace" font-family="monospace" font-size="11" text-anchor="middle"><text x="50" y="521">88</text><text x="130" y="521">92</text><text x="210" y="521">96</text><text x="290" y="521">100</text><text x="370" y="521">104</text><text x="450" y="521">108</text></g>
+ </svg>
+</div>
+<form id="signin" method="post" action="/login">
+ <h1>Acesso ao painel</h1><p>Entre com seu usuário e senha.</p>
+ <label for="username">Usuário</label>
+ <div class="control"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+  <input id="username" name="username" placeholder="Seu usuário" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+ </div>
+ <label for="password">Senha</label>
+ <div class="control"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></svg>
+  <input id="password" name="password" type="password" placeholder="Sua senha" required autocomplete="current-password">
+  <button type="button" id="eye" aria-label="Mostrar senha" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3.3"/><line x1="3" y1="3" x2="21" y2="21"/></svg></button>
+ </div>
+ <div id="message" role="status"></div>
+ <button id="enter" type="submit"><span>Entrar</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6 -6 6 6-6 6"/></svg></button>
+ <p class="idle"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>Sessão encerrada após 15 min de inatividade</p>
+</form>
+</main>
+<script type="text/javascript">
+const el=id=>document.getElementById(id)
+const secret=el('password'),eye=el('eye'),note=el('message'),enter=el('enter')
+function reveal(show){
+ secret.type=show?'text':'password'
+ eye.setAttribute('aria-pressed',String(show))
+ eye.setAttribute('aria-label',show?'Ocultar senha':'Mostrar senha')
+}
+eye.onclick=()=>reveal(secret.type==='password')
+if(location.search==='?expirada'){note.className='info';note.textContent='Sessão expirada. Entre novamente.'}
+el('signin').onsubmit=async e=>{
+ e.preventDefault()
+ if(enter.disabled)return
+ enter.disabled=true
+ enter.firstElementChild.textContent='Entrando…'
+ reveal(false)
+ note.className='';note.textContent=''
+ try{
+  const res=await fetch('/login',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-FM-Panel':'1'},
+   body:JSON.stringify({name:el('username').value.trim(),password:secret.value}),signal:AbortSignal.timeout(12000)})
+  if(res.ok){secret.value='';location.replace('/');return}
+  note.textContent=res.status===429?'Aguarde 30 segundos e tente novamente.':'Usuário ou senha incorretos.'
+  secret.value='';secret.focus()
+ }catch{note.textContent='Sem conexão com o equipamento. Tente novamente.'}
+ enter.disabled=false;enter.firstElementChild.textContent='Entrar'
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+</script>
+</body></html></template>
+<template id="account">
+<style>
+#account{display:flex;gap:12px;align-items:center;font-size:13px;min-width:0}
+#account .identity{display:flex;gap:7px;align-items:center;color:#c1d2e2;font-weight:600;min-width:0}
+#account .identity span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14ch}
+#account button{display:flex;align-items:center;justify-content:center;gap:7px;color:#eff8ff;background:#132236;border:1px solid #31455a;border-radius:9px;padding:9px 13px}
+#account button:hover{color:#6ce9c6;border-color:#6ce9c6}
+#account svg{flex:none}
+.mast .network{margin-left:auto}
+#idleNote{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;z-index:20;background:#182c40;color:#f1f7ff;box-shadow:0 7px 26px #0006;border:1px solid #55738a;border-radius:12px;padding:12px 18px;font-size:14px}
+#idleNote button{margin-left:10px;color:#65e8c4;padding:6px 10px}
+@media(max-width:995px){.mast .network #lan{display:none}}
+@media(max-width:730px){.mast .network{order:3;flex-basis:100%;margin:0}.mast{flex-wrap:wrap}.mast .network #lan{display:inline}.mast .network #lan[hidden]{display:none}#account{margin-left:auto}.mast .network #mode{margin-left:auto}}
+@media(max-width:530px){.mast .network #lan{font-size:11px}.mast .network #mode{font-size:10px}#account .identity span{max-width:9ch}#account{gap:7px}#account button{padding:8px 10px}}
+@media(max-width:386px){#account .identity,.mast .network #lan{display:none}.mast .network #mode{margin-left:0}}
+</style>
+<div id="account" data-page="@PAGE@" data-remaining="@IDLE@">
+ <div class="identity"><svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="7.5" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg><span title="@USER@">@USER@</span></div>
+ <button id="logout" type="button" title="Sair da conta @USER@"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/></svg>Sair</button>
+</div>
+<div id="idleNote" hidden role="status"><span id="idleText">Sua sessão expira em menos de um minuto.</span><button id="continue" type="button">Continuar</button></div>
+<script id="session">
+(()=>{
+ const account=document.getElementById('account'),page=account.dataset.page
+ const notice=document.getElementById('idleNote'),logout=document.getElementById('logout')
+ let deadline=Date.now()+Number(account.dataset.remaining),leaving=false,sending=false,last=0,trailing
+ const headers={'X-FM-Panel':'1','X-FM-Session':page}
+ function leave(expired){
+  if(leaving)return
+  leaving=true
+  window.fmLeaving=true
+  document.body.hidden=true
+  if(typeof window.stopListening==='function')window.stopListening()
+  location.replace(expired?'/login?expirada':'/login')
+ }
+ function check(){
+  if(leaving||sending)return
+  const remaining=deadline-Date.now()
+  if(remaining<=0)return leave(true)
+  notice.hidden=remaining>60000
+ }
+ window.fmFetch=async (url,options={})=>{
+  const res=await fetch(url,{...options,headers:{...options.headers,'X-FM-Session':page}})
+  if(res.status===401||res.status===403){if(!sending)leave(true);throw Error('Sessão encerrada.')}
+  const ms=res.headers.get('X-FM-Remaining')
+  if(ms!==null)deadline=Date.now()+Number(ms)
+  return res
+ }
+ async function renew(){
+  if(sending||leaving)return
+  last=Date.now()
+  try{
+   await window.fmFetch('/session/activity',{method:'POST',headers,signal:AbortSignal.timeout(4000)})
+   check()
+  }catch{check()}
+ }
+ function activity(e){
+  if(!e.isTrusted||document.hidden||leaving||sending||logout.contains(e.target)||notice.contains(e.target))return
+  clearTimeout(trailing)
+  if(Date.now()-last>=10000||deadline-Date.now()<60000)renew()
+  else trailing=setTimeout(renew,Math.min(1000,10000-Date.now()+last))
+ }
+ for(const type of ['pointerdown','keydown','wheel','touchstart','click']){
+  document.addEventListener(type,activity,{passive:true})
+ }
+ document.getElementById('continue').onclick=renew
+ logout.onclick=async()=>{
+  clearTimeout(trailing)
+  if(sending||leaving)return
+  sending=true
+  logout.disabled=true
+  try{
+   const res=await fetch('/logout',{method:'POST',headers,signal:AbortSignal.timeout(5000)})
+   if(!res.ok&&res.status!==401&&res.status!==403)throw Error()
+   try{localStorage.setItem('fm-exit',page)}catch{}
+   leave(false)
+  }catch{
+   sending=false
+   logout.disabled=false
+   alert('Não foi possível confirmar a saída. Confira a conexão e tente novamente.')
+  }
+ }
+ window.addEventListener('storage',e=>{if(e.key==='fm-exit'&&e.newValue===page)leave(false)})
+ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+ window.addEventListener('pagehide',()=>{document.body.hidden=true})
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
+ setInterval(check,1000)
+ check()
+})()
+</script>
+</template>
+</body></html>

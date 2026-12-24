@@ -1,0 +1,205 @@
+// Testa a renderização das três páginas e o CSV, sem depender de hardware.
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm')
+const html=fs.readFileSync('painel.html','utf8')
+for(const file of ['painel.html','admin.html']){
+ const text=fs.readFileSync(file,'utf8')
+ assert.doesNotMatch(text,/rtl[ -]?sdr|R820T|joinville|github|cleziotc|Temperatura do BTV|RF real/i)
+ for(const link of ['analiticos','logs','configuracoes','atualizacoes'])assert(text.includes('href="/'+link+'"'))
+}
+assert.doesNotMatch(html,/\/status|id="status"/)
+assert.match(html,/<h2>Temperatura do sistema<\/h2>/)
+async function test(pathname,viewer=false){
+ const nodes={},calls=[]
+ let blob,clicked
+ class Node{
+  constructor(){this.style={};this.dataset={};this.value='';this.children=[];this.clientWidth=370;this.clientHeight=154}
+  set innerHTML(h){this.html=h;for(const m of h.matchAll(/id="([^"]+)"/g))nodes[m[1]]=new Node()}
+  get innerHTML(){return this.html}
+  get length(){return this.children.length}
+  replaceChildren(){this.children=[]}
+  append(e){this.children.push(e)}
+  add(e){this.append(e)}
+  querySelector(){return new Node()}
+  getContext(){return new Proxy({},{get:()=>()=>{}})}
+  setAttribute(k,v){this[k]=v}
+  click(){clicked=this.download}
+ }
+ new Node().innerHTML=html.split('<script>')[0]
+ nodes.account=new Node()
+ const state={live:true,read_only:viewer,can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows:JSON.parse(fs.readFileSync('tests/dupla.json')),box:{ready:true,version:'0.4.0',ip:'192.0.2.1',port:8443},
+  channels:[0,1].map(()=>({m:{audio:-20,rf:-24,pilot:-20,rds:-34},active:{audio:'Alerta'},below:{},
+   incidents:['active','recent','resolved'].map((state,i)=>({key:['audio','pilot','rf'][i],state,label:'L+R',since:'12:00:10',seconds:130}))}))}
+ const common={stations:[[1,1,'<b>FM',88.3],[2,2,'Jovem Pan',91.1]],live:true}
+ const data={...common,start:1800000000,end:1800003540,step:1,station:1,
+  rows:[[3,...Array(7).fill([-31,-29,-21]).flat()]],heat:[['cpu',3,61500,63000,1800000180]]}
+ const logs={...common,count:1,rows:[[1800000180,1,'audio','recovery','<img>',15]]}
+ const audit={live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Limites',result:'Sucesso',detail:'<teste> · -35 → -32 dBr',ref:'abcdefghi'}]}
+ const document={documentElement:{dataset:{api:'on',display:'off',viewer:viewer?'on':'off'}},getElementById:id=>nodes[id],createElement:()=>new Node(),querySelectorAll:()=>[]}
+ const ctx={document,location:{pathname},window:{addEventListener(){}},URLSearchParams,AbortSignal,Blob,devicePixelRatio:1,
+  setTimeout(){},clearTimeout(){},setInterval(){},URL:{createObjectURL(b){blob=b;return 'blob:x'}},Option:class{},
+  fetch:async url=>{calls.push(url);return {ok:true,json:async()=>url==='/state'?state:url.includes('/logs')?logs:url.includes('/audit')?audit:data}}}
+ vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],ctx)
+ await new Promise(done=>setImmediate(done))
+ assert.equal(nodes.mode.textContent,'Ethernet OK - RF OK')
+ if(pathname==='/'){
+  assert.equal(nodes.status,undefined)
+  assert.match(nodes.stack0.html,/inc active/)
+  assert.match(nodes.stack1.html,/inc recent/)
+  assert.match(nodes.stack0.html,/inc resolved/)
+  assert.match(nodes.stack0.html,/<small>Duração<\/small><time/ )
+  assert.equal(nodes.duration0audio.textContent,'00:02:10')
+  assert.deepEqual(calls,['/state'])
+  assert.match(nodes.play0.title,/Ouvir Classic Pan/)
+  assert.equal(nodes.bar0.hidden,true)
+  if(viewer){
+   assert.equal(nodes['0audiolimit'],undefined)
+   assert.equal(nodes['0audiotime'],undefined)
+   assert.equal(nodes['0audiodelay'].textContent,'10 s')
+   assert.equal(nodes['0audioout'].textContent,'-35 dBr')
+   await nodes.save.onclick()
+   assert.deepEqual(calls,['/state'])
+  }
+  await testAudio(ctx,nodes,state)
+ }else{
+  assert.equal(nodes.play0,undefined)
+  assert.equal(nodes.monitor.hidden,true)
+  assert.notEqual(nodes.archiveStatus.className,'bad')
+  if(pathname==='/logs'){
+   assert.match(nodes.records.html,/Duração · 00:00:15/)
+   assert.match(nodes.records.html,/&lt;img&gt;/)
+   assert.match(nodes.records.html,/&lt;b&gt;FM/)
+   assert.equal(nodes.next.disabled,true)
+   if(viewer)assert.equal(nodes.auditTab.onclick,undefined)
+   else{
+    nodes.action.value='Limites'
+    await nodes.auditTab.onclick()
+    assert.match(calls.at(-1),/api\/audit.*action=Limites/)
+    assert.equal(nodes.radioLegend.hidden,true)
+    assert.match(nodes.records.html,/&lt;teste&gt; · -35 → -32 dBr/)
+    assert.match(nodes.records.html,/192.0.2.5/)
+    assert.match(nodes.records.html,/Sessão · abcdefghi/)
+    await nodes.radioTab.onclick()
+    assert.equal(nodes.radioLegend.hidden,false)
+    assert.match(nodes.records.html,/Duração · 00:00:15/)
+   }
+  }else{
+   assert.equal(nodes.signalPlots.children.length,7)
+   assert.equal(nodes.heatPlots.children.length,1)
+   nodes.exportData.onclick()
+   assert.equal(clicked,'sentinela-analiticos.csv')
+   assert.match(await blob.text(),/"61,5";"";"63,0"/)
+  }
+ }
+ console.log('Interface OK · '+pathname)
+}
+async function testAudio(ctx,nodes,state){
+ const contexts=[],requests=[]
+ const flush=()=>new Promise(done=>setImmediate(done))
+ ctx.AbortController=AbortController
+ ctx.window.AudioContext=class{
+  constructor(){contexts.push(this);this.currentTime=10;this.starts=[]}
+  createGain(){
+   this.gain={setTargetAtTime(value){this.value=value}}
+   return {gain:this.gain,connect(){}}
+  }
+  async resume(){}
+  async close(){this.closed=true}
+  createBuffer(ch,n,hz){
+   assert.equal(ch,1);assert.equal(hz,32000);assert.equal(n,8000)
+   const a=this.samples=new Float32Array(n)
+   return {getChannelData:()=>a,duration:n/hz}
+  }
+  createBufferSource(){return {connect(){},start:at=>this.starts.push(at)}}
+ }
+ ctx.fetch=async (url,opts)=>{
+  if(url==='/state')return {ok:true,json:async()=>state}
+  assert.equal(opts.headers['X-FM-Panel'],'1')
+  const r={url,signal:opts.signal}
+  requests.push(r)
+  return {ok:true,body:new ReadableStream({start(controller){
+   r.push=data=>controller.enqueue(data)
+   opts.signal.addEventListener('abort',()=>controller.error(Error()))
+  }})}
+ }
+ nodes.play0.onclick()
+ await flush()
+ const first=requests[0]
+ assert.equal(first.url,'/api/audio/1')
+ const bytes=new Uint8Array(32000)
+ bytes[16001]=192
+ first.push(bytes.slice(0,17))
+ first.push(bytes.slice(17))
+ await flush()
+ assert.deepEqual(contexts[0].starts,[10.8,11.05])
+ assert.equal(contexts[0].samples[0],-.5)
+ assert.equal(nodes.audioNote0.textContent,'Ao vivo · Mono')
+ nodes.volume0.value='23';nodes.volume0.oninput()
+ assert.equal(contexts[0].gain.value,.23)
+ nodes.play1.onclick()
+ await flush()
+ assert(first.signal.aborted&&contexts[0].closed)
+ assert.equal(nodes.bar0.hidden,true)
+ assert.equal(requests[1].url,'/api/audio/2')
+ assert.equal(contexts[1].gain.value,.4)
+ nodes.play1.onclick()
+ assert(requests[1].signal.aborted&&contexts[1].closed)
+ nodes.play0.onclick()
+ await flush()
+ assert.equal(contexts[2].gain.value,.23)
+ state.channels[0].m=null
+ await ctx.refresh()
+ assert(nodes.play0.disabled&&contexts[2].closed)
+ assert.equal(nodes.bar0.hidden,true)
+ console.log('Escuta OK · troca, volume, blocos fragmentados e perda do receptor')
+}
+test('/').then(()=>test('/',true)).then(()=>test('/analiticos',true)).then(()=>test('/logs',true)).then(()=>test('/logs')).catch(e=>{console.error(e);process.exitCode=1})
+
+// A imagem do Actions dispõe de Chrome. Exercita os gráficos e os filtros
+// em janelas reais com as mesmas respostas que o navegador recebe do serviço.
+function verifyChrome(){
+ const {spawnSync,execFileSync}=require('node:child_process')
+ const os=require('node:os'),path=require('node:path')
+ const chrome=['google-chrome','chromium'].find(bin=>spawnSync(bin,['--version']).status===0)
+ if(!chrome||process.getuid?.()===0)return
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fm-web-'))
+ try{
+  for(const [page,size,viewer=false] of [['/','1366,900'],['/','390,850'],['/','390,850',true],['/','1366,900',true],['/analiticos','390,850',true],['/logs','1280,720',true],['/logs','1280,720'],['/logs','390,850']]){
+   const file=path.join(dir,'page.html')
+   const mock=`<script>
+    window.fetch=async url=>({ok:true,headers:{get:()=>null},json:async()=>{
+     const stations=[[1,1,'Classic Pan',88.3],[2,2,'Jovem Pan',91.1]]
+     const rows=${fs.readFileSync('tests/dupla.json','utf8')}
+     const incidents=['active','recent','resolved'].map((state,i)=>({key:['audio','rf','pilot'][i],state,label:'Falha',since:'10:10:10',seconds:10}))
+     if(url==='/state')return {live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
+     if(url.startsWith('/api/audit'))return {live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Expiração',result:'Sucesso',detail:'15 minutos de inatividade',ref:'01ab23cd45ef67ab'}]}
+     if(url.startsWith('/api/logs'))return {live:true,stations,count:1,rows:[[1800000100,1,'rf','alert','RF baixa']]}
+     return {live:true,stations,station:1,start:1800000000,end:1800003540,step:1,rows:[[0,...Array(7).fill([-40,-30,-20]).flat()]],heat:[['cpu',1,61000,63100,1800000080]]}
+    }})
+    window.addEventListener('error',e=>document.body.dataset.problem=e.message)
+    if('${page}'==='/logs'&&!${viewer})setTimeout(()=>document.getElementById('auditTab').click(),120)
+    setTimeout(()=>{
+     const q=sel=>document.querySelectorAll(sel).length
+     const route='${page}'
+     const ok=route==='/'?q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
+       route==='/logs'?q('#records .logrow')===1&&q('#station option')===3&&
+        (${viewer}?document.getElementById('logTabs').hidden:document.getElementById('records').textContent.includes('Expiração')):
+       q('canvas')===8&&document.querySelector('canvas').width>100&&q('#station option')===2
+     const restricted=['#configLink','#updatesLink','.savebar'].every(sel=>getComputedStyle(document.querySelector(sel)).display==='none')
+     const accessOk=restricted===${viewer}&&(route!=='/'||q('.range')===(${viewer}?0:8))
+     const logout=document.querySelector('#logout')
+     const withSession=logout.offsetWidth>0&&logout.getBoundingClientRect().right<=innerWidth&&document.getElementById('idleNote').hidden
+     document.body.dataset.result=String(ok&&withSession&&accessOk&&!document.body.dataset.problem&&document.documentElement.scrollWidth<=innerWidth+1)
+    },300)
+   </script>`
+   const session=fs.readFileSync('admin.html','utf8').split('<template id="account">')[1].split('</template>')[0]
+    .replaceAll('@USER@',viewer?'plantao':'fm').replace('@PAGE@','demo').replace('@IDLE@','900000')
+   const doc=html.replace('</header>',()=>session+'</header>').replace('data-api="off"',viewer?'data-api="on" data-viewer="on"':'data-api="on"').replaceAll('location.pathname',JSON.stringify(page))
+   fs.writeFileSync(file,doc.replace('<script>',()=>mock+'<script>'))
+   const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
+      '--window-size='+size,'--virtual-time-budget=750','--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']})
+   assert(out.includes('data-result="true"'),page+' '+out.match(/<body[^>]*>/)?.[0]+' '+out.match(/id="archiveStatus"[^>]*>[^<]*/)?.[0])
+   console.log('Chrome OK · '+page+' · '+size+(viewer?' · consulta':' · admin'))
+  }
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+}
+verifyChrome()

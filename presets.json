@@ -1,0 +1,78 @@
+[
+  {
+    "name": "Classic Pan",
+    "mhz": 88.3,
+    "gain": 32.8,
+    "limits": {
+      "audio": -35,
+      "rf": -36,
+      "pilot": -30,
+      "rds": -44
+    },
+    "delays": {
+      "audio": 10,
+      "rf": 3,
+      "pilot": 5,
+      "rds": 10
+    },
+    "enabled": false,
+    "port": ""
+  },
+  {
+    "name": "Jovem Pan",
+    "mhz": 91.1,
+    "gain": 32.8,
+    "limits": {
+      "audio": -35,
+      "rf": -36,
+      "pilot": -30,
+      "rds": -44
+    },
+    "delays": {
+      "audio": 10,
+      "rf": 3,
+      "pilot": 5,
+      "rds": 10
+    },
+    "enabled": false,
+    "port": ""
+  },
+  {
+    "name": "Emissora 03",
+    "mhz": 95.1,
+    "gain": 32.8,
+    "limits": {
+      "audio": -35,
+      "rf": -36,
+      "pilot": -30,
+      "rds": -44
+    },
+    "delays": {
+      "audio": 10,
+      "rf": 3,
+      "pilot": 5,
+      "rds": 10
+    },
+    "enabled": false,
+    "port": ""
+  },
+  {
+    "name": "Emissora 04",
+    "mhz": 100.1,
+    "gain": 32.8,
+    "limits": {
+      "audio": -35,
+      "rf": -36,
+      "pilot": -30,
+      "rds": -44
+    },
+    "delays": {
+      "audio": 10,
+      "rf": 3,
+      "pilot": 5,
+      "rds": 10
+    },
+    "enabled": false,
+    "port": ""
+  }
+]
