@@ -1591,6 +1591,8 @@ def handler(monitor, password, box=None, display=False):
             elif not display and self.path in ('/configuracoes','/atualizacoes'):
                 self.record(AUDIT_ROUTES[route], 'Página aberta')
                 self.page(admin)
+            elif sessions and not self.viewer and box and self.path == '/settings/hdmi':
+                self.reply(200, json.dumps(appliance.hdmi_status(box.last_frame)).encode())
             elif sessions and not self.viewer and self.path == '/settings/storage':
                 usage = appliance.card_usage(monitor.config.parent) if monitor.config else None
                 self.reply(200, json.dumps(dict(storage=usage)).encode())
@@ -1611,6 +1613,8 @@ def handler(monitor, password, box=None, display=False):
                 if can_listen:
                     data['can_listen'] = True
                 if box:
+                    if display and self.headers.get('X-FM-HDMI') == 'painted':
+                        box.last_frame = time.monotonic()
                     data['box'] = box.info(display)
                 data['indicator'] = appliance.panel_indicator(data)
                 self.reply(200, json.dumps(data).encode())
@@ -1719,7 +1723,7 @@ def main():
     token, owner = os.getenv('FM_TOKEN',''), os.getenv('FM_OWNER','')
     if args.telegram and (not args.live or not token or not owner.isdecimal() or int(owner) <= 0):
         parser.error('Telegram exige --live, FM_TOKEN e FM_OWNER')
-    box = appliance.Appliance(args.ethernet,args.port) if args.ethernet else None
+    box = appliance.Appliance(args.ethernet,args.port,config.parent) if args.ethernet else None
     bot = None
     if args.live and (box or args.telegram):
         bot = Bot(Path.home(), token if args.telegram else '', owner if args.telegram else '')
@@ -1740,6 +1744,7 @@ def main():
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(args.cert, args.key)
             if box:
+                threading.Thread(target=box.resources.watch, daemon=True).start()
                 threading.Thread(target=box.thermal.watch, daemon=True).start()
                 threading.Thread(target=box.watch, args=(web,ctx), daemon=True).start()
             else:

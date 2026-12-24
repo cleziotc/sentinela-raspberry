@@ -95,6 +95,9 @@ main nav a{padding:11px 0 12px}
 #receivers .portselect{background:#0a1623}#receivers .stats[hidden]{display:none}
 #receivers .cap h2{font-size:22px}
 #radioForm .actions{position:sticky;bottom:10px;background:#101d2cf7;z-index:2;padding:12px;border-radius:13px;border:1px solid #334861;box-shadow:0 7px 24px #050a1266}
+#hdmiStatus code{display:block;background:#0b1624;color:#98d5ff;border-radius:7px;padding:12px;margin-top:9px;overflow-wrap:anywhere;user-select:all}
+#hdmiStatus .row{flex-wrap:wrap;gap:10px}
+#hdmiStatus p{overflow-wrap:anywhere}
 </style></head>
 <body><main>
 <header class="mast">
@@ -160,6 +163,15 @@ main nav a{padding:11px 0 12px}
    <div id="viewerList"></div>
   </fieldset>
  </form>
+</section>
+<section id="hdmiStatus" hidden>
+ <div class="row"><h2>Saída HDMI</h2><button type="button" id="checkHDMI">Verificar HDMI</button></div>
+ <p id="hdmiReport" role="status"></p>
+ <p id="hdmiDetail" class="hint"></p>
+ <div id="hdmiSteps" hidden>
+  <p>Em um Raspberry Pi OS Lite dedicado, execute uma vez pelo SSH. O painel vai ocupar o primeiro console local e abrir nos próximos boots.</p>
+  <code>sudo systemctl enable --now monitor-rf-hdmi.service</code>
+ </div>
 </section>
 <section id="storage" aria-labelledby="storageTitle">
  <div class="row">
@@ -390,6 +402,36 @@ function initAccess(names){
  }
  render(names)
 }
+let nextHdmiRead=0
+async function readHDMI(){
+ const button=$('checkHDMI')
+ if(button.disabled)return
+ nextHdmiRead=Date.now()+15000
+ button.disabled=true
+ $('hdmiSteps').hidden=true
+ try{
+  const h=await request('/settings/hdmi')
+  const connected=h.ports.length>0
+  const ports=connected?h.ports.join(', '):'Nenhum monitor detectado'
+  const boot=h.startup==='enabled'?'automático':h.startup==='disabled'?'desativado':'desconhecido'
+  const state=({active:'ativo',inactive:'parado',activating:'iniciando',failed:'falhou',deactivating:'parando'})[h.active]||'desconhecido'
+  txt('hdmiDetail',ports+' · Serviço '+state+' · Início '+boot)
+  let message='Aguardando o painel local.'
+  if(h.desktop)message='Ambiente gráfico detectado. O modo HDMI exclusivo é destinado ao Raspberry Pi OS Lite.'
+  else if(h.loaded!=='loaded')message='Confira o serviço pelo SSH com systemctl status monitor-rf-hdmi.service'
+  else if(h.active==='failed'||h.sub==='auto-restart')message='Falha no serviço. Consulte o registro pelo SSH com sudo journalctl -u monitor-rf-hdmi.service -b -n 40'
+  else if(h.active==='inactive'||h.startup==='disabled'){
+   message=h.active==='inactive'?'Painel HDMI parado.':'Inicialização automática desativada.'
+   $('hdmiSteps').hidden=false
+  }else if(!connected)message='Confira o cabo, a alimentação do monitor e a entrada selecionada.'
+  else if(h.rendering)message='Painel local recebendo dados.'
+  else if(h.active==='active')message='Serviço ativo, aguardando a primeira atualização da tela. Se persistir, consulte o registro do serviço HDMI.'
+  report('hdmiReport',message,!(connected&&h.rendering&&h.active==='active'))
+ }catch{
+  report('hdmiReport','Diagnóstico HDMI indisponível.',true)
+  txt('hdmiDetail','')
+ }finally{button.disabled=false}
+}
 let nextCardRead=0
 async function readCard(){
  nextCardRead=Date.now()+60000
@@ -538,6 +580,11 @@ async function poll(){
    if(!config)await init()
    diagnostics(s)
    if(Date.now()>=nextCardRead)readCard()
+   $('hdmiStatus').hidden=!s.box
+   if(s.box&&Date.now()>=nextHdmiRead){
+    $('checkHDMI').onclick=readHDMI
+    readHDMI()
+   }
   }else{
    const u=await request('/updates')
    if(id!==epoch)return
@@ -549,6 +596,7 @@ async function poll(){
   if(id!==epoch)return
   txt('mode','Sem conexão');$('mode').className='badge bad'
   disableActions()
+  $('hdmiStatus').hidden=true;nextHdmiRead=0
   if(settings&&config)diagnostics({rows:config.rows,channels:config.rows.map(()=>({error:'Sem conexão'}))})
   txt('fatal','Dados indisponíveis. Tentando reconectar… '+e.message)
   delay=3000

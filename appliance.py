@@ -235,16 +235,101 @@ class Temperatures:
             time.sleep(10)
 
 
+def cpu_times(path=Path('/proc/stat')):
+    """Contadores agregados de todos os núcleos. Guest já entra em user/nice."""
+    try:
+        with path.open(encoding='ascii') as stats:
+            fields = stats.readline().split()
+        if len(fields) < 9 or fields[0] != 'cpu':
+            return None
+        values = tuple(map(int, fields[1:9]))
+        return values if min(values) >= 0 else None
+    except (OSError, ValueError):
+        return None
+
+
+def cpu_percent(previous, current):
+    if previous is None or current is None:
+        return None
+    delta = [b-a for a,b in zip(previous, current)]
+    total = sum(delta)
+    if total <= 0 or min(delta) < 0:
+        return None
+    # idle e iowait são intervalos sem execução na CPU.
+    return round(100 * (total-delta[3]-delta[4]) / total, 1)
+
+
+class Resources:
+    """Uma amostragem para todas as telas. Nenhuma escrita no cartão."""
+    def __init__(self, path):
+        self.path = path
+        self.previous = None
+        self.next_card = 0
+        self.card = None
+        self.latest = (0, None)
+
+    def sample(self, now):
+        current = cpu_times()
+        load = cpu_percent(self.previous, current)
+        self.previous = current
+        if now >= self.next_card:
+            card = card_usage(self.path)
+            self.card = round(100 * card['used'] / card['total'], 1) if card else None
+            self.next_card = now + 60
+        self.latest = (now, dict(cpu_pct=load, card_pct=self.card))
+
+    def info(self):
+        sampled, readings = self.latest
+        return readings if time.monotonic()-sampled < 10 else None
+
+    def watch(self):
+        while True:
+            try:
+                self.sample(time.monotonic())
+            except Exception as exc:
+                self.previous = None
+                self.latest = (0, None)
+                print('Indicadores indisponíveis:', type(exc).__name__, flush=True)
+            time.sleep(2)
+
+
+def hdmi_status(last_frame, root=Path('/sys/class/drm')):
+    """Diagnóstico sob demanda. Somente leitura, sem controle de serviços."""
+    ports = []
+    for path in sorted(root.glob('card*-HDMI-A-*/status')):
+        try:
+            if path.read_text().strip() == 'connected':
+                ports.append(path.parent.name)
+        except OSError:
+            continue
+    unit = {}
+    try:
+        raw = subprocess.check_output(
+            ['systemctl', 'show', 'monitor-rf-hdmi.service',
+             '--property=ActiveState,SubState,UnitFileState,LoadState'],
+            stderr=subprocess.DEVNULL, text=True, timeout=2)
+        unit = dict(line.split('=',1) for line in raw.splitlines() if '=' in line)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return dict(ports=ports, active=unit.get('ActiveState'), sub=unit.get('SubState'),
+                startup=unit.get('UnitFileState'), loaded=unit.get('LoadState'),
+                desktop=Path('/etc/systemd/system/display-manager.service').exists(),
+                rendering=last_frame is not None and time.monotonic()-last_frame < 8)
+
+
 class Appliance:
-    def __init__(self, iface, port):
+    def __init__(self, iface, port, data_dir=None):
         self.iface, self.port = iface, port
         self.ip = None
+        self.resources = Resources(data_dir or Path.home())
+        self.last_frame = None
         self.thermal = Temperatures(Path.home() / "thermal.sqlite")
         self.ready = False
 
     def info(self, display):
         state = dict(version=VERSION, ip=self.ip, port=self.port, ready=self.ready,
-                     interface=self.iface, display=display, thermal=self.thermal.info())
+                     interface=self.iface, display=display, thermal=self.thermal.info(),
+                     resources=self.resources.info())
         return state
 
     def update_info(self):

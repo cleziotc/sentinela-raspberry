@@ -22,9 +22,9 @@ const rows=JSON.parse(fs.readFileSync('tests/dupla.json'))
 const incidents=['audio','pilot','rds','rf','sdr'].map((key,i)=>({key,label:'Alarme',state:i<3?'active':i===3?'recent':'resolved',since:'11:52:20',until:i<3?null:'11:52:42',seconds:i<3?41:22}))
 const channels=[0,1].map(()=>({m:{rf:-16.3,pilot:-44.1,audio:-42.7,rds:-58.1},below:{},active:{audio:'Alarme',pilot:'Alarme',rds:'Alarme'},incidents}))
 const indicator={label:'Ethernet OK - RF OK',level:'ok'}
-let poll,offline=false,reloaded=false
+let headers,poll,offline=false,reloaded=false
 const controller={document,AbortSignal,setTimeout:fn=>poll=fn,location:{reload(){reloaded=true}},
- fetch:async url=>{assert.equal(url,'/state');return {ok:!offline,json:async()=>({box,rows,channels,indicator})}}}
+ fetch:async (url,opts)=>{headers=opts.headers;assert.equal(url,'/state');return {ok:!offline,json:async()=>({box,rows,channels,indicator})}}}
 const ctx=vm.createContext(controller)
 vm.runInContext(source,ctx)
 async function run(){
@@ -41,8 +41,13 @@ async function run(){
  assert.equal(nodes.val0rf.textContent,'-16,3 dBFS')
  assert.equal(nodes.elapsed0audio.textContent,'00:00:41')
  assert.equal(ctx.hdDuration(360001),'100:00:01')
+ assert.equal(headers['X-FM-HDMI'],undefined)
+ box.resources={cpu_pct:78.3,card_pct:21.5}
  incidents[0].seconds++
  await poll()
+ assert.equal(headers['X-FM-HDMI'],'painted')
+ assert.match(nodes.tvheat.html,/78,3%/)
+ assert.match(nodes.tvheat.html,/21,5%/)
  assert.equal(nodes.elapsed0audio.textContent,'00:00:42')
  assert.equal(main.html,first)
  channels[0].incidents=[]

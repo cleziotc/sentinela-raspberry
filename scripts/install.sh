@@ -55,4 +55,4 @@ systemctl daemon-reload
 systemctl enable --now monitor-rf.service monitor-rf-update.path
 echo 'Painel HTTPS na porta 8443. Usuário fm. Leia FM_PASSWORD em /etc/monitor-rf/monitor.env via SSH.'
 openssl x509 -in "$etc/panel.crt" -noout -fingerprint -sha256
-echo 'Teste o acesso por SSH e pelo painel antes de executar scripts/hdmi.sh.'
+echo 'Para ativar a tela no Pi OS Lite dedicado, entre por SSH e execute sudo bash scripts/hdmi.sh enable.'

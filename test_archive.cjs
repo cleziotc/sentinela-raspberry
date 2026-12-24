@@ -12,7 +12,7 @@ async function test(pathname,viewer=false){
  const nodes={},calls=[]
  let blob,clicked
  class Node{
-  constructor(){this.style={};this.dataset={};this.value='';this.children=[];this.clientWidth=370;this.clientHeight=154}
+  constructor(){this.style={setProperty(k,v){this[k]=v}};this.dataset={};this.value='';this.children=[];this.clientWidth=370;this.clientHeight=154}
   set innerHTML(h){this.html=h;for(const m of h.matchAll(/id="([^"]+)"/g))nodes[m[1]]=new Node()}
   get innerHTML(){return this.html}
   get length(){return this.children.length}
@@ -26,7 +26,7 @@ async function test(pathname,viewer=false){
  }
  new Node().innerHTML=html.split('<script>')[0]
  nodes.account=new Node()
- const state={live:true,read_only:viewer,can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows:JSON.parse(fs.readFileSync('tests/dupla.json')),box:{ready:true,version:'0.4.0',ip:'192.0.2.1',port:8443},
+ const state={live:true,read_only:viewer,can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows:JSON.parse(fs.readFileSync('tests/dupla.json')),box:{resources:{cpu_pct:0,card_pct:65.2},thermal:{sensors:[{label:'CPU',current:53500}]},ready:true,version:'0.4.0',ip:'192.0.2.1',port:8443},
   channels:[0,1].map(()=>({m:{audio:-20,rf:-24,pilot:-20,rds:-34},active:{audio:'Alerta'},below:{},
    incidents:['active','recent','resolved'].map((state,i)=>({key:['audio','pilot','rf'][i],state,label:'L+R',since:'12:00:10',seconds:130}))}))}
  const common={stations:[[1,1,'<b>FM',88.3],[2,2,'Jovem Pan',91.1]],live:true}
@@ -42,6 +42,10 @@ async function test(pathname,viewer=false){
  await new Promise(done=>setImmediate(done))
  assert.equal(nodes.mode.textContent,'Ethernet OK - RF OK')
  if(pathname==='/'){
+  assert.equal(nodes.sysTempValue.textContent,'53,5 °C')
+  assert.equal(nodes.sysCpuValue.textContent,'0,0%')
+  assert.equal(nodes.sysCardValue.textContent,'65,2%')
+  assert.equal(nodes.sysCardBar.style.width,'65.2%')
   assert.equal(nodes.status,undefined)
   assert.match(nodes.stack0.html,/inc active/)
   assert.match(nodes.stack1.html,/inc recent/)
@@ -170,7 +174,7 @@ function verifyChrome(){
      const stations=[[1,1,'Classic Pan',88.3],[2,2,'Jovem Pan',91.1]]
      const rows=${fs.readFileSync('tests/dupla.json','utf8')}
      const incidents=['active','recent','resolved'].map((state,i)=>({key:['audio','rf','pilot'][i],state,label:'Falha',since:'10:10:10',seconds:10}))
-     if(url==='/state')return {live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
+     if(url==='/state')return {box:{ready:true,version:'0.1.1',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
      if(url.startsWith('/api/audit'))return {live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Expiração',result:'Sucesso',detail:'15 minutos de inatividade',ref:'01ab23cd45ef67ab'}]}
      if(url.startsWith('/api/logs'))return {live:true,stations,count:1,rows:[[1800000100,1,'rf','alert','RF baixa']]}
      return {live:true,stations,station:1,start:1800000000,end:1800003540,step:1,rows:[[0,...Array(7).fill([-40,-30,-20]).flat()]],heat:[['cpu',1,61000,63100,1800000080]]}
@@ -180,7 +184,9 @@ function verifyChrome(){
     setTimeout(()=>{
      const q=sel=>document.querySelectorAll(sel).length
      const route='${page}'
-     const ok=route==='/'?q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
+     const strip=document.querySelector('#systemStrip')
+     const metricsOK=strip.offsetWidth>0&&strip.textContent.includes('60,0 °C')&&strip.textContent.includes('100,0%')&&strip.textContent.includes('37,5%')
+     const ok=route==='/'?metricsOK&&q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
        route==='/logs'?q('#records .logrow')===1&&q('#station option')===3&&
         (${viewer}?document.getElementById('logTabs').hidden:document.getElementById('records').textContent.includes('Expiração')):
        q('canvas')===8&&document.querySelector('canvas').width>100&&q('#station option')===2

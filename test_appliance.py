@@ -77,6 +77,10 @@ class Panel(unittest.TestCase):
                         self.assertEqual(state['ip'],box.ip)
                         self.assertTrue(state['display'])
                         self.assertNotIn('updates',state)
+                        self.assertIsNone(box.last_frame)
+                        c.request('GET','/state',headers={'X-FM-HDMI':'painted'})
+                        c.getresponse().read()
+                        self.assertIsNotNone(box.last_frame)
                     c.close()
             finally:
                 server.shutdown()

@@ -111,6 +111,18 @@ html[data-viewer=on] #homeLink:after{content:'Consulta';display:inline-block;fon
 #setupLink a{color:#66e7c1;font-weight:700;display:inline-block;margin-top:9px}
 html[data-viewer=on] #setupLink a{display:none}
 #cards.single{grid-template-columns:minmax(0,1fr);max-width:740px;margin-inline:auto}
+
+#systemStrip:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,512px);border:1px solid #283d51;border-radius:12px;background:#101d2c;padding:10px 0}
+#systemStrip>div{padding:0 16px;min-width:0;--tone:#63e4c0}
+#systemStrip>div+div{border-left:1px solid #2a3a4b}
+#systemStrip span{display:flex;align-items:center;gap:6px;color:#aec1d5;font-size:12px;font-weight:600;white-space:nowrap}
+#systemStrip svg{width:16px;height:16px;stroke:var(--tone);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
+#systemStrip b{display:block;font:650 20px/1.3 ui-monospace,monospace;color:var(--tone);margin:3px 0 5px}
+#systemStrip i{display:block;background:#293c52;height:4px;border-radius:4px;overflow:hidden}
+#systemStrip em{display:block;background:var(--tone);height:100%;border-radius:4px}
+@media(max-width:970px){#systemStrip:not([hidden]){width:100%}}
+@media(max-width:530px){#systemStrip>div{padding:0 9px}#systemStrip span{font-size:11px;gap:4px}#systemStrip b{font-size:16px}}
+@media(max-width:395px){#systemStrip svg{display:none}#systemStrip>div{padding:0 6px}}
 </style></head>
 <body><main>
 <header class="mast">
@@ -121,7 +133,15 @@ html[data-viewer=on] #setupLink a{display:none}
 <nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
 
 <div id="monitor">
-<div class="row" id="summary"><div><h1>Monitor de transmissão</h1><p id="lead">Aguardando leituras</p></div></div>
+<div class="row" id="summary"><div><h1>Monitor de transmissão</h1><p id="lead">Aguardando leituras</p></div>
+<div id="systemStrip" hidden role="group" aria-label="Recursos do Raspberry Pi">
+ <div id="sysTemp"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0ZM12 9v9"/></svg>Temp. CPU</span>
+ <b id="sysTempValue">—</b><i aria-hidden="true"><em id="sysTempBar"></em></i></div>
+ <div id="sysCpu"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Uso da CPU</span>
+ <b id="sysCpuValue">—</b><i aria-hidden="true"><em id="sysCpuBar"></em></i></div>
+ <div id="sysCard"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l6-7h8v20H5zM12 6v4m4-4v4M8 18h8"/></svg>Uso microSD</span>
+ <b id="sysCardValue">—</b><i aria-hidden="true"><em id="sysCardBar"></em></i></div>
+</div></div>
 <div id="setupLink" hidden><h2>Nenhuma emissora ativa</h2><p>Vincule o primeiro receptor a uma porta USB nas configurações.</p><a href="/configuracoes">Configurar receptores →</a></div>
 <div class="grid" id="cards"></div>
 <div class="savebar" id="limitBar"><span id="msg" class="muted" role="status"></span><div class="act"><button id="cancel">Desfazer</button><button class="cta" id="save">Salvar limites</button></div></div>
@@ -205,11 +225,41 @@ function temperatures(data){
  heat=data
  $('temps').innerHTML=data?.sensors?.length?data.sensors.map(sensorCard).join(''):'<small>Temperatura do sistema indisponível</small>'
 }
+// Os percentuais são do sistema inteiro. O gráfico de temperatura usa o limite do kernel.
+function systemMetrics(box){
+ const sensors=box?.thermal?.sensors||[]
+ const sensor=sensors.find(s=>s.label==='CPU')||sensors.find(s=>s.label==='SOC')
+ const t=sensor?.current,trips=sensor?.trips||{}
+ const load=box?.resources?.cpu_pct,card=box?.resources?.card_pct
+ const percent=x=>Number.isFinite(x)?x.toFixed(1).replace('.',',')+'%':'—'
+ const metric=(id,label,value,ratio,color)=>{
+  const valid=Number.isFinite(ratio)
+  return {id,label,value,width:valid?Math.min(100,Math.max(0,ratio)):0,color:valid?color:'#a1b4c9'}
+ }
+ return [
+  metric('Temp','Temperatura da CPU',degrees(t),Number.isFinite(t)?100*t/(trips.passive||trips.hot||trips.critical||100000):null,
+    t>=trips.hot||t>=trips.critical?'#ff8089':t>=trips.passive?'#ffbe69':'#63e4c0'),
+  metric('Cpu','Uso da CPU',percent(load),load,'#81c4ff'),
+  metric('Card','Uso do microSD',percent(card),card,card>=95?'#ff8089':card>=85?'#ffbe69':'#c1adff')
+ ]
+}
+function showSystem(box){
+ if(subpage||display)return
+ const strip=$('systemStrip')
+ if(box)strip.hidden=false
+ for(const item of systemMetrics(box)){
+  const id='sys'+item.id,node=$(id+'Value')
+  if(node.textContent!==item.value)node.textContent=item.value
+  $(id).style.setProperty('--tone',item.color)
+  $(id+'Bar').style.width=item.width+'%'
+ }
+}
 function boxInfo(box){
  if(!box)return
  if(currentVersion&&currentVersion!==box.version){location.reload();return}
  currentVersion=box.version
  $('version').textContent='v'+box.version
+ showSystem(box)
  if(subpage&&location.pathname==='/analiticos')temperatures(box.thermal)
  $('lan').hidden=false
  $('lan').textContent=box.ip?(box.ready?'https://'+box.ip+':'+box.port:box.ip+' · painel indisponível'):'Ethernet · aguardando IP'
@@ -465,6 +515,7 @@ async function refresh(){
   show(data.channels)
  }catch(e){
   if(heat)temperatures(null)
+  showSystem(null)
   connected=false;$('lan').hidden=true;$('mode').textContent='Sem conexão';$('mode').className='badge bad'
   if(built)show(rows.map(newChannel))
  }finally{busy=false}
@@ -626,24 +677,15 @@ function hdLayout(data){
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="100%" height="100%">'+s+'</svg>'
 }
 
-function hdTemperatures(summary){
- const sensors=summary?.sensors||[]
- return (sensors.length && !sensors.some(s=>s.label==='DDR')?['CPU']:['CPU','DDR']).map((name,i)=>{
-  const s=sensors.find(z=>z.label===name),x=s?.current,t=s?.trips||{}
-  const limit=t.passive??t.hot??t.critical
-  const color=!Number.isFinite(x)?'#a7b9d1':x>=t.critical||x>=t.hot?'#ff6375':x>=t.passive?'#ffbf60':'#56e6c2'
-  const peak=s?.at?'Pico 24 h   '+degrees(s.peak)+' às '+heatClock(s.at):'Sem histórico'
-  const trip=!Number.isFinite(x)?'Sem leitura':limit?(t.passive?'Passivo ':t.hot?'Alto ':'Crítico ')+degrees(limit):'Sem limite'
-  return `<g transform="translate(${40+i*932} 97)" font-size="18" fill="#a7b9d1">
-   <rect width="908" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
-   <path d="M25 32V20a4 4 0 0 1 8 0v12a7 7 0 1 1-8 0Z M29 26v11" stroke="${color}" stroke-width="2.3" fill="none"/>
-   <text x="55" y="38" fill="#f3f8ff" font-size="22" font-weight="bold">${name}</text>
-   <text x="123" y="39" font-size="26" fill="${color}" font-weight="bold">${degrees(x)}</text>
-   <text x="263" y="37">${peak}</text>
-   <rect x="535" y="26" width="160" height="8" fill="#2b4057" rx="4"/>
-   <rect x="535" y="26" width="${Number.isFinite(x)?1.6*parseFloat(scaleHeat(x)):0}" height="8" fill="${color}" rx="4"/>
-   ${limit?'<rect x="'+(535+1.6*parseFloat(scaleHeat(limit)))+'" y="21" width="2" height="18" fill="white"/>':''}
-   <text x="886" y="37" text-anchor="end" font-size="17" font-weight="bold" fill="${color}">${trip}</text></g>`
+function hdResources(box){
+ return systemMetrics(box).map(({label,value,width,color},i)=>{
+  const text=value==='—'?'Sem leitura':value
+  return `<g transform="translate(${40+620*i} 97)" font-size="22">
+   <rect width="600" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
+   <text x="22" y="37" fill="#d7e4f7" font-weight="600">${label}</text>
+   <rect x="260" y="26" width="160" height="8" fill="#2b4057" rx="4"/>
+   <rect x="260" y="26" width="${1.6*width}" height="8" fill="${color}" rx="4"/>
+   <text x="578" y="38" text-anchor="end" font-size="24" font-weight="bold" fill="${color}">${text}</text></g>`
  }).join('')
 }
 
@@ -652,7 +694,7 @@ function startHDMI(){
  screen.id='hdmi'
  document.body.replaceChildren(screen)
  const clock=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',timeStyle:'medium',hourCycle:'h23'})
- let layout='',thermalStamp
+ let layout='',resourcesKey,painted=false
  const set=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value}
  function paint(data){
   const {channels,box,rows}=data
@@ -662,10 +704,11 @@ function startHDMI(){
    !!c.m,Object.values(c.below).some(Boolean),c.incidents.map(({seconds,...e})=>e)])])
   if(signature!==layout){
    screen.innerHTML=hdLayout(data)
-   layout=signature;thermalStamp=-1
+   layout=signature;resourcesKey=null
   }
-  if(thermalStamp!==box.thermal?.ts){
-   $('tvheat').innerHTML=hdTemperatures(box.thermal);thermalStamp=box.thermal?.ts
+  const next=JSON.stringify([box.thermal?.ts,box.resources])
+  if(resourcesKey!==next){
+   $('tvheat').innerHTML=hdResources(box);resourcesKey=next
   }
   set('tvclock',clock.format(new Date()))
   channels.forEach((c,i)=>{
@@ -688,11 +731,13 @@ function startHDMI(){
  }
  async function poll(){
   try{
-   const response=await (globalThis.fmFetch||fetch)('/state',{cache:'no-store',signal:AbortSignal.timeout(3000)})
+   const headers=painted?{'X-FM-HDMI':'painted'}:{}
+   const response=await (globalThis.fmFetch||fetch)('/state',{headers,cache:'no-store',signal:AbortSignal.timeout(3000)})
    if(!response.ok)throw Error()
    paint(await response.json())
+   painted=true
   }catch(err){
-   layout=''
+   layout='';painted=false
    screen.textContent='FM Sentinela · Sem comunicação com o monitor. Reconectando…'
   }finally{setTimeout(poll,500)}
  }

@@ -164,6 +164,16 @@ class Settings(unittest.TestCase):
             return data
         return fetch
 
+    def test_hdmi_diagnostics_only_for_admin(self):
+        get = self.server()
+        local = self.server(True)
+        with patch('appliance.hdmi_status',return_value=dict(ports=[])) as check:
+            get('/settings/hdmi',auth=False,status=401)
+            local('/settings/hdmi',status=404)
+            check.assert_not_called()
+            self.assertEqual(json.loads(get('/settings/hdmi')),dict(ports=[]))
+            check.assert_called_once_with(None)
+
     def test_network_only(self):
         get=self.server()
         local=self.server(True)

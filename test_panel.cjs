@@ -82,7 +82,7 @@ async function adminTest(path){
  const bot={enabled:true,owner:'123',chat:'123',configured:true}
  const u={version:state.box.version,latest:'v0.3.0',previous:'0.3.0-alpha.2',notes:'<img src=x>',available:true,history:[{ts:10,message:'OK',version:'X'}]}
  const storage={capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}
- const replies={'/state':state,'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
+ const replies={'/state':state,'/settings/hdmi':{active:'inactive',startup:'disabled',loaded:'loaded',ports:['card1-HDMI-A-1']},'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
  const ctx={location:{pathname:path},document:doc,AbortSignal,window:{addEventListener(){}},Option:class{},
   setTimeout(){},clearTimeout(){},confirm:()=>true,fetch:async(url,opts)=>{
    reads.push(url)
@@ -96,6 +96,12 @@ async function adminTest(path){
  assert.equal(ui.mode.textContent,state.indicator.label)
  assert.equal(ui.mode.className,'badge bad')
  if(path==='/configuracoes'){
+  assert.equal(ui.hdmiSteps.hidden,false)
+  assert.match(ui.hdmiDetail.textContent,/card1-HDMI-A-1/)
+  Object.assign(replies['/settings/hdmi'],{active:'active',startup:'enabled',rendering:true})
+  await ui.checkHDMI.onclick()
+  assert.equal(ui.hdmiSteps.hidden,true)
+  assert.match(ui.hdmiReport.textContent,/recebendo dados/)
   assert.equal(ui.cardCapacity.textContent,'32,00 GB')
   assert.equal(ui.cardTotal.textContent,'31,00 GB')
   assert.equal(ui.cardUsed.textContent,'15,50 GB')
@@ -226,6 +232,7 @@ function scheduleChrome(){
    let submission
    window.fetch=async(url,opts)=>({ok:true,json:async()=>{
     if(url==='/state')return {box:{ready:true,version:'0.4.3'},indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows:initialRows,channels:initialRows.map(()=>({}))}
+    if(url==='/settings/hdmi')return {ports:[],active:'inactive',startup:'disabled',loaded:'loaded'}
     if(url==='/settings/storage')return {storage:{capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}}
     if(url==='/receivers'){stations=JSON.parse(opts.body);return {retuned:[1,2,3,4]}}
     if(url==='/settings')return {rows:initialRows,ports,bot:savedBot,gains:[14.4],windows:[1],viewers:['teste']}
