@@ -42,11 +42,12 @@ async function run(){
  assert.equal(nodes.elapsed0audio.textContent,'00:00:41')
  assert.equal(ctx.hdDuration(360001),'100:00:01')
  assert.equal(headers['X-FM-HDMI'],undefined)
- box.resources={cpu_pct:78.3,card_pct:21.5}
+ box.resources={cpu_pct:78.3,ram_pct:43.7,card_pct:21.5}
  incidents[0].seconds++
  await poll()
  assert.equal(headers['X-FM-HDMI'],'painted')
  assert.match(nodes.tvheat.html,/78,3%/)
+ assert.match(nodes.tvheat.html,/43,7%/)
  assert.match(nodes.tvheat.html,/21,5%/)
  assert.equal(nodes.elapsed0audio.textContent,'00:00:42')
  assert.equal(main.html,first)

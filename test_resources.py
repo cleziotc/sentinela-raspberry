@@ -29,12 +29,12 @@ class Resources(unittest.TestCase):
 
     def test_shared_samples_and_expiry(self):
         meter = appliance.Resources(self.path)
-        with patch('appliance.cpu_times',side_effect=[(1,)*8,(1,1,1,101,1,1,1,1),
+        with patch('appliance.ram_percent',return_value=61.2), patch('appliance.cpu_times',side_effect=[(1,)*8,(1,1,1,101,1,1,1,1),
                                                      (101,1,1,101,1,1,1,1),None]), \
                 patch('appliance.card_usage',side_effect=[dict(used=3,total=8),None]) as card, \
                 patch('appliance.time.monotonic',return_value=100) as clock:
             meter.sample(100)
-            self.assertEqual(meter.info(),dict(cpu_pct=None,card_pct=37.5))
+            self.assertEqual(meter.info(),dict(cpu_pct=None,ram_pct=61.2,card_pct=37.5))
             clock.return_value=102
             meter.sample(102)
             self.assertEqual(meter.info()['cpu_pct'],0)
@@ -45,7 +45,7 @@ class Resources(unittest.TestCase):
             clock.return_value=160
             self.assertIsNone(meter.info())
             meter.sample(160)
-            self.assertEqual(meter.info(),dict(cpu_pct=None,card_pct=None))
+            self.assertEqual(meter.info(),dict(cpu_pct=None,ram_pct=61.2,card_pct=None))
             self.assertEqual(card.call_count,2)
 
     def test_hdmi_service_and_actual_frames_are_independent(self):

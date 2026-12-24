@@ -112,17 +112,17 @@ html[data-viewer=on] #homeLink:after{content:'Consulta';display:inline-block;fon
 html[data-viewer=on] #setupLink a{display:none}
 #cards.single{grid-template-columns:minmax(0,1fr);max-width:740px;margin-inline:auto}
 
-#systemStrip:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,512px);border:1px solid #283d51;border-radius:12px;background:#101d2c;padding:10px 0}
-#systemStrip>div{padding:0 16px;min-width:0;--tone:#63e4c0}
+#systemStrip:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,600px);border:1px solid #283d51;border-radius:12px;background:#101d2c;padding:10px 0}
+#systemStrip>div{padding:0 12px;min-width:0;--tone:#63e4c0}
 #systemStrip>div+div{border-left:1px solid #2a3a4b}
 #systemStrip span{display:flex;align-items:center;gap:6px;color:#aec1d5;font-size:12px;font-weight:600;white-space:nowrap}
 #systemStrip svg{width:16px;height:16px;stroke:var(--tone);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
 #systemStrip b{display:block;font:650 20px/1.3 ui-monospace,monospace;color:var(--tone);margin:3px 0 5px}
 #systemStrip i{display:block;background:#293c52;height:4px;border-radius:4px;overflow:hidden}
 #systemStrip em{display:block;background:var(--tone);height:100%;border-radius:4px}
-@media(max-width:970px){#systemStrip:not([hidden]){width:100%}}
+@media(max-width:1050px){#systemStrip:not([hidden]){width:100%}}
 @media(max-width:530px){#systemStrip>div{padding:0 9px}#systemStrip span{font-size:11px;gap:4px}#systemStrip b{font-size:16px}}
-@media(max-width:395px){#systemStrip svg{display:none}#systemStrip>div{padding:0 6px}}
+@media(max-width:475px){#systemStrip:not([hidden]){grid-template-columns:1fr 1fr;row-gap:14px}#systemStrip>div:nth-child(3){border:0}#systemStrip>div{padding:0 12px}}
 </style></head>
 <body><main>
 <header class="mast">
@@ -139,6 +139,8 @@ html[data-viewer=on] #setupLink a{display:none}
  <b id="sysTempValue">—</b><i aria-hidden="true"><em id="sysTempBar"></em></i></div>
  <div id="sysCpu"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Uso da CPU</span>
  <b id="sysCpuValue">—</b><i aria-hidden="true"><em id="sysCpuBar"></em></i></div>
+ <div id="sysRam"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v12H2zM6 9v4m4-4v4m4-4v4m4-4v4M6 17v3m4-3v3m4-3v3m4-3v3"/></svg>Uso da RAM</span>
+ <b id="sysRamValue">—</b><i aria-hidden="true"><em id="sysRamBar"></em></i></div>
  <div id="sysCard"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l6-7h8v20H5zM12 6v4m4-4v4M8 18h8"/></svg>Uso microSD</span>
  <b id="sysCardValue">—</b><i aria-hidden="true"><em id="sysCardBar"></em></i></div>
 </div></div>
@@ -166,7 +168,7 @@ html[data-viewer=on] #setupLink a{display:none}
    <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
    <optgroup label="Páginas"><option>Monitor</option><option>Dados analíticos</option><option>Logs</option></optgroup>
    <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Teste do bot</option></optgroup>
-   <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option></optgroup>
+   <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option><option>HDMI</option></optgroup>
   </select></label>
   <label id="resultField" hidden>Resultado<select id="result"><option value="">Todos</option><option>Sucesso</option><option>Falha</option><option>Negado</option><option>Solicitado</option></select></label>
   <label class="logsOnly">Ordem<select id="order"><option value="desc">Mais recentes</option><option value="asc">Mais antigos</option></select></label>
@@ -177,8 +179,9 @@ html[data-viewer=on] #setupLink a{display:none}
   <div class="row"><h2 id="seriesTitle"></h2><small id="resolution"></small></div>
   <p class="hint">A linha indica a média e a faixa mostra os extremos. Toque ou passe o mouse no gráfico para consultar um intervalo.</p>
   <div class="grid" id="signalPlots"></div>
-  <div class="row heatTitle"><h2>Temperatura do sistema</h2><small>Leitura a cada 10 s · máximas por intervalo</small></div>
+  <div class="row heatTitle"><h2>Histórico do Raspberry Pi</h2><small>Dados do equipamento · todas as emissoras</small></div>
   <section id="temps" aria-label="Temperaturas do sistema"></section>
+  <p class="hint">Temperatura da CPU pelo pico do intervalo. Uso da CPU, RAM e microSD pela média. A faixa mostra mínimo e máximo.</p>
   <div id="heatPlots" class="grid"></div>
  </div>
  <div id="journal" hidden>
@@ -230,7 +233,7 @@ function systemMetrics(box){
  const sensors=box?.thermal?.sensors||[]
  const sensor=sensors.find(s=>s.label==='CPU')||sensors.find(s=>s.label==='SOC')
  const t=sensor?.current,trips=sensor?.trips||{}
- const load=box?.resources?.cpu_pct,card=box?.resources?.card_pct
+ const load=box?.resources?.cpu_pct,ram=box?.resources?.ram_pct,card=box?.resources?.card_pct
  const percent=x=>Number.isFinite(x)?x.toFixed(1).replace('.',',')+'%':'—'
  const metric=(id,label,value,ratio,color)=>{
   const valid=Number.isFinite(ratio)
@@ -240,6 +243,7 @@ function systemMetrics(box){
   metric('Temp','Temperatura da CPU',degrees(t),Number.isFinite(t)?100*t/(trips.passive||trips.hot||trips.critical||100000):null,
     t>=trips.hot||t>=trips.critical?'#ff8089':t>=trips.passive?'#ffbe69':'#63e4c0'),
   metric('Cpu','Uso da CPU',percent(load),load,'#81c4ff'),
+  metric('Ram','Uso da RAM',percent(ram),ram,'#ffca78'),
   metric('Card','Uso do microSD',percent(card),card,card>=95?'#ff8089':card>=85?'#ffbe69':'#c1adff')
  ]
 }
@@ -680,12 +684,12 @@ function hdLayout(data){
 function hdResources(box){
  return systemMetrics(box).map(({label,value,width,color},i)=>{
   const text=value==='—'?'Sem leitura':value
-  return `<g transform="translate(${40+620*i} 97)" font-size="22">
-   <rect width="600" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
+  return `<g transform="translate(${40+465*i} 97)" font-size="20">
+   <rect width="445" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
    <text x="22" y="37" fill="#d7e4f7" font-weight="600">${label}</text>
-   <rect x="260" y="26" width="160" height="8" fill="#2b4057" rx="4"/>
-   <rect x="260" y="26" width="${1.6*width}" height="8" fill="${color}" rx="4"/>
-   <text x="578" y="38" text-anchor="end" font-size="24" font-weight="bold" fill="${color}">${text}</text></g>`
+   <rect x="228" y="26" width="76" height="8" fill="#2b4057" rx="4"/>
+   <rect x="228" y="26" width="${0.76*width}" height="8" fill="${color}" rx="4"/>
+   <text x="428" y="38" text-anchor="end" font-size="20" font-weight="bold" fill="${color}">${text}</text></g>`
  }).join('')
 }
 
@@ -761,7 +765,7 @@ function graph(container,name,unit,points,data,color,thermal=false){
   card.append(empty);return
  }
  const low=Math.min(...valid.map(p=>p[1])), high=Math.max(...valid.map(p=>p[3]))
- const digits=unit==='%'?4:1
+ const digits=unit==='%'&&container===$('signalPlots')?4:1
  const fmt=x=>x.toFixed(digits).replace('.',',')
  const total=(data.end-data.start+60)/(60*data.step)
  const last=valid[valid.length-1]
@@ -770,7 +774,9 @@ function graph(container,name,unit,points,data,color,thermal=false){
  card.innerHTML+='<p class="stats">Mín. '+fmt(low)+' &nbsp; · &nbsp; Máx. '+fmt(high)+' &nbsp; · &nbsp; '+valid.length+'/'+total+' intervalos</p><canvas role="img" aria-label="'+escapeHTML(name)+'"></canvas><small class="readout"></small>'
  const canvas=card.querySelector('canvas'),readout=card.querySelector('.readout')
  const ctx=canvas.getContext('2d'),lookup=new Map(valid.map(p=>[p[0],p]))
- const pad=Math.max(unit==='%' ? .001 : 1,(high-low)*.12),min=low-pad,max=high+pad
+ const pad=Math.max(digits===4 ? .001 : 1,(high-low)*.12)
+ const usage=unit==='%'&&digits===1
+ const min=usage?Math.max(0,low-pad):low-pad,max=usage?Math.min(100,high+pad):high+pad
  const label=t=>total*data.step<=1440?heatClock(t):localDate(t).slice(0,5)
  const margin=unit==='%'?62:48
  function draw(cursor){
@@ -817,9 +823,17 @@ function chartPage(data,station){
   if(!sensors.has(id))sensors.set(id,[])
   sensors.get(id).push([i,lo/1000,hi/1000,hi/1000])
  }
- for(const [id,values] of sensors)graph(temps,heat?.sensors.find(s=>s.id===id)?.label||id,'°C',values,data,'#59dfcd',true)
- if(!sensors.size)temps.textContent='Sem histórico térmico no período.'
- $('exportData').disabled=!data.rows.length&&!data.heat.length
+ for(const [id,values] of sensors){
+  const label=heat?.sensors.find(s=>s.id===id)?.label||id
+  graph(temps,/cpu/i.test(label)?'Temperatura da CPU':'Temperatura · '+label,'°C',values,data,'#59dfcd',true)
+ }
+ if(!sensors.size)graph(temps,'Temperatura da CPU','°C',[],data,'#59dfcd',true)
+ const system=data.system||[]
+ const names={cpu:'Uso da CPU',ram:'Uso da RAM',card:'Uso do microSD'}
+ for(const [k,col] of [['cpu','#81c4ff'],['ram','#ffca78'],['card','#c1adff']]){
+  graph(temps,names[k],'%',system.filter(r=>r[0]===k).map(r=>r.slice(1)),data,col)
+ }
+ $('exportData').disabled=!data.rows.length&&!data.heat.length&&!system.length
  $('exportData').onclick=()=>{
   const csv=[['Início (horário de Brasília)','Intervalo (min)','Canal','Emissora','MHz','Parâmetro','Unidade','Mínimo','Média','Máximo','Hora do pico térmico']]
   for(const [i,...vals] of data.rows)metrics.forEach(([key,n,u],j)=>{
@@ -827,6 +841,7 @@ function chartPage(data,station){
    if(lo!=null)csv.push([localDate(data.start+i*data.step*60),data.step,station[1],station[2],pretty(station[3]),n,u,decimal(lo),decimal(avg),decimal(hi),''])
   })
   for(const [id,i,lo,hi,peak] of data.heat)csv.push([localDate(data.start+i*data.step*60),data.step,'','','',id,'°C',decimal(lo/1000),'',decimal(hi/1000),localDate(peak)])
+  for(const [key,i,lo,avg,hi] of system)csv.push([localDate(data.start+i*data.step*60),data.step,'','','',names[key],'%',decimal(lo),decimal(avg),decimal(hi),''])
   const field=v=>{
    const s=String(v)
    return '"'+(/^[=+@-]/.test(s)&&!/^[-+]?[0-9]+(,[0-9]+)?$/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
@@ -880,7 +895,7 @@ function archivePage(isLog){
  document.querySelectorAll('.logsOnly').forEach(el=>el.hidden=!isLog)
  $('pageTitle').textContent=isLog?'Logs':'Dados analíticos'
  document.title=$('pageTitle').textContent+' · FM Sentinela'
- $('subtitle').textContent=isLog?'Eventos e alertas por emissora · até 90 dias':'Histórico de recepção e temperatura · até 90 dias'
+ $('subtitle').textContent=isLog?'Eventos e alertas por emissora · até 90 dias':'Histórico de recepção e do sistema · até 90 dias'
  $(isLog?'logsLink':'chartsLink').setAttribute('aria-current','page')
  const station=$('station')
  let seq=0,page=0,timeout,resize,redraw,audit=false

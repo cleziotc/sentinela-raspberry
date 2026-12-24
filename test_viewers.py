@@ -82,7 +82,7 @@ class Access(unittest.TestCase):
         self.assertFalse(json.loads(self.request('/state'))['read_only'])
         for path in ('/configuracoes','/atualizacoes','/settings','/updates','/viewers','/settings?x=1','/settings/storage','/settings/hdmi'):
             self.request(path, self.viewer, status=403)
-        for path in ('/limits','/receivers','/telegram','/telegram/test','/update/check',
+        for path in ('/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/update/check',
                      '/update/install','/update/rollback','/viewers','/unknown'):
             self.request(path, self.viewer, {'action':'remove','name':'plantao'}, status=403)
         self.box.request.assert_not_called()

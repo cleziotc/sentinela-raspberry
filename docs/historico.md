@@ -13,6 +13,12 @@ A cada bloco de 250 ms, o serviço registra os níveis usados pelo painel. O gra
 
 Os gráficos preservam os extremos de cada intervalo. Toque ou mova o ponteiro para ler os valores. As lacunas indicam intervalos inteiros sem amostras válidas. Um ponto pode representar um intervalo parcial. O arquivo CSV usa ponto e vírgula e horário de Brasília. Os gráficos térmicos mostram a máxima e a faixa de variação. O CSV informa o horário do pico. As barras mantêm o pico móvel de 24 horas. A TV continua mostrando os sensores disponíveis.
 
+## Histórico do Raspberry Pi
+
+As curvas de temperatura da CPU, uso de CPU, RAM e microSD seguem a janela escolhida e independem da emissora. A temperatura mostra o pico de cada intervalo. As porcentagens mostram a média ponderada pelo número de leituras válidas e a faixa entre mínimo e máximo. CPU e RAM são amostradas a cada dois segundos, temperatura a cada dez e microSD a cada minuto. Os dados de uso são consolidados por minuto e mantidos por até 90 dias. A coleta dessas novas séries começa na instalação da v0.1.2. Os gráficos mantêm as lacunas anteriores e o histórico térmico existente.
+
+## Eventos
+
 **Logs** permite combinar emissora, período, parâmetro e classificação. Alertas indicam quedas confirmadas pelos temporizadores. Falhas do receptor incluem perda de leitura e saturação. Normalizações registram o retorno. Uma evolução de áudio baixo para possível silêncio deixa outro registro. A lista mostra 50 ocorrências por página, com ordenação por horário. Os eventos transitórios do Monitor e da TV compartilham o mesmo relógio e a mesma prioridade.
 
 ## Armazenamento no cartão

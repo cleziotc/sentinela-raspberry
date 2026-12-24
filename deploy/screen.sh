@@ -4,12 +4,16 @@ set -euo pipefail
 # A GPU de renderização pode ser card0 mesmo com o HDMI em card1.
 # Reavaliar a cada início do visualizador, inclusive após troca de kernel.
 hdmi_card() {
-  local path status card
+  local path status card wanted=""
+  if [[ $1 == /sys/class/drm && -r /etc/monitor-rf-hdmi/output ]]; then
+    read -r wanted _ </etc/monitor-rf-hdmi/output
+  fi
   for path in "$1"/card*-HDMI-A-*/status; do
     [[ -r $path ]] && read -r status <"$path" || continue
     [[ $status == connected ]] || continue
     card=${path%/*}
     card=${card##*/}
+    [[ -z $wanted || $card == *-"$wanted" ]] || continue
     [[ $card =~ ^(card[0-9]+)-HDMI-A-[0-9]+$ ]] || continue
     printf '/dev/dri/%s\n' "${BASH_REMATCH[1]}"
     return 0
@@ -59,5 +63,5 @@ chown root:monitor-screen "$XAUTHORITY"
 chmod 640 "$XAUTHORITY"
 exec /usr/bin/xinit /usr/bin/setpriv --reuid=monitor-screen --regid=monitor-screen --init-groups --no-new-privs \
  /usr/bin/env HOME=/run/monitor-rf-x/user XDG_RUNTIME_DIR=/run/monitor-rf-x/user WEBKIT_DISABLE_DMABUF_RENDERER=1 \
- /usr/bin/dbus-run-session /usr/bin/python3 -I /usr/local/lib/monitor-rf/screen.py \
+ /usr/bin/dbus-run-session /usr/bin/python3 -I /usr/local/lib/monitor-rf/hdmi_control.py view \
  -- /usr/lib/xorg/Xorg :0 vt1 -keeptty -nolisten tcp -nocursor -s 0 -dpms -auth "$XAUTHORITY" -config /run/monitor-rf-x/xorg.conf

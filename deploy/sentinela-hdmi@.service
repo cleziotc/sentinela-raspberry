@@ -1,0 +1,15 @@
+[Unit]
+Description=Ajuste do HDMI do Sentinela
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/monitor-rf/hdmi_control.py control
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/monitor-rf-hdmi
+RestrictAddressFamilies=AF_UNIX

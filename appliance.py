@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -259,6 +260,25 @@ def cpu_percent(previous, current):
     return round(100 * (total-delta[3]-delta[4]) / total, 1)
 
 
+def ram_percent(path=Path('/proc/meminfo')):
+    """A memória disponível inclui cache que o kernel pode liberar."""
+    try:
+        fields = {}
+        with path.open(encoding='ascii') as mem:
+            for line in mem:
+                key, _, value = line.partition(':')
+                if key in ('MemTotal', 'MemAvailable'):
+                    fields[key] = int(value.split()[0])
+                if len(fields)==2:
+                    break
+        total, available = fields['MemTotal'], fields['MemAvailable']
+        if total > 0 and 0 <= available <= total:
+            return round(100 * (total - available) / total, 1)
+    except (OSError, ValueError, IndexError, KeyError):
+        pass
+    return None
+
+
 class Resources:
     """Uma amostragem para todas as telas. Nenhuma escrita no cartão."""
     def __init__(self, path):
@@ -268,24 +288,29 @@ class Resources:
         self.card = None
         self.latest = (0, None)
 
-    def sample(self, now):
+    def sample(self, now, archive=None):
         current = cpu_times()
         load = cpu_percent(self.previous, current)
         self.previous = current
+        memory = ram_percent()
+        card_sample = None
         if now >= self.next_card:
             card = card_usage(self.path)
             self.card = round(100 * card['used'] / card['total'], 1) if card else None
+            card_sample = self.card
             self.next_card = now + 60
-        self.latest = (now, dict(cpu_pct=load, card_pct=self.card))
+        self.latest = (now, dict(cpu_pct=load, ram_pct=memory, card_pct=self.card))
+        if archive is not None:
+            archive.append_system(load, memory, card_sample)
 
     def info(self):
         sampled, readings = self.latest
         return readings if time.monotonic()-sampled < 10 else None
 
-    def watch(self):
+    def watch(self, archive=None):
         while True:
             try:
-                self.sample(time.monotonic())
+                self.sample(time.monotonic(), archive)
             except Exception as exc:
                 self.previous = None
                 self.latest = (0, None)
@@ -293,15 +318,70 @@ class Resources:
             time.sleep(2)
 
 
-def hdmi_status(last_frame, root=Path('/sys/class/drm')):
-    """Diagnóstico sob demanda. Somente leitura, sem controle de serviços."""
-    ports = []
+HDMI_SOCKET = Path('/run/sentinela-hdmi.sock')
+HDMI_CONFIG = Path('/etc/monitor-rf-hdmi/output')
+
+
+def hdmi_monitors(root):
+    monitors = []
     for path in sorted(root.glob('card*-HDMI-A-*/status')):
         try:
-            if path.read_text().strip() == 'connected':
-                ports.append(path.parent.name)
+            if path.read_text().strip() != 'connected':
+                continue
         except OSError:
             continue
+        folder = path.parent
+        port = folder.name.partition('-')[2]
+        label = ''
+        try:
+            modes = list(dict.fromkeys(m for m in (folder/'modes').read_text().splitlines()
+                                       if re.fullmatch(r'[1-9][0-9]{2,4}x[1-9][0-9]{2,4}',m)))
+        except OSError:
+            modes = []
+        try:
+            block = (folder/'edid').read_bytes()[:128]
+            for n in (54,72,90,108):
+                if block[n:n+5]==b'\x00\x00\x00\xfc\x00':
+                    label = ''.join(chr(c) for c in block[n+5:n+18] if 32<=c<=126).strip()
+                    break
+        except OSError:
+            pass
+        monitors.append(dict(port=port, path=folder.name, name=label, modes=modes))
+    return monitors
+
+
+def set_hdmi(data, root=Path('/sys/class/drm')):
+    if (not isinstance(data,dict) or set(data)!={'enabled','port','mode'}
+            or type(data['enabled']) is not bool or
+            not all(isinstance(data[k],str) for k in ('port','mode'))):
+        raise ValueError('Configuração HDMI inválida.')
+    if data['enabled']:
+        matches = [m for m in hdmi_monitors(root) if data['port']==m['port']]
+        if len(matches)!=1 or data['mode'] not in ['auto',*matches[0]['modes']]:
+            raise ValueError('Atualize os monitores e confira a saída e a resolução.')
+    elif data['port'] or data['mode']:
+        raise ValueError('Desativação HDMI inválida.')
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(18)
+            client.connect(str(HDMI_SOCKET))
+            client.sendall(json.dumps(data).encode()+b'\n')
+            with client.makefile('rb') as stream:
+                result = json.loads(stream.readline(1024))
+    except (OSError,ValueError) as exc:
+        raise ValueError('Controle HDMI indisponível. Verifique a instalação do serviço local.') from exc
+    if result.get('ok') is not True:
+        raise ValueError(result.get('error','Falha no serviço HDMI.'))
+    return result
+
+
+def hdmi_status(last_frame, root=Path('/sys/class/drm')):
+    monitors = hdmi_monitors(root)
+    ports = [m['path'] for m in monitors]
+    try:
+        port,mode = HDMI_CONFIG.read_text().split()
+    except (OSError,ValueError):
+        port,mode = '','auto'
     unit = {}
     try:
         raw = subprocess.check_output(
@@ -311,7 +391,8 @@ def hdmi_status(last_frame, root=Path('/sys/class/drm')):
         unit = dict(line.split('=',1) for line in raw.splitlines() if '=' in line)
     except (OSError, subprocess.SubprocessError):
         pass
-    return dict(ports=ports, active=unit.get('ActiveState'), sub=unit.get('SubState'),
+    return dict(ports=ports, monitors=monitors, port=port, mode=mode,
+                control=HDMI_SOCKET.is_socket(), active=unit.get('ActiveState'), sub=unit.get('SubState'),
                 startup=unit.get('UnitFileState'), loaded=unit.get('LoadState'),
                 desktop=Path('/etc/systemd/system/display-manager.service').exists(),
                 rendering=last_frame is not None and time.monotonic()-last_frame < 8)
@@ -383,6 +464,7 @@ class Appliance:
 # A aquisição apenas enfileira dados. Um gravador separado agrupa os blocos
 # recebidos e faz uma transação por lote, inclusive sem clientes conectados.
 DAYS = 90
+SYSTEM_METRICS = ('cpu', 'ram', 'card')
 METRICS = ('rf', 'audio', 'pilot', 'rds', 'rds_raw', 'rds_floor', 'clip')
 CLASSES = ('alert', 'fault', 'recovery')
 PERIODS = (1, 6, 24, 168, 720, 2160)
@@ -418,6 +500,13 @@ class History:
         except queue.Full:
             self.dropped += 1
 
+    def append_system(self, cpu, ram, card):
+        # O slot zero é reservado ao equipamento, sem depender de uma emissora.
+        try:
+            self.queue.put_nowait((int(time.time()), 0, None, None, (cpu,ram,card), None))
+        except queue.Full:
+            self.dropped += 1
+
     def collect(self, record):
         ts, slot, name, mhz, values, event = record
         if event:
@@ -425,7 +514,8 @@ class History:
             return
         key = (ts//60, slot, name, mhz)
         if key not in self.pending:
-            self.pending[key] = [[None, None, 0., 0] for _ in METRICS]
+            fields = METRICS if slot else SYSTEM_METRICS
+            self.pending[key] = [[None, None, 0., 0] for _ in fields]
         for stat, value in zip(self.pending[key], values):
             if value is not None:
                 stat[0] = min(stat[0], value) if stat[3] else value
@@ -470,6 +560,9 @@ class History:
             if not self.initialized:
                 db.execute('PRAGMA journal_mode=WAL')
                 db.executescript('''
+                    CREATE TABLE IF NOT EXISTS system_readings(
+                        minute INTEGER, metric TEXT, low REAL, high REAL, total REAL, n INTEGER,
+                        PRIMARY KEY(minute,metric)) WITHOUT ROWID;
                     CREATE TABLE IF NOT EXISTS stations(
                         id INTEGER PRIMARY KEY, slot INTEGER, name TEXT, mhz REAL,
                         UNIQUE(slot,name,mhz));
@@ -494,11 +587,18 @@ class History:
             sql = ('INSERT INTO readings VALUES('+','.join('?' for _ in range(2+len(columns)))+
                    ') ON CONFLICT(station,minute) DO UPDATE SET '+','.join(merge))
             for (minute,slot,name,mhz),stats in self.pending.items():
-                db.execute(sql,(minute,station(slot,name,mhz),*(v for stat in stats for v in stat)))
+                if slot == 0:
+                    db.executemany('''INSERT INTO system_readings VALUES(?,?,?,?,?,?)
+                        ON CONFLICT(minute,metric) DO UPDATE SET low=min(low,excluded.low),
+                        high=max(high,excluded.high),total=total+excluded.total,n=n+excluded.n''',
+                        [(minute,k,*stat) for k,stat in zip(SYSTEM_METRICS,stats) if stat[3]])
+                else:
+                    db.execute(sql,(minute,station(slot,name,mhz),*(v for stat in stats for v in stat)))
             for ts,slot,name,mhz,metric,kind,detail,*extra in self.events:
                 db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration) VALUES(?,?,?,?,?,?)',
                            (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None))
             if prune:
+                db.execute('DELETE FROM system_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM events WHERE ts<=?',(now-DAYS*86400,))
                 db.execute('''DELETE FROM stations WHERE NOT EXISTS
@@ -606,6 +706,10 @@ class History:
             data['rows'] = db.execute(f'''SELECT (minute-?)/? AS bucket,{fields}
                 FROM readings WHERE station=? AND minute BETWEEN ? AND ?
                 GROUP BY bucket ORDER BY bucket''',(start,step,sid,start,end)).fetchall()
+            data['system'] = db.execute('''SELECT metric,(minute-?)/? AS bucket,
+                    min(low),round(sum(total)/sum(n),2),max(high)
+                    FROM system_readings WHERE minute BETWEEN ? AND ?
+                    GROUP BY metric,bucket ORDER BY metric,bucket''',(start,step,start,end)).fetchall()
         data['heat'] = []
         data['heatError'] = bool(self.thermal and self.thermal.summary and not self.thermal.loaded)
         if self.thermal and self.thermal.path.exists():

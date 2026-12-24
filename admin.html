@@ -168,9 +168,20 @@ main nav a{padding:11px 0 12px}
  <div class="row"><h2>Saída HDMI</h2><button type="button" id="checkHDMI">Verificar HDMI</button></div>
  <p id="hdmiReport" role="status"></p>
  <p id="hdmiDetail" class="hint"></p>
+ <form id="hdmiForm">
+  <fieldset id="hdmiFields" disabled>
+   <label class="switch">Ativar painel HDMI<input type="checkbox" role="switch" id="hdmiOn"></label>
+   <div class="fields">
+    <label>Monitor<select id="hdmiPort"></select></label>
+    <label>Resolução<select id="hdmiMode"></select></label>
+   </div>
+   <p class="hint">A seleção vale agora e nos próximos boots. O painel usa um monitor por vez. A recepção das emissoras continua ao aplicar.</p>
+   <div class="actions"><span role="status" id="hdmiMsg"></span><button class="primary" id="saveHDMI">Aplicar HDMI</button></div>
+  </fieldset>
+ </form>
  <div id="hdmiSteps" hidden>
-  <p>Em um Raspberry Pi OS Lite dedicado, execute uma vez pelo SSH. O painel vai ocupar o primeiro console local e abrir nos próximos boots.</p>
-  <code>sudo systemctl enable --now monitor-rf-hdmi.service</code>
+  <p>O controle local precisa ser instalado uma vez. No Raspberry Pi OS Lite dedicado, abra pelo SSH a pasta do código da versão 0.1.2, execute o comando e clique em Verificar HDMI.</p>
+  <code>sudo bash scripts/install-hdmi.sh</code>
  </div>
 </section>
 <section id="storage" aria-labelledby="storageTitle">
@@ -402,32 +413,88 @@ function initAccess(names){
  }
  render(names)
 }
-let nextHdmiRead=0
+let nextHdmiRead=0,hdmiState,hdmiDirty=false,hdmiSaving=false
+function hdmiModes(preference){
+ const enabled=$('hdmiOn').checked, output=$('hdmiPort'), mode=$('hdmiMode')
+ const monitor=hdmiState.monitors.find(m=>m.port===output.value)
+ mode.replaceChildren()
+ mode.add(new Option('Automática (preferida)','auto'))
+ for(const size of monitor?.modes||[])mode.add(new Option(size.replace('x',' × '),size))
+ mode.value=monitor?.modes.includes(preference)?preference:'auto'
+ output.disabled=!enabled
+ mode.disabled=!enabled||!monitor
+ $('saveHDMI').disabled=enabled&&(!monitor||hdmiState.desktop||hdmiState.loaded!=='loaded')
+}
+function fillHDMI(h){
+ const output=$('hdmiPort'), selected=hdmiDirty?output.value:h.port
+ const mode=hdmiDirty?$('hdmiMode').value:h.mode
+ const active=h.active==='active'||h.startup==='enabled'||h.active==='activating'
+ hdmiState={...h,monitors:h.monitors||[]}
+ if(!hdmiDirty)$('hdmiOn').checked=active
+ const list=hdmiState.monitors
+ output.replaceChildren()
+ if(!list.length)output.add(new Option('Nenhum monitor detectado',''))
+ for(const m of list)output.add(new Option(m.port+(m.name?' · '+m.name:''),m.port))
+ if(selected&&!list.some(m=>m.port===selected))output.add(new Option(selected+' · Ausente',selected))
+ output.value=selected||list[0]?.port||''
+ hdmiModes(mode)
+ $('hdmiFields').disabled=!h.control
+ $('hdmiSteps').hidden=!!(h.control||h.desktop)
+ $('hdmiPort').onchange=()=>{hdmiModes('auto');markHDMI()}
+ $('hdmiMode').onchange=markHDMI
+ $('hdmiOn').onchange=()=>{hdmiModes($('hdmiMode').value);markHDMI()}
+ $('hdmiForm').onsubmit=saveHDMI
+}
+function markHDMI(){
+ hdmiDirty=true
+ txt('hdmiMsg',$('saveHDMI').disabled?'Confira o monitor e o serviço HDMI.':'Alterações pendentes')
+}
+async function saveHDMI(event){
+ event.preventDefault()
+ if(hdmiSaving||!hdmiState?.control||$('saveHDMI').disabled)return
+ const enabled=$('hdmiOn').checked
+ const body={enabled,port:enabled?$('hdmiPort').value:'',mode:enabled?$('hdmiMode').value:''}
+ if(!confirm(enabled?'Ativar o painel em '+body.port+'? A tela local poderá apagar por alguns segundos.':'Desativar o painel HDMI agora e nos próximos boots?'))return
+ hdmiSaving=true
+ $('hdmiFields').disabled=true
+ try{
+  await request('/settings/hdmi',body)
+  hdmiDirty=false
+  report('hdmiMsg',enabled?'Ativação solicitada. Aguarde a confirmação da tela.':'Desativação solicitada.')
+ }catch(err){report('hdmiMsg',err.message,true)}
+ finally{
+  hdmiSaving=false
+  $('hdmiFields').disabled=!hdmiState.control
+  nextHdmiRead=Date.now()+3000
+ }
+}
 async function readHDMI(){
  const button=$('checkHDMI')
- if(button.disabled)return
+ if(button.disabled||hdmiSaving)return
  nextHdmiRead=Date.now()+15000
  button.disabled=true
- $('hdmiSteps').hidden=true
  try{
   const h=await request('/settings/hdmi')
+  if(hdmiSaving)return
+  fillHDMI(h)
   const connected=h.ports.length>0
   const ports=connected?h.ports.join(', '):'Nenhum monitor detectado'
   const boot=h.startup==='enabled'?'automático':h.startup==='disabled'?'desativado':'desconhecido'
   const state=({active:'ativo',inactive:'parado',activating:'iniciando',failed:'falhou',deactivating:'parando'})[h.active]||'desconhecido'
-  txt('hdmiDetail',ports+' · Serviço '+state+' · Início '+boot)
+  const selected=h.port?' · Seleção salva '+h.port+' / '+(h.mode==='auto'?'automática':h.mode):''
+  txt('hdmiDetail',ports+' · Serviço '+state+' · Início '+boot+selected)
   let message='Aguardando o painel local.'
-  if(h.desktop)message='Ambiente gráfico detectado. O modo HDMI exclusivo é destinado ao Raspberry Pi OS Lite.'
+  if(h.desktop)message='O modo HDMI exclusivo requer o sistema Lite sem ambiente gráfico.'
   else if(h.loaded!=='loaded')message='Confira o serviço pelo SSH com systemctl status monitor-rf-hdmi.service'
-  else if(h.active==='failed'||h.sub==='auto-restart')message='Falha no serviço. Consulte o registro pelo SSH com sudo journalctl -u monitor-rf-hdmi.service -b -n 40'
-  else if(h.active==='inactive'||h.startup==='disabled'){
-   message=h.active==='inactive'?'Painel HDMI parado.':'Inicialização automática desativada.'
-   $('hdmiSteps').hidden=false
-  }else if(!connected)message='Confira o cabo, a alimentação do monitor e a entrada selecionada.'
+  else if(h.active==='failed'||h.sub==='auto-restart')message='Falha no serviço. Tente a resolução automática ou consulte o registro do HDMI.'
+  else if(h.active==='inactive')message='Painel HDMI parado.'
+  else if(!connected)message='Confira o cabo, a alimentação do monitor e a entrada selecionada.'
+  else if(h.port&&!hdmiState.monitors.some(m=>m.port===h.port))message='O monitor selecionado está ausente.'
   else if(h.rendering)message='Painel local recebendo dados.'
-  else if(h.active==='active')message='Serviço ativo, aguardando a primeira atualização da tela. Se persistir, consulte o registro do serviço HDMI.'
+  else if(h.active==='active')message='Serviço ativo. Aguardando a primeira atualização da tela.'
   report('hdmiReport',message,!(connected&&h.rendering&&h.active==='active'))
  }catch{
+  $('hdmiFields').disabled=true
   report('hdmiReport','Diagnóstico HDMI indisponível.',true)
   txt('hdmiDetail','')
  }finally{button.disabled=false}

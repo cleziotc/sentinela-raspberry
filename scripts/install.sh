@@ -51,8 +51,8 @@ install -m 644 deploy/74-sentinela.rules /etc/udev/rules.d/
 udevadm control --reload-rules
 udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=0bda --attr-match=idProduct=2838
 udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=0bda --attr-match=idProduct=2832
-systemctl daemon-reload
+bash scripts/install-hdmi.sh
 systemctl enable --now monitor-rf.service monitor-rf-update.path
 echo 'Painel HTTPS na porta 8443. Usuário fm. Leia FM_PASSWORD em /etc/monitor-rf/monitor.env via SSH.'
 openssl x509 -in "$etc/panel.crt" -noout -fingerprint -sha256
-echo 'Para ativar a tela no Pi OS Lite dedicado, entre por SSH e execute sudo bash scripts/hdmi.sh enable.'
+echo 'No Pi OS Lite dedicado, ative a tela em Configurações → Saída HDMI.'

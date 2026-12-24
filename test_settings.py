@@ -174,6 +174,18 @@ class Settings(unittest.TestCase):
             self.assertEqual(json.loads(get('/settings/hdmi')),dict(ports=[]))
             check.assert_called_once_with(None)
 
+    def test_admin_hdmi_apply(self):
+        admin = self.server()
+        local = self.server(True)
+        body = dict(enabled=True,port='HDMI-A-1',mode='auto')
+        with patch('appliance.set_hdmi',return_value={'ok':True}) as submit:
+            local('/settings/hdmi',body,status=403)
+            admin('/settings/hdmi',body,auth=False,status=401)
+            admin('/settings/hdmi',body,header=False,status=403)
+            submit.assert_not_called()
+            self.assertTrue(json.loads(admin('/settings/hdmi',body))['ok'])
+            submit.assert_called_once_with(body)
+
     def test_network_only(self):
         get=self.server()
         local=self.server(True)

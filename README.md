@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.1**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.2**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.1 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.2 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -47,29 +47,35 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 
 - **Telegram** — Crie um bot exclusivo, envie `/start` no privado e configure o proprietário. Se usar grupo, adicione o bot e escolha os destinos de alertas e relatórios. Um bot exclusivo evita concorrência com o BTV.
 - **Histórico** — Consulte [dados analíticos e logs](docs/historico.md). Acompanhe a ocupação do microSD em Configurações. O serviço salva os ajustes em `/var/lib/monitor-rf/local.json` e `local.receivers.json`. Faça backup privado dessas configurações e de `/etc/monitor-rf`.
-- **Indicadores do sistema** — No topo do monitor web e no HDMI, a temperatura vem do sensor térmico da CPU ou SoC a cada 10 segundos. O uso da CPU considera todos os núcleos, de 0 a 100%, com amostras a cada 2 segundos. A ocupação do microSD usa o espaço formatado das partições do sistema e de inicialização no mesmo cartão, com leitura a cada minuto. A primeira leitura de CPU exige duas amostras.
+- **Indicadores do sistema** — No topo do monitor web e no HDMI, a temperatura vem do sensor térmico da CPU ou SoC a cada 10 segundos. O uso da CPU considera todos os núcleos, de 0 a 100%, com amostras a cada 2 segundos. A RAM em uso é a fração da memória total que o Linux não informa como disponível. A ocupação do microSD usa o espaço formatado das partições do sistema e de inicialização no mesmo cartão, com leitura a cada minuto. A primeira leitura de CPU exige duas amostras.
 - **HDMI** — Consulte a ativação abaixo. A aquisição funciona independentemente da tela.
 - **Atualizações** — O painel consulta as releases deste repositório, confere o SHA-256 e tenta restaurar a aplicação anterior se os canais em operação não voltarem. Instalar ou reverter interrompe a aquisição por alguns instantes. O instalador inicial não deve ser executado novamente.
 
-## Ativar o painel HDMI
+## Configurar o painel HDMI
 
-O instalador registra a unidade local. Para usar o painel em um Pi dedicado com Raspberry Pi OS Lite e SSH funcionando, conecte o monitor e execute uma vez via SSH, inclusive se a instalação veio da v0.1.0.
+**Atualização da v0.1.0 ou v0.1.1** — Instale a v0.1.2 em **Atualizações**. Por segurança, o atualizador só troca arquivos da aplicação. Para liberar os controles de vídeo, execute uma única vez via SSH no Raspberry Pi OS Lite dedicado, com o usuário que possui sudo.
 
 ```bash
-sudo systemctl enable --now monitor-rf-hdmi.service
+git clone --depth 1 --branch v0.1.2 https://github.com/cleziotc/sentinela-raspberry.git ~/sentinela-hdmi-012 &&
+sudo bash ~/sentinela-hdmi-012/scripts/install-hdmi.sh
 ```
 
-O serviço usa o primeiro console local (tty1) e inicia nos próximos boots. A ativação do HDMI é independente da atualização web e dispensa reiniciar a aquisição. Se houver um ambiente gráfico em uso, evite iniciar o serviço exclusivo nessa sessão. O painel local é somente leitura.
+**Instalações novas da v0.1.2** já incluem esse controle. O serviço local dedicado recebe somente comandos para o painel HDMI. A aplicação web continua sem privilégios de administrador do sistema operacional.
 
-Em **Configurações → Saída HDMI**, escolha **Verificar HDMI**. O diagnóstico distingue conector reconhecido, estado do serviço, início automático e atualização recente do painel local. Isso permite saber se o visualizador conseguiu processar dados, sem garantir que a imagem esteja visível no monitor. Se continuar sem imagem, confira a entrada da tela, o cabo e os registros.
+1. Conecte o monitor e entre como administrador em **Configurações → Saída HDMI → Verificar HDMI**.
+2. Marque **Ativar painel HDMI** e escolha a saída pelo nome do conector e do monitor, quando disponível. Use a resolução **Automática (preferida)** ou uma das anunciadas pelo monitor.
+3. Clique em **Aplicar HDMI** e confirme. A seleção vale imediatamente e nos próximos boots. O painel local é somente leitura e usa o primeiro console (tty1). O visualizador usa uma saída por vez e requer o sistema Lite sem gerenciador de desktop.
+4. Para desligar o painel, desmarque a opção e aplique. Isso funciona mesmo sem monitor conectado. A aquisição das emissoras continua durante as alterações de vídeo.
+
+Ao trocar a tela, verifique a lista novamente e reaplique uma resolução compatível. Se a saída salva estiver ausente, escolha outra ou reconecte a tela na mesma porta. O diagnóstico verifica se o visualizador processou dados recentemente. Se não houver imagem, confira a entrada selecionada no monitor, o cabo e os registros.
 
 ```bash
 grep -H . /sys/class/drm/card*-HDMI-A-*/status
-systemctl status monitor-rf-hdmi.service --no-pager
+systemctl status sentinela-hdmi.socket monitor-rf-hdmi.service --no-pager
 sudo journalctl -b -u monitor-rf-hdmi.service -n 40 --no-pager
 ```
 
-Para desativar, use `sudo systemctl disable --now monitor-rf-hdmi.service`. Se habilitou com o script da v0.1.0 que desativava os consoles, use `sudo bash scripts/hdmi.sh disable` na cópia do projeto e reinicie em manutenção para restaurá-los.
+Se usou o script antigo da v0.1.0 que desativava os consoles, use `sudo bash scripts/hdmi.sh disable` na cópia do projeto e reinicie em manutenção para restaurá-los.
 
 ## Validação
 

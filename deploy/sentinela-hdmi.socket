@@ -1,0 +1,14 @@
+[Unit]
+Description=Canal de controle local do HDMI do Sentinela
+
+[Socket]
+ListenStream=/run/sentinela-hdmi.sock
+SocketUser=root
+SocketGroup=monitor-rf
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

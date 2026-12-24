@@ -1338,7 +1338,7 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True):
 
 AUDIT_ROUTES = {
     '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
-    '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
+    '/settings/hdmi':'HDMI', '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
     '/telegram':'Telegram', '/telegram/test':'Teste do bot', '/update/check':'Verificação',
     '/update/install':'Instalação', '/update/rollback':'Reversão', '/api/audit':'Auditoria',
     '/settings':'Configurações', '/configuracoes':'Configurações', '/atualizacoes':'Atualizações',
@@ -1648,7 +1648,9 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(202,b'{}')
             if self.path == '/viewers' and not viewers:
                 return self.reply(403,b'{}')
-            if self.path not in ('/limits','/receivers','/telegram','/telegram/test','/viewers'):
+            if self.path == '/settings/hdmi' and (not box or not sessions):
+                return self.reply(403,b'{}')
+            if self.path not in ('/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
                 return self.reply(403,b'{}')
             try:
                 n = int(self.headers.get('Content-Length',0))
@@ -1656,7 +1658,12 @@ def handler(monitor, password, box=None, display=False):
                     raise ValueError()
                 data = json.loads(self.rfile.read(n))
                 result = {}
-                if self.path == '/viewers':
+                if self.path == '/settings/hdmi':
+                    result = appliance.set_hdmi(data)
+                    box.last_frame = None
+                    detail = data['port']+' · '+data['mode'] if data['enabled'] else 'Desativar'
+                    self.record('HDMI',detail,'Solicitado')
+                elif self.path == '/viewers':
                     result['viewers'] = viewers.change(data)
                     operation = {'create':'Conta criada','remove':'Conta excluída','reset':'Senha redefinida'}
                     self.record('Usuários', operation[data['action']]+' · '+data['name'])
@@ -1744,7 +1751,7 @@ def main():
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(args.cert, args.key)
             if box:
-                threading.Thread(target=box.resources.watch, daemon=True).start()
+                threading.Thread(target=box.resources.watch, args=(archive,), daemon=True).start()
                 threading.Thread(target=box.thermal.watch, daemon=True).start()
                 threading.Thread(target=box.watch, args=(web,ctx), daemon=True).start()
             else:
