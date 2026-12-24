@@ -80,9 +80,10 @@ async function adminTest(path){
  const state={indicator:{label:'Ethernet OK - RF indisponível',level:'bad'},rows,box:{ready:true,version:'0.3.0-alpha.3'},channels:[{m:{rf:-24,rds:-38,rds_raw:-120,rds_floor:-55,clip:0},at:'agora'},{error:'USB'}]}
  state.channels.push({}, {})
  const bot={enabled:true,owner:'123',chat:'123',configured:true}
+ const bots=[bot,...[2,3,4].map(bot_id=>({bot_id,enabled:false,configured:false,owner:'',chat:'',stations:[]}))]
  const u={version:state.box.version,latest:'v0.3.0',previous:'0.3.0-alpha.2',notes:'<img src=x>',available:true,history:[{ts:10,message:'OK',version:'X'}]}
  const storage={capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}
- const replies={'/state':state,'/settings/hdmi':{active:'inactive',startup:'disabled',loaded:'loaded',ports:['card1-HDMI-A-1']},'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
+ const replies={'/state':state,'/settings/hdmi':{active:'inactive',startup:'disabled',loaded:'loaded',ports:['card1-HDMI-A-1']},'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,bots,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
  const ctx={location:{pathname:path},document:doc,AbortSignal,window:{addEventListener(){}},Option:class{},
   setTimeout(){},clearTimeout(){},confirm:()=>true,fetch:async(url,opts)=>{
    reads.push(url)
@@ -205,6 +206,35 @@ async function adminTest(path){
   assert.deepEqual(calls[5],['/viewers',{action:'remove',name:'plantao'}])
   assert.equal(ui.viewerList.children.length,0)
   assert.equal(ui.viewerName.readOnly,false)
+  assert.equal(calls[1][1].bot_id,1)
+  assert.deepEqual(calls[1][1].stations,[1,2,3,4])
+  assert.equal(ui.tgName1.textContent,rows[0].name)
+  assert.match(ui.tgInfo1.textContent,/88,75 MHz/)
+  assert.match(ui.tgInfo3.textContent,/Inativo/)
+  ui.pickBot3.onclick()
+  assert.equal(ui.owner.value,'')
+  assert.equal(ui.enabled.checked,false)
+  assert.equal(ui.tgStation1.checked,false)
+  ui.enabled.checked=true;ui.owner.value='789';ui.token.value='sample'
+  ui.botForm.oninput()
+  await ui.botForm.onsubmit({preventDefault(){}})
+  assert.match(ui.botMsg.textContent,/pelo menos uma emissora/)
+  assert.equal(calls.length,6)
+  ui.tgStation2.checked=ui.tgStation4.checked=true
+  ui.botForm.oninput()
+  replies['/telegram']={...bot,bot_id:4,owner:'789',chat:'789',stations:[2,4]}
+  await ui.botForm.onsubmit({preventDefault(){}})
+  assert.deepEqual(calls[6][1].stations,[2,4])
+  assert.equal(calls[6][1].bot_id,4)
+  assert.equal(ui.token.value,'')
+  await ui.testBot.onclick()
+  assert.deepEqual(calls[7],['/telegram/test',{bot_id:4}])
+  ui.pickBot0.onclick()
+  assert.equal(ui.owner.value,'123')
+  assert.equal(ui.dailyTime.value,'17:45')
+  ui.pickBot3.onclick()
+  assert.equal(ui.owner.value,'789')
+  assert(!ui.tgStation1.checked&&ui.tgStation2.checked&&!ui.tgStation3.checked&&ui.tgStation4.checked)
  }else{
   assert(!reads.includes('/settings/storage'))
   assert.equal(ui.cardCapacity.textContent,'')
@@ -242,16 +272,17 @@ function scheduleChrome(){
    window.confirm=()=>true
    let stations
    const savedBot={enabled:true,configured:true,owner:'123',chat:'-100456'}
+   const bots=[savedBot,...[2,3,4].map(bot_id=>({bot_id,enabled:false,configured:false,owner:'',chat:'',stations:[]}))]
    let submission
    window.fetch=async(url,opts)=>({ok:true,json:async()=>{
     if(url==='/state')return {box:{ready:true,version:'0.4.3'},indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows:initialRows,channels:initialRows.map(()=>({}))}
     if(url==='/settings/hdmi')return {ports:[],active:'inactive',startup:'disabled',loaded:'loaded'}
     if(url==='/settings/storage')return {storage:{capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}}
     if(url==='/receivers'){stations=JSON.parse(opts.body);return {retuned:[1,2,3,4]}}
-    if(url==='/settings')return {rows:initialRows,ports,bot:savedBot,gains:[14.4],windows:[1],viewers:['teste']}
+    if(url==='/settings')return {rows:initialRows,ports,bot:savedBot,bots,gains:[14.4],windows:[1],viewers:['teste']}
     if(url==='/viewers')return {viewers:['teste',JSON.parse(opts.body).name]}
     submission=JSON.parse(opts.body)
-    return {...savedBot,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
+    return {...savedBot,stations:submission.stations,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
    }})
    setTimeout(()=>{
     const el=id=>document.getElementById(id)
@@ -259,6 +290,8 @@ function scheduleChrome(){
     el('dailyEnabled').click()
     if(el('dailyTime').disabled)return
     if(!el('alerts_group').checked||el('alerts_private').checked||!el('reports_group').checked)return
+    el('tgStation2').click()
+    el('tgStation3').click()
     el('alerts_private').click()
     el('reports_private').click()
     el('dailyTime').value='17:45'
@@ -271,6 +304,10 @@ function scheduleChrome(){
     el('accessForm').requestSubmit()
     setTimeout(()=>{
      const ok=stations?.length===4&&stations.every((r,i)=>r.enabled&&r.port===ports[i].port)&&submission?.daily_enabled&&submission.daily_time==='17:45'&&submission.token===''
+      &&submission.bot_id===1&&submission.stations.join()==='1,4'
+      &&document.querySelectorAll('#botPicker button').length===4
+      &&document.querySelectorAll('#botStations input').length===4
+      &&Array.from(document.querySelectorAll('#botStations label,#botPicker button')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)
       &&el('dailyEnabled').checked&&el('dailyTime').value==='17:45'&&el('botMsg').textContent.includes('17:45')
       &&submission.routes.alerts.join()==='private,group'&&submission.routes.reports.join()==='private,group'
       &&['alerts_private','alerts_group','reports_private','reports_group'].every(id=>el(id).checked&&el(id).offsetWidth>0&&el(id).getBoundingClientRect().right<=innerWidth)
@@ -289,7 +326,7 @@ function scheduleChrome(){
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=700','--dump-dom','file://'+file],{encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']})
    assert(out.includes('data-scheduled="true"'),size+' '+out.match(/id="botMsg"[^>]*>[^<]*/)?.[0]+' '+out.match(/id="fatal"[^>]*>[^<]*/)?.[0])
-   console.log('Chrome OK · microSD, usuários e dois destinos do Telegram · '+size)
+   console.log('Chrome OK · microSD, usuários, quatro bots e seleção de emissoras · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

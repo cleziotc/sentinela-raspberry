@@ -23,6 +23,17 @@ button.primary{background:#68eac3;color:#0b2530;border-color:transparent}button:
 .switch input{appearance:none;background:#32455b;padding:0;margin:0;border:none;width:40px;height:23px;border-radius:20px;cursor:pointer}
 .switch input:checked{background:var(--accent)}.switch input:before{content:"";display:block;width:17px;height:17px;margin:3px;border-radius:50%;background:white}
 .switch input:checked:before{transform:translateX(17px);background:#102537}
+#botPicker,#botStations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+#botPicker button{text-align:left;padding:11px 15px;line-height:1.4}
+#botPicker small,#botStations small{display:block;margin-top:3px;font-weight:500}
+#botPicker button[aria-pressed="true"],#botStations label:has(input:checked){background:#133735;border-color:var(--green);color:var(--green)}
+#botPicker button[aria-pressed="true"] small,#botStations label:has(input:checked) small{color:#bde6df}
+#botStations label{display:flex;align-items:center;gap:10px;border:1px solid #364a63;background:#0b1726;border-radius:10px;padding:12px;cursor:pointer;overflow-wrap:anywhere}
+#botStations input{width:17px;height:17px;margin:0;flex-shrink:0;accent-color:var(--green);cursor:pointer}
+#botStations span{min-width:0}
+#botHeading{margin-top:19px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:780px){#botPicker,#botStations{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#botStations label{padding:9px;gap:7px}}
+@media(max-width:390px){#botStations{grid-template-columns:1fr}}
 .destinations{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(72px,16%));align-items:center;margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0c1928}
 .destinations>*{padding:10px 12px}.destinations .col{background:#182a40;font-size:12px;font-weight:650;color:#c1d3e7}
 .destinations .center{text-align:center}.destinations .desc{font-size:14px;font-weight:600}
@@ -122,15 +133,20 @@ main nav a{padding:11px 0 12px}
 </form>
 <section>
 <div class="row"><h2>Alertas pelo Telegram</h2><span class="badge" id="botState">Carregando</span></div>
-<p id="notify">Use um bot exclusivo criado com @BotFather. Envie /start ao bot no privado. Apenas o proprietário pode consultar /status, /ultimo e /falhas em conversa privada. Use /falhas para ver as ocorrências e a duração nas últimas 24 horas.</p>
+<p id="notify">Configure até quatro bots. Use um token diferente em cada um e envie /start ao bot no privado antes de ativar.</p>
 <form id="botForm" autocomplete="off"><fieldset id="botFields" disabled>
-<label class="switch">Ativar bot do Telegram<input type="checkbox" role="switch" id="enabled"></label>
+<div id="botPicker" role="group" aria-label="Escolher bot"></div>
+<label class="switch"><span id="botToggle">Ativar bot do Telegram</span><input type="checkbox" role="switch" id="enabled"></label>
 <div class="fields">
 <label class="full">Token do bot<input type="password" maxlength="120" id="token" autocomplete="new-password" spellcheck="false" placeholder="Cole o token do BotFather"></label>
 <label>ID do proprietário<input id="owner" inputmode="numeric" maxlength="16" pattern="[1-9][0-9]{0,15}" placeholder="ID numérico da conta"></label>
 <label>ID do grupo · opcional<input id="chat" maxlength="17" placeholder="ID negativo do grupo"></label>
 </div>
 <p class="hint">Para usar o grupo, adicione o bot com permissão para enviar mensagens e fotos. Informe o ID negativo e escolha os destinos abaixo.</p>
+<h3 id="botHeading">Emissoras deste bot</h3>
+<p class="hint">Escolha uma ou mais emissoras. A seleção vale para alertas, normalizações, relatório diário e consultas no privado. A mesma emissora pode participar de vários bots.</p>
+<div id="botStations" role="group" aria-labelledby="botHeading"></div>
+<p class="hint" id="botScope"></p>
 <div class="schedule">
  <div>
   <label class="switch">Relatório diário · últimas 24 h<input type="checkbox" role="switch" id="dailyEnabled" aria-describedby="dailyHint"></label>
@@ -147,8 +163,8 @@ main nav a{padding:11px 0 12px}
  <label class="switch"><input type="checkbox" role="switch" id="reports_private" aria-label="Relatório diário no privado"></label>
  <label class="switch"><input type="checkbox" role="switch" id="reports_group" aria-label="Relatório diário no grupo"></label>
 </div>
-<p id="targetHint">O teste envia uma mensagem a cada destino ativo após salvar. Os comandos continuam restritos ao privado.</p>
-<div class="actions"><span id="botMsg" role="status"></span><button type="button" id="testBot" disabled>Enviar teste</button><button class="primary">Salvar Telegram</button></div>
+<p id="targetHint">O teste usa apenas os destinos salvos deste bot. Somente o proprietário pode consultar /status, /ultimo e /falhas no privado.</p>
+<div class="actions"><span id="botMsg" role="status"></span><button type="button" id="testBot" disabled>Enviar teste</button><button class="primary" id="saveBot">Salvar bot</button></div>
 </fieldset></form></section>
 <section id="access" hidden>
  <div class="row"><h2>Usuários de consulta</h2><span class="badge" id="accessCount"></span></div>
@@ -322,11 +338,50 @@ function dailyControls(){
     !reports.length?'Marque pelo menos um destino para o relatório.':
     'Envio diário às '+time.value+' '+destination+', mesmo sem falhas.')
 }
+let bots=[],botIndex=0
+function selectedStations(){
+ return config.rows.map((_,i)=>i+1).filter(n=>$('tgStation'+n).checked)
+}
+function stationLabels(){
+ config.rows.forEach((r,i)=>{
+  txt('tgName'+(i+1),r.name)
+  txt('tgInfo'+(i+1),'Canal 0'+(i+1)+' · '+num(r.mhz)+' MHz'+(r.enabled?'':' · Inativo'))
+ })
+ const active=selectedStations().some(n=>config.rows[n-1].enabled)
+ txt('botScope',active?'A seleção acompanha o número do canal, mesmo se o nome mudar.':
+  'Selecione um canal ativo para receber alertas agora. Canais inativos só geram alertas quando o monitoramento é ligado.')
+}
+function setupBots(data){
+ bots=data.bots||(data.bot?[data.bot]:[])
+ $('botPicker').innerHTML=bots.map((_,i)=>`<button type="button" id="pickBot${i}" aria-pressed="false">Bot ${i+1}<small id="botInfo${i}"></small></button>`).join('')
+ $('botStations').innerHTML=config.rows.map((_,i)=>`<label><input type="checkbox" id="tgStation${i+1}"><span><b id="tgName${i+1}"></b><small id="tgInfo${i+1}"></small></span></label>`).join('')
+ bots.forEach((_,i)=>{
+  $('pickBot'+i).onclick=()=>{
+   if(i===botIndex||$('botFields').disabled)return
+   if(dirtyBot&&!confirm('Descartar as alterações não salvas do Bot '+(botIndex+1)+'?'))return
+   botIndex=i
+   fillBot(bots[i])
+  }
+ })
+ fillBot(bots[0])
+}
 function fillBot(data){
  bot=data
  if(!bot){$('botForm').hidden=true;txt('botState','Indisponível');txt('notify','O cadastro do bot exige o painel HTTPS do Raspberry Pi.');return}
+ bots[botIndex]=bot
+ const number=botIndex+1
+ bots.forEach((b,i)=>{
+  const n=b.stations?.length??config.rows.length
+  txt('botInfo'+i,b.enabled?'Ativo · '+n+(n===1?' canal':' canais'):b.configured?'Desativado':'Livre')
+  $('pickBot'+i).setAttribute('aria-pressed',String(i===botIndex))
+ })
+ txt('botToggle','Ativar Bot '+number)
+ txt('saveBot','Salvar Bot '+number)
+ txt('testBot','Testar Bot '+number)
  $('botFields').disabled=false
  $('enabled').checked=bot.enabled
+ config.rows.forEach((_,i)=>$('tgStation'+(i+1)).checked=bot.stations?bot.stations.includes(i+1):!!bot.configured)
+ stationLabels()
  $('owner').value=bot.owner
  $('chat').value=bot.chat===bot.owner?'':bot.chat
  for(const kind of kinds)for(const k of targets){
@@ -338,7 +393,7 @@ function fillBot(data){
  $('token').value=''
  $('token').placeholder=bot.configured?'Token cadastrado · deixe vazio para manter':'Cole o token do BotFather'
  $('testBot').disabled=!bot.enabled
- txt('botState',bot.enabled?'Ativo':'Desativado')
+ txt('botState',bots.filter(b=>b.enabled).length+' de '+bots.length+' ativos')
  report('botMsg',bot.message||'')
  dirtyBot=false
 }
@@ -524,7 +579,7 @@ async function readCard(){
 }
 async function init(){
  const data=await request('/settings')
- config=data;fillRadio();fillBot(data.bot);initAccess(data.viewers)
+ config=data;fillRadio();setupBots(data);initAccess(data.viewers)
  $('config').hidden=false
  $('radioForm').oninput=()=>{dirtyRF=true;txt('rfMsg','Alterações pendentes')}
  $('scan').onclick=async()=>{
@@ -550,31 +605,32 @@ async function init(){
    $('tuning').disabled=true
    const res=await request('/receivers',rows)
    rows.forEach((r,i)=>Object.assign(config.rows[i],r))
-   fillRadio();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
+   fillRadio();stationLabels();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
   }catch(err){report('rfMsg',err.message,true)}finally{$('tuning').disabled=false}
  }
- $('botForm').oninput=()=>{dailyControls();dirtyBot=true;$('testBot').disabled=true;txt('botMsg','Alterações pendentes')}
+ $('botForm').oninput=()=>{dailyControls();stationLabels();dirtyBot=true;$('testBot').disabled=true;txt('botMsg','Alterações pendentes')}
  $('botForm').onsubmit=async e=>{
   e.preventDefault()
-  const routes=selectedRoutes()
+  const routes=selectedRoutes(),stations=selectedStations()
   if($('enabled').checked){
+   if(!stations.length)return report('botMsg','Selecione pelo menos uma emissora para ativar o bot.',true)
    if(!routes.alerts.length&&!$('dailyEnabled').checked)return report('botMsg','Escolha um destino para alertas ou desative o bot.',true)
    if($('dailyEnabled').checked&&!routes.reports.length)return report('botMsg','Escolha um destino para o relatório diário.',true)
   }
   $('botFields').disabled=true
   txt('botMsg','Salvando…')
   try{
-   fillBot(await request('/telegram',{token:$('token').value.trim(),enabled:$('enabled').checked,
+   fillBot(await request('/telegram',{bot_id:botIndex+1,stations,token:$('token').value.trim(),enabled:$('enabled').checked,
      owner:$('owner').value.trim(),chat:$('chat').value.trim(),
      routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
      daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))
-   report('botMsg',bot.daily_enabled?'Relatório diário salvo para as '+bot.daily_time+'.':bot.enabled?'Telegram configurado.':'Envio desativado.')
+   report('botMsg',bot.daily_enabled?'Relatório diário salvo para as '+bot.daily_time+'.':bot.enabled?'Bot '+(botIndex+1)+' configurado.':'Envio desativado.')
   }catch(err){report('botMsg',err.message,true)}finally{$('botFields').disabled=false}
  }
  $('testBot').onclick=async()=>{
   $('botFields').disabled=true;txt('botMsg','Enviando…')
   try{
-   const {tests}=await request('/telegram/test',{})
+   const {tests}=await request('/telegram/test',{bot_id:botIndex+1})
    const labels={private:'Privado',group:'Grupo'}
    const entries=Object.entries(tests)
    report('botMsg',entries.map(([k,ok])=>labels[k]+(ok?' · enviado':' · falha')).join('  |  '),

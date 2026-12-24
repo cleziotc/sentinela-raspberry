@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.3**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.4**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.3 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.4 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -45,15 +45,29 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 
 ## Operação
 
-- **Telegram** — Crie um bot exclusivo, envie `/start` no privado e configure o proprietário. Se usar grupo, adicione o bot e escolha os destinos de alertas e relatórios. Um bot exclusivo evita concorrência com o BTV.
+- **Telegram** — Configure até quatro bots independentes. Escolha quais emissoras cada um acompanha em **Configurações → Alertas pelo Telegram**.
 - **Histórico** — Consulte [dados analíticos e logs](docs/historico.md). Acompanhe a ocupação do microSD em Configurações. O serviço salva os ajustes em `/var/lib/monitor-rf/local.json` e `local.receivers.json`. Faça backup privado dessas configurações e de `/etc/monitor-rf`.
 - **Indicadores do sistema** — No topo do monitor web e no HDMI, a temperatura vem do sensor térmico da CPU ou SoC a cada 10 segundos. O uso da CPU considera todos os núcleos, de 0 a 100%, com amostras a cada 2 segundos. A RAM em uso é a fração da memória total que o Linux não informa como disponível. A ocupação do microSD usa o espaço formatado das partições do sistema e de inicialização no mesmo cartão, com leitura a cada minuto. A primeira leitura de CPU exige duas amostras.
 - **HDMI** — Consulte a ativação abaixo. A aquisição funciona independentemente da tela.
 - **Atualizações** — O painel consulta as releases deste repositório, confere o SHA-256 e tenta restaurar a aplicação anterior se os canais em operação não voltarem. Instalar ou reverter interrompe a aquisição por alguns instantes. O instalador inicial não deve ser executado novamente.
 
+## Alertas pelo Telegram
+
+Ao atualizar, o bot já configurado aparece como **Bot 1** com os quatro canais marcados. Essa seleção mantém o comportamento anterior e inclui canais que você ativar no futuro. Os demais bots começam desligados. Revise o Bot 1 se quiser dividir os avisos entre equipes.
+
+1. Escolha **Bot 1**, **Bot 2**, **Bot 3** ou **Bot 4** e ative a opção desse bot. Cada posição ativa exige um bot diferente do BotFather. Evite usar o mesmo bot também no BTV.
+2. Envie `/start` ao bot em conversa privada. Informe o token e o ID do proprietário. Para manter um token já cadastrado, deixe o campo vazio. Se usar grupo, adicione o bot, confira a permissão para mensagens e fotos e informe o ID negativo.
+3. Em **Emissoras deste bot**, marque um ou mais canais. A seleção acompanha o número do canal após uma mudança de nome ou frequência. Um canal pode participar de vários bots. Um canal inativo pode ficar selecionado para uso futuro.
+4. Confira os destinos de alertas e normalizações. Se quiser, programe o relatório diário com horário de Brasília e destinos próprios. Salve o bot antes de trocar de posição. O botão **Testar Bot** envia uma mensagem de teste para cada destino ativo daquele bot.
+5. No privado do proprietário, use `/status`, `/ultimo` ou `/falhas`. Os comandos e os relatórios de 24 horas também respeitam os canais marcados, inclusive na soma dos tempos de falha.
+
+Por exemplo, a equipe da Classic Pan pode usar o Bot 1 apenas no canal 01 e a da Jovem Pan, o Bot 2 apenas no canal 02. A engenharia pode receber ambos pelo Bot 3. Se dois bots enviarem a mesma emissora ao mesmo grupo, o grupo receberá uma mensagem de cada bot.
+
+As filas de envio são separadas por bot e destino. Após restringir a seleção, avisos pendentes sem canal identificável da versão anterior são descartados para evitar envio indevido. Guarde em local privado os arquivos de configuração `telegram.json` e `telegram-2.json` a `telegram-4.json` em `/var/lib/monitor-rf`. Eles contêm tokens. Antes de reverter para uma versão anterior à v0.1.4, desative o Bot 1 se ele não puder receber todas as emissoras. As versões anteriores ignoram o filtro.
+
 ## Configurar o painel HDMI
 
-O instalador da v0.1.3 prepara o controle HDMI mesmo sem monitor conectado. Antes de concluir, ele verifica o início automático do controle e testa a comunicação com o serviço usando a conta do painel. A tela permanece desligada até ser ativada pelo administrador na interface web. Depois da instalação, toda a configuração de vídeo é feita pelo navegador.
+O instalador desde a v0.1.3 prepara o controle HDMI mesmo sem monitor conectado. Antes de concluir, ele verifica o início automático do controle e testa a comunicação com o serviço usando a conta do painel. A tela permanece desligada até ser ativada pelo administrador na interface web. Depois da instalação, toda a configuração de vídeo é feita pelo navegador.
 
 **Atualização pelo painel** — Se o controle da v0.1.2 já está instalado, a atualização preserva o monitor, a resolução e o estado de ativação. O visualizador recarrega a página ao detectar a nova versão. Instalações antigas que nunca receberam o módulo de vídeo precisam de manutenção do sistema para instalá-lo. O atualizador web só substitui os arquivos da aplicação.
 

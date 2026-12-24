@@ -142,7 +142,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(c.below['rds'],.25)
 
     def server(self,display=False):
-        self.m.bot=monitor.Bot(self.root)
+        self.m.bot=monitor.Bots(self.root)
         panel=monitor.handler(self.m,'' if display else 'senha',appliance.Appliance('eth0',8443),display)
         server=monitor.ThreadingHTTPServer(('127.0.0.1',0),panel)
         threading.Thread(target=server.serve_forever,args=(.02,),daemon=True).start()
@@ -199,6 +199,30 @@ class Settings(unittest.TestCase):
         self.rf[1]['gain']=25.4
         self.assertEqual(json.loads(get('/receivers',self.rf)),dict(retuned=[2]))
         self.assertEqual(json.loads(get('/settings'))['rows'][1]['gain'],25.4)
+
+    @patch('monitor.tg_api')
+    def test_telegram_per_bot(self,api):
+        get=self.server()
+        initial=json.loads(get('/settings'))['bots']
+        self.assertEqual(len(initial),4)
+        secret='543210:'+'t'*33
+        req=dict(bot_id=4,stations=[3,1],enabled=True,token=secret,owner='313',chat='')
+        get('/telegram',req,auth=False,status=401)
+        get('/telegram',req,header=False,status=403)
+        get('/telegram',dict(req,stations=[]),status=400)
+        self.assertNotIn(secret.encode(),get('/telegram',req))
+        duplicate=get('/telegram',dict(req,bot_id=2),status=400)
+        self.assertNotIn(secret.encode(),duplicate)
+        self.assertIn('outra posição',json.loads(duplicate)['error'])
+        bots=json.loads(get('/settings'))['bots']
+        self.assertEqual(bots[:3],initial[:3])
+        self.assertEqual(bots[3]['stations'],[1,3])
+        self.assertNotIn(secret,json.dumps(bots))
+        get('/telegram/test',dict(bot_id=2),status=400)
+        get('/telegram/test',dict(bot_id=5),status=400)
+        get('/telegram/test',dict(bot_id=4))
+        self.assertEqual(api.call_args.args,(secret,'sendMessage'))
+        self.assertEqual(api.call_args.kwargs['chat_id'],313)
 
     @patch('monitor.tg_api')
     def test_telegram(self,api):

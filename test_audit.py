@@ -21,7 +21,7 @@ class AuditPanel(unittest.TestCase):
         path = Path(tmp.name)
         self.app = monitor.Monitor(json.loads(Path('tests/dupla.json').read_text()),
                                    lambda _: None, True, path/'local.json')
-        self.app.bot = monitor.Bot(path)
+        self.app.bot = monitor.Bots(path)
         self.box = Mock()
         self.box.info.return_value = dict(ip='127.0.0.1', ready=True)
         self.web = monitor.handler(self.app, 'adm-segredo', self.box)

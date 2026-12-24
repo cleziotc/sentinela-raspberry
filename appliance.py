@@ -644,7 +644,7 @@ class History:
                     self.pending.clear()
                 time.sleep(3)
 
-    def day(self, now, last_id, ongoing):
+    def day(self, now, last_id, ongoing, selected=None):
         """Lê até o marcador, sem repetir uma falha que fechou durante a consulta."""
         closed, pending = [], {}
         partial = False
@@ -654,6 +654,8 @@ class History:
                     FROM events JOIN stations ON events.station=stations.id
                     WHERE ts>? AND ts<=? AND events.id<=? ORDER BY ts,events.id""",
                     (now-86400,now,last_id)):
+                if selected is not None and slot not in selected:
+                    continue
                 identity = (slot,name,mhz,metric)
                 if kind=='recovery':
                     closed.append((*identity,ts,seconds))

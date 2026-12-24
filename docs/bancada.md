@@ -28,6 +28,9 @@ Em um Pi dedicado, somente se `lsusb -t` mostrar `dvb_usb_rtl28xxu` ocupando o r
 | Desativar a tela pelo painel e reiniciar | A tela permanece desativada e pode ser reativada pelo navegador |
 | Ligar com zero emissoras ativas | Painel orienta a configurar e nenhum SDR é aberto |
 | Ativar 1, 2, 3 e 4 canais | Medições e escuta correspondem à frequência de cada porta |
+| Selecionar 01, 02, 01 + 02 e 03 + 04 em quatro bots de teste | Alertas e normalizações do canal 01 chegam somente ao primeiro e ao terceiro bot |
+| Consultar /status e /falhas no privado do segundo bot | O texto, o gráfico e os totais consideram apenas o canal 02 |
+| Reiniciar com quatro bots ativos | A seleção e os destinos de cada bot permanecem salvos |
 | Repetir ou omitir uma porta ativa | Salvamento recusado e vínculos anteriores preservados |
 | Desconectar um SDR com quatro canais ativos | Só a emissora daquela porta entra em falha |
 | Reconectar na mesma porta | Leituras retornam sem intervenção e há uma normalização |

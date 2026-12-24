@@ -14,5 +14,6 @@ bench-logs/
 *.crt
 dist/
 telegram.json
+telegram-*.json
 *.receivers.json
 *.viewers.json

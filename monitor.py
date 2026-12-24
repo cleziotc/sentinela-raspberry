@@ -240,7 +240,7 @@ class Channel:
             lines.append('Atualização  '+at)
         # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
         trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
-        graphic = dict(type='event', title=title, key=key, at=at, recovered=recovered,
+        graphic = dict(type='event', slot=self.slot, title=title, key=key, at=at, recovered=recovered,
                        label=row['label'], value=value, limit=limit, trace=trace,
                        duration=duration(seconds) if recovered else None)
         self.notify(Notice('\n'.join(lines),graphic))
@@ -617,11 +617,11 @@ class Monitor:
                 c.p = new
             self.rows = candidate
 
-    def command(self, text):
+    def command(self, text, stations=None):
         command, *args = text.split() or ['/start']
         if command in ('/falhas','/falhas24h','/24h'):
             page = int(args[0]) if args and re.fullmatch(r'[1-9][0-9]{0,5}',args[0]) else 1
-            return self.daily(page)
+            return self.daily(page) if stations is None else self.daily(page, stations)
         if command not in ('/status','/ultimo'):
             return ('📡 FM Sentinela  ·  Consultas\n\n'
                     '📊 /status   Leituras dos canais ativos\n'
@@ -631,7 +631,7 @@ class Monitor:
             lines = ['📡 FM Sentinela  ·  '+('Monitor ao vivo' if self.live else 'SIMULAÇÃO')]
             panels = []
             for c in self.channels:
-                if not c.p['enabled']:
+                if not c.p['enabled'] or (stations is not None and c.slot not in stations):
                     continue
                 title = station_title(c.p)
                 alarm = c.error or c.active
@@ -656,7 +656,7 @@ class Monitor:
                 return 'Nenhum canal ativo. Configure as portas USB no painel.'
             return Notice('\n'.join(lines),dict(type='status', panels=panels, at=stamp()))
 
-    def daily(self, page):
+    def daily(self, page, selected=None):
         if not self.history:
             return '📋 FM Sentinela  ·  Histórico indisponível'
         # Copia o estado rapidamente. A consulta SQLite e o desenho ficam fora da aquisição.
@@ -664,7 +664,7 @@ class Monitor:
             now, tick = int(time.time()), time.monotonic()
             stations, ongoing = [], []
             for c in self.channels:
-                if not c.p['enabled']:
+                if not c.p['enabled'] or (selected is not None and c.slot not in selected):
                     continue
                 identity = (c.slot, c.p['name'], c.p['mhz'])
                 stations.append(identity)
@@ -679,7 +679,7 @@ class Monitor:
         if not barrier.wait(3) or barrier.last_id is None:
             return '⚠️ Não foi possível confirmar a gravação. Tente /falhas novamente.'
         try:
-            closed, partial = self.history.day(now,barrier.last_id,ongoing)
+            closed, partial = self.history.day(now,barrier.last_id,ongoing,selected)
         except sqlite3.Error:
             return '⚠️ Histórico indisponível. Confira o armazenamento do sistema.'
         return daily_notice(now, stations, closed, ongoing, page, partial or self.history.dropped)
@@ -823,13 +823,15 @@ class Queue:
         with sqlite3.connect(self.path) as db:
             db.execute('DELETE FROM outbox WHERE report_day IS NULL')
 
-    def flush(self, send, alerts=True, reports=True):
+    def flush(self, send, alerts=True, reports=True, allowed=None):
         with sqlite3.connect(self.path) as db:
             rows = db.execute('''SELECT id,body,graphic FROM outbox WHERE
                 (report_day IS NULL AND ?) OR (report_day IS NOT NULL AND ?)
                 ORDER BY id LIMIT 5''', (alerts,reports)).fetchall()
             for idx, body, graphic in rows:
-                send(Notice(body,json.loads(graphic)) if graphic else body)
+                notice = Notice(body,json.loads(graphic)) if graphic else body
+                if allowed is None or allowed(notice):
+                    send(notice)
                 db.execute('DELETE FROM outbox WHERE id=?', (idx,))
                 db.commit()
             return len(rows) == 5
@@ -1100,11 +1102,34 @@ def first_day(cfg, target):
     return cfg.get('report_from', {}).get(target, cfg.get('daily_from', ''))
 
 
+CHANNELS = (1,2,3,4)
+
+
+class BotSelectionError(ValueError):
+    """Mensagens fixas do seletor, sem conteúdo fornecido pelo cliente."""
+
+
+def selection(cfg):
+    # O único bot das versões anteriores recebia todos os canais.
+    return tuple(cfg.get('stations',CHANNELS))
+
+
+def permitted(cfg, body):
+    """Reavalia a fila após edições, inclusive avisos anteriores à migração."""
+    graphic = getattr(body,'graphic',None) or {}
+    selected = selection(cfg)
+    if graphic.get('type')=='daily':
+        return tuple(graphic.get('stations',CHANNELS)) == selected
+    slot = graphic.get('slot')
+    return slot in selected if slot is not None else selected == CHANNELS
+
+
 class Bot:
     """Um leitor de comandos e uma fila persistente por destinatário."""
-    def __init__(self, folder, token='', owner=''):
+    def __init__(self, folder, token='', owner='', number=1):
         self.folder = folder
-        self.path = folder/'telegram.json'
+        self.number = number
+        self.path = folder/('telegram.json' if number==1 else f'telegram-{number}.json')
         self.lock = threading.Lock()
         self.signal = threading.Event()
         self.reschedule = threading.Event()
@@ -1116,24 +1141,35 @@ class Bot:
         self.queues = self.outboxes(self.config)
 
     def outboxes(self, cfg):
-        return {k:Queue(self.folder / f'.fm-sentinela-{dest}.sqlite')
+        prefix = '.fm-sentinela' if self.number==1 else f'.fm-sentinela-bot{self.number}'
+        return {k:Queue(self.folder / f'{prefix}-{dest}.sqlite')
                 for k,dest in destinations(cfg).items()}
 
     def public(self):
         c = self.config
-        return dict(owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
+        return dict(bot_id=self.number, owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
+                    stations=list(selection(c)) if c['token'] or 'stations' in c else [],
                     daily_enabled=c.get('daily_enabled',False), routes=routes(c),
                     daily_time=c.get('daily_time',DEFAULT_DAILY_TIME),
                     configured=bool(c['token']), message=self.message)
 
-    def configure(self, req):
+    def configure(self, req, peers=()):
+        if not isinstance(req,dict):
+            raise ValueError('Dados inválidos.')
+        req = dict(req)
+        old = self.config
+        explicit = 'stations' in req
+        selected = req.pop('stations',list(selection(old)))
+        if (not isinstance(selected,list) or len(selected)>4
+                or any(type(slot) is not int or slot not in CHANNELS for slot in selected)
+                or len(set(selected))!=len(selected) or (req.get('enabled') and not selected)):
+            raise BotSelectionError('Selecione pelo menos uma emissora para ativar o bot.')
         fields = {'enabled','owner','chat','token'}
         timed = fields | {'daily_enabled','daily_time'}
         if not isinstance(req,dict) or set(req) not in (fields,timed,timed|{'routes'}):
             raise ValueError('Informe os dados do bot.')
         if type(req['enabled']) is not bool or any(not isinstance(req[k],str) for k in ('token','owner','chat')):
             raise ValueError('Dados do bot inválidos.')
-        old = self.config
         daily = req.get('daily_enabled',old.get('daily_enabled',False))
         hour = req.get('daily_time',old.get('daily_time',DEFAULT_DAILY_TIME))
         if (type(daily) is not bool or not isinstance(hour,str)
@@ -1149,6 +1185,14 @@ class Bot:
             raise ValueError('Use o ID privado do proprietário e, opcionalmente, um ID de grupo negativo.')
         cfg = dict(enabled=req['enabled'],token=token,owner=owner,chat=chat,
                    daily_enabled=daily and req['enabled'],daily_time=hour)
+        if explicit or 'stations' in old:
+            cfg['stations'] = sorted(selected)
+        if cfg['enabled'] and token:
+            for peer in peers:
+                other = peer.config
+                if (peer is not self and other['enabled'] and
+                        other['token'].partition(':')[0]==token.partition(':')[0]):
+                    raise BotSelectionError('Este bot já está ativo em outra posição. Use um bot diferente.')
         if 'routes' in req:
             selected = req['routes']
             if not isinstance(selected,dict) or set(selected) != {'alerts','reports'}:
@@ -1186,13 +1230,14 @@ class Bot:
             alerts = destinations(cfg,'alerts')
             # Falha na gravação não deve descartar avisos da configuração anterior.
             write_json(self.path,cfg)
+            replaced = old['token'].partition(':')[0]!=token.partition(':')[0]
             known = {previous[k]:q for k,q in self.queues.items()}
             known.update({current[k]:q for k,q in queues.items()})
             for dest,q in known.items():
                 try:
-                    if dest not in reports.values():
+                    if replaced or dest not in reports.values() or selection(old)!=selection(cfg):
                         q.cancel_reports()
-                    if cfg['enabled'] and dest not in alerts.values():
+                    if replaced or dest not in alerts.values():
                         q.cancel_alerts()
                 except sqlite3.Error as exc:
                     print('Falha ao limpar fila do Telegram',type(exc).__name__,flush=True)
@@ -1227,9 +1272,12 @@ class Bot:
                    if today>=first_day(c,k) and today>self.queues[k].last_day]
         if not due:
             return False
-        notice = monitor.daily(1)
+        selected = selection(c)
+        notice = monitor.daily(1) if selected==CHANNELS else monitor.daily(1,selected)
         if not isinstance(notice,Notice):
             return False
+        if selected!=CHANNELS:
+            notice = Notice(str(notice),dict(notice.graphic or {},type='daily',stations=list(selected)))
         with self.lock:
             return self.config is c and self.enqueue(due,notice,today)
 
@@ -1259,9 +1307,7 @@ class Bot:
 
     def emit(self, body):
         with self.lock:
-            if not self.queues:
-                print(body,flush=True)
-            else:
+            if self.queues and permitted(self.config,body):
                 self.enqueue(destinations(self.config,'alerts'),body)
 
     def flush(self, key):
@@ -1278,7 +1324,8 @@ class Bot:
             deliver(cfg['token'],dest,text,key=='private')
 
         return q.flush(send, alerts=key in destinations(cfg,'alerts'),
-                       reports=key in destinations(cfg,'reports'))
+                       reports=key in destinations(cfg,'reports'),
+                       allowed=lambda body:permitted(cfg,body))
 
     def sender(self, key):
         # Um chat lento ou bloqueado não impede a entrega no outro.
@@ -1306,7 +1353,7 @@ class Bot:
             if token != c['token']:
                 token, offset = c['token'], 0
             try:
-                offset = telegram(monitor, token, int(c['owner']), offset, lambda:self.config is c)
+                offset = telegram(monitor, token, int(c['owner']), offset, lambda:self.config is c, selection(c))
                 if self.config is c:
                     self.message = 'Conectado ao Telegram.'
             except Exception as exc:
@@ -1316,7 +1363,49 @@ class Bot:
                     self.signal.wait(15)
 
 
-def telegram(monitor, token, owner, offset=0, active=lambda:True):
+class Bots:
+    """Cada posição tem token, destinos, persistência e leitores independentes."""
+    def __init__(self, folder, token='', owner=''):
+        self.items = [Bot(folder,token,owner)] + [Bot(folder,number=n) for n in range(2,5)]
+        self.edits = threading.Lock()
+
+    def public(self):
+        return [bot.public() for bot in self.items]
+
+    def select(self, req):
+        if not isinstance(req,dict):
+            raise ValueError('Pedido inválido.')
+        number = req.get('bot_id',1)
+        if type(number) is not int or not 1<=number<=len(self.items):
+            raise BotSelectionError('Escolha um bot de 1 a 4.')
+        return self.items[number-1]
+
+    def configure(self, req):
+        with self.edits:
+            bot = self.select(req)
+            data = dict(req)
+            if 'bot_id' in data and 'stations' not in data:
+                raise BotSelectionError('Indique as emissoras deste bot.')
+            data.pop('bot_id',None)
+            before = bot.config
+            result = bot.configure(data,self.items)
+            return result, f'Bot {bot.number} · '+bot_detail(before,bot.config)
+
+    def emit(self, notice):
+        slot = (getattr(notice,'graphic',None) or {}).get('slot')
+        if type(slot) is not int or slot not in CHANNELS:
+            return
+        for bot in self.items:
+            if bot.config['enabled'] and slot in selection(bot.config):
+                bot.emit(notice)
+
+    def start(self, monitor):
+        for bot in self.items:
+            for target in (bot.watch,bot.schedule):
+                threading.Thread(target=target,args=(monitor,),daemon=True).start()
+
+
+def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None):
     """Respostas aos comandos vão exclusivamente ao proprietário no privado."""
     updates = tg_api(token,'getUpdates',offset=offset,timeout=4,allowed_updates=['message'])
     for u in updates:
@@ -1330,7 +1419,8 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True):
                 msg.get('text', '').startswith('/')):
             parts = msg['text'].split()
             parts[0] = parts[0].split('@')[0].lower()
-            result = monitor.command(' '.join(parts))
+            text = ' '.join(parts)
+            result = monitor.command(text) if stations is None else monitor.command(text,stations)
             if active():
                 deliver(token,owner,result,True)
     return offset
@@ -1371,6 +1461,8 @@ def changes_detail(before, after):
 
 def bot_detail(a, b):
     lines = []
+    if selection(a)!=selection(b):
+        lines.append('Canais · '+(', '.join(map(str,selection(b))) or 'nenhum'))
     for k,label in [('enabled','Alertas'), ('daily_enabled','Relatório diário')]:
         if a.get(k,False) != b.get(k,False):
             lines.append(label+(' · desativado → ativo' if b[k] else ' · ativo → desativado'))
@@ -1389,7 +1481,6 @@ def bot_detail(a, b):
 def handler(monitor, password, box=None, display=False):
     can_listen = bool(not display and password and monitor.live)
     viewers = monitor.viewers if password and not display else None
-    bot_edits = threading.Lock()
     sessions = Sessions(password, viewers, monitor.audit) if password and not display else None
     panel = (ROOT/'painel.html').read_bytes().replace(b'data-api="off"', b'data-api="on"')
     if display:
@@ -1600,7 +1691,8 @@ def handler(monitor, password, box=None, display=False):
                 state = monitor.state()
                 data = dict(rows=state['rows'], ports=list(monitor.usb_devices().values()), gains=radio.GAINS, windows=radio.WINDOWS,
                             viewers=viewers.names() if viewers else None,
-                            bot=monitor.bot.public() if monitor.bot else None)
+                            bots=monitor.bot.public() if monitor.bot else [])
+                data['bot'] = data['bots'][0] if data['bots'] else None
                 self.reply(200, json.dumps(data).encode())
             elif not display and box and self.path == '/updates':
                 self.reply(200,json.dumps(box.update_info()).encode())
@@ -1680,14 +1772,17 @@ def handler(monitor, password, box=None, display=False):
                 elif not monitor.bot or not password or not box:
                     return self.reply(403,b'{}')
                 elif self.path == '/telegram':
-                    with bot_edits:
-                        before = monitor.bot.config
-                        result = monitor.bot.configure(data)
-                        self.record('Telegram', bot_detail(before, monitor.bot.config))
+                    result, detail = monitor.bot.configure(data)
+                    self.record('Telegram', detail)
                 else:
-                    result = monitor.bot.test()
+                    selected = monitor.bot.select(data)
+                    if set(data)-{'bot_id'}:
+                        raise ValueError()
+                    result = selected.test()
                     for key,ok in result['tests'].items():
-                        self.record('Teste do bot', TARGETS[key], 'Sucesso' if ok else 'Falha')
+                        self.record('Teste do bot', f'Bot {selected.number} · '+TARGETS[key], 'Sucesso' if ok else 'Falha')
+            except BotSelectionError as exc:
+                return self.reply(400,json.dumps(dict(error=str(exc))).encode())
             except (ValueError, RecursionError) as exc:
                 error = str(exc) if type(exc) == ValueError and not self.path.startswith('/telegram') else 'Dados inválidos.'
                 if self.path.startswith('/telegram') and type(exc) == ValueError:
@@ -1733,7 +1828,7 @@ def main():
     box = appliance.Appliance(args.ethernet,args.port,config.parent) if args.ethernet else None
     bot = None
     if args.live and (box or args.telegram):
-        bot = Bot(Path.home(), token if args.telegram else '', owner if args.telegram else '')
+        bot = Bots(Path.home(), token if args.telegram else '', owner if args.telegram else '')
     archive = appliance.History(config.with_suffix('.history.sqlite' if args.live else '.demo.sqlite'),
                                 box.thermal if box else None)
     threading.Thread(target=archive.watch, daemon=True).start()
@@ -1757,8 +1852,7 @@ def main():
             else:
                 server.socket = ctx.wrap_socket(server.socket, server_side=True)
         if bot:
-            threading.Thread(target=bot.watch,args=(monitor,),daemon=True).start()
-            threading.Thread(target=bot.schedule,args=(monitor,),daemon=True).start()
+            bot.start(monitor)
         for i in range(len(rows)):
             threading.Thread(target=worker,args=(monitor,i),daemon=True).start()
         print('RF' if args.live else 'SIMULAÇÃO', server.server_address, flush=True)
