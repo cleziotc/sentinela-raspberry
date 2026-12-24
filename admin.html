@@ -180,8 +180,7 @@ main nav a{padding:11px 0 12px}
   </fieldset>
  </form>
  <div id="hdmiSteps" hidden>
-  <p>O controle local precisa ser instalado uma vez. No Raspberry Pi OS Lite dedicado, abra pelo SSH a pasta do código da versão 0.1.2, execute o comando e clique em Verificar HDMI.</p>
-  <code>sudo bash scripts/install-hdmi.sh</code>
+  <p>Controle HDMI indisponível. Clique em Verificar HDMI para tentar novamente. Se o aviso persistir, confira com o responsável pela instalação se o módulo de vídeo está presente.</p>
  </div>
 </section>
 <section id="storage" aria-labelledby="storageTitle">
@@ -485,7 +484,7 @@ async function readHDMI(){
   txt('hdmiDetail',ports+' · Serviço '+state+' · Início '+boot+selected)
   let message='Aguardando o painel local.'
   if(h.desktop)message='O modo HDMI exclusivo requer o sistema Lite sem ambiente gráfico.'
-  else if(h.loaded!=='loaded')message='Confira o serviço pelo SSH com systemctl status monitor-rf-hdmi.service'
+  else if(h.loaded!=='loaded')message='Serviço do painel HDMI indisponível. Confira a instalação do módulo de vídeo.'
   else if(h.active==='failed'||h.sub==='auto-restart')message='Falha no serviço. Tente a resolução automática ou consulte o registro do HDMI.'
   else if(h.active==='inactive')message='Painel HDMI parado.'
   else if(!connected)message='Confira o cabo, a alimentação do monitor e a entrada selecionada.'

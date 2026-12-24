@@ -13,4 +13,9 @@ install -m 0644 deploy/hdmi_control.py deploy/screen.sh "$helpers/"
 install -m 0644 deploy/sentinela-hdmi.socket deploy/sentinela-hdmi@.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now sentinela-hdmi.socket
+systemctl is-enabled --quiet sentinela-hdmi.socket
+systemctl is-active --quiet sentinela-hdmi.socket
+# Testar o caminho completo com a identidade do painel, sem ligar o vídeo nem ocupar tty1.
+setpriv --reuid=monitor-rf --regid=monitor-rf --init-groups --no-new-privs \
+  /usr/bin/python3 -I "$helpers/hdmi_control.py" check
 echo 'Controle disponível em Configurações → Saída HDMI. Escolha o monitor e aplique.'

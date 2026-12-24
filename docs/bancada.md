@@ -22,6 +22,10 @@ Em um Pi dedicado, somente se `lsusb -t` mostrar `dvb_usb_rtl28xxu` ocupando o r
 
 | Ensaio | Resultado esperado |
 | --- | --- |
+| Instalar em sistema Lite sem monitor | O instalador valida o controle HDMI sem abrir o console de vídeo |
+| Conectar o monitor após a instalação, ativar em Configurações e reiniciar | O dashboard reaparece no monitor e na resolução escolhidos sem comandos adicionais |
+| Usar 1280×720, 1366×768 ou 1920×1080 | Os quatro indicadores do sistema mostram textos e valores acima das barras, inclusive na ausência de leitura |
+| Desativar a tela pelo painel e reiniciar | A tela permanece desativada e pode ser reativada pelo navegador |
 | Ligar com zero emissoras ativas | Painel orienta a configurar e nenhum SDR é aberto |
 | Ativar 1, 2, 3 e 4 canais | Medições e escuta correspondem à frequência de cada porta |
 | Repetir ou omitir uma porta ativa | Salvamento recusado e vínculos anteriores preservados |

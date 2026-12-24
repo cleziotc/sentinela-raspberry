@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.2**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.3**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.2 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.3 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -53,14 +53,9 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 
 ## Configurar o painel HDMI
 
-**Atualização da v0.1.0 ou v0.1.1** — Instale a v0.1.2 em **Atualizações**. Por segurança, o atualizador só troca arquivos da aplicação. Para liberar os controles de vídeo, execute uma única vez via SSH no Raspberry Pi OS Lite dedicado, com o usuário que possui sudo.
+O instalador da v0.1.3 prepara o controle HDMI mesmo sem monitor conectado. Antes de concluir, ele verifica o início automático do controle e testa a comunicação com o serviço usando a conta do painel. A tela permanece desligada até ser ativada pelo administrador na interface web. Depois da instalação, toda a configuração de vídeo é feita pelo navegador.
 
-```bash
-git clone --depth 1 --branch v0.1.2 https://github.com/cleziotc/sentinela-raspberry.git ~/sentinela-hdmi-012 &&
-sudo bash ~/sentinela-hdmi-012/scripts/install-hdmi.sh
-```
-
-**Instalações novas da v0.1.2** já incluem esse controle. O serviço local dedicado recebe somente comandos para o painel HDMI. A aplicação web continua sem privilégios de administrador do sistema operacional.
+**Atualização pelo painel** — Se o controle da v0.1.2 já está instalado, a atualização preserva o monitor, a resolução e o estado de ativação. O visualizador recarrega a página ao detectar a nova versão. Instalações antigas que nunca receberam o módulo de vídeo precisam de manutenção do sistema para instalá-lo. O atualizador web só substitui os arquivos da aplicação.
 
 1. Conecte o monitor e entre como administrador em **Configurações → Saída HDMI → Verificar HDMI**.
 2. Marque **Ativar painel HDMI** e escolha a saída pelo nome do conector e do monitor, quando disponível. Use a resolução **Automática (preferida)** ou uma das anunciadas pelo monitor.

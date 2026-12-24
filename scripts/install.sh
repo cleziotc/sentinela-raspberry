@@ -36,6 +36,9 @@ install -m 644 VERSION monitor.py radio.py usb_radio.py appliance.py painel.html
 install -m 644 deploy/screen.{py,sh} scripts/updater.py "$helpers/"
 install -m 644 deploy/monitor-rf*.{service,path} /etc/systemd/system/
 install -m 644 deploy/xorg.conf /etc/X11/monitor-rf.conf
+# Validar o controle de vídeo antes de marcar a instalação como concluída.
+# Sem monitor conectado, o administrador poderá escolher a saída depois no painel.
+bash scripts/install-hdmi.sh
 if [[ ! -e "$data/local.json" ]]; then install -o monitor-rf -g monitor-rf -m 600 presets.json "$data/local.json"; fi
 ipv4=$(ip -o -4 addr show dev "$1" scope global | awk 'NR==1 {split($4,b,"/");print b[1]}')
 san=DNS:monitor-rf.local
@@ -51,7 +54,6 @@ install -m 644 deploy/74-sentinela.rules /etc/udev/rules.d/
 udevadm control --reload-rules
 udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=0bda --attr-match=idProduct=2838
 udevadm trigger --action=change --subsystem-match=usb --attr-match=idVendor=0bda --attr-match=idProduct=2832
-bash scripts/install-hdmi.sh
 systemctl enable --now monitor-rf.service monitor-rf-update.path
 echo 'Painel HTTPS na porta 8443. Usuário fm. Leia FM_PASSWORD em /etc/monitor-rf/monitor.env via SSH.'
 openssl x509 -in "$etc/panel.crt" -noout -fingerprint -sha256

@@ -684,12 +684,14 @@ function hdLayout(data){
 function hdResources(box){
  return systemMetrics(box).map(({label,value,width,color},i)=>{
   const text=value==='—'?'Sem leitura':value
+  // O texto ocupa a primeira linha. A barra tem uma faixa própria, inclusive com fontes largas.
+  const inset=20,track=445-2*inset
   return `<g transform="translate(${40+465*i} 97)" font-size="20">
    <rect width="445" height="59" rx="12" fill="#101d2e" stroke="#28394f"/>
-   <text x="22" y="37" fill="#d7e4f7" font-weight="600">${label}</text>
-   <rect x="228" y="26" width="76" height="8" fill="#2b4057" rx="4"/>
-   <rect x="228" y="26" width="${0.76*width}" height="8" fill="${color}" rx="4"/>
-   <text x="428" y="38" text-anchor="end" font-size="20" font-weight="bold" fill="${color}">${text}</text></g>`
+   <text x="${inset}" y="29" fill="#d7e4f7" font-weight="600">${label}</text>
+   <text x="${inset+track}" y="29" text-anchor="end" font-weight="bold" fill="${color}">${text}</text>
+   <rect x="${inset}" y="42" width="${track}" height="6" fill="#2b4057" rx="3"/>
+   <rect x="${inset}" y="42" width="${track*width/100}" height="6" fill="${color}" rx="3"/></g>`
  }).join('')
 }
 

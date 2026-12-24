@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -83,8 +84,14 @@ def control():
         raw = sys.stdin.buffer.readline(512)
         if not raw.endswith(b'\n'):
             raise ValueError('Pedido incompleto.')
-        apply(json.loads(raw))
-        result = {'ok':True}
+        request = json.loads(raw)
+        if request == {'action':'check'}:
+            state = subprocess.check_output(['/usr/bin/systemctl','show','-p','LoadState','--value',UNIT],
+                                            stdin=subprocess.DEVNULL,timeout=4,text=True)
+            result = {'ready':state.strip()=='loaded'}
+        else:
+            apply(request)
+            result = {'ok':True}
     except (UnicodeError,json.JSONDecodeError):
         result = {'error':'Pedido inválido.'}
     except ValueError as exc:
@@ -92,6 +99,23 @@ def control():
     except (OSError,subprocess.SubprocessError):
         result = {'error':'Falha ao configurar a saída HDMI. Confira o serviço e o monitor.'}
     print(json.dumps(result),flush=True)
+
+
+def check_installation():
+    """Verifica o serviço com o mesmo acesso do painel, mesmo sem uma tela ligada."""
+    if os.geteuid()==0:
+        sys.exit('O teste HDMI exige o usuário do painel.')
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(10)
+            client.connect('/run/sentinela-hdmi.sock')
+            client.sendall(b'{"action":"check"}\n')
+            with client.makefile('rb') as stream:
+                if json.loads(stream.readline(512)) == {'ready':True}:
+                    return
+    except (ValueError,OSError):
+        pass
+    sys.exit('O painel não conseguiu validar o controle HDMI durante a instalação.')
 
 
 def xrandr_args(query, port, mode, drm_id):
@@ -140,6 +164,8 @@ def view():
 if __name__=='__main__':
     if sys.argv[1:]==['control']:
         control()
+    elif sys.argv[1:]==['check']:
+        check_installation()
     elif sys.argv[1:]==['view']:
         view()
     else:

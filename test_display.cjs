@@ -113,7 +113,7 @@ function browserTest(){
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sentinela-'))
  try{
   const file=path.join(temp,'tv.html')
-  const state=JSON.stringify({box,channels,rows,indicator})
+  const state=JSON.stringify({box:{...box,resources:{cpu_pct:100,ram_pct:13.8,card_pct:16.4}},channels,rows,indicator})
   const setup=`<script>
   window.fetch=async()=>({ok:true,json:async()=>(${state})})
   setTimeout(()=>{
@@ -126,19 +126,40 @@ function browserTest(){
      return r.left>=0&&r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth
     })
    const pulse=document.querySelectorAll('#hdmi .pulse')
-   const ok=fits&&elapsed.length===10&&pulse.length===6&&getComputedStyle(pulse[0]).animationName==='signal'
+   // Conferir a geometria real dos rótulos, números e trilhos, não só os limites da TV.
+   const cards=Array.from(document.querySelectorAll('#tvheat > g'))
+   const separates=card=>{
+    const [label,value]=Array.from(card.querySelectorAll('text'),el=>el.getBBox())
+    const [frame,track,fill]=Array.from(card.querySelectorAll('rect'),el=>el.getBBox())
+    return label.x>=12&&label.x+label.width+10<=value.x&&value.x+value.width<=frame.width-12&&
+      Math.max(label.y+label.height,value.y+value.height)+4<=track.y&&
+      track.x>=12&&track.x+track.width<=frame.width-12&&track.y+track.height<=frame.height-6&&
+      fill.x===track.x&&fill.y===track.y&&fill.height===track.height&&fill.width<=track.width
+   }
+   const metricsOK=cards.length===4&&cards.every(separates)&&cards.every(card=>{
+    const [label,value]=card.querySelectorAll('text')
+    const original=value.textContent
+    card.style.fontFamily='"DejaVu Sans",sans-serif'
+    value.textContent='Sem leitura'
+    const fallback=separates(card)
+    value.textContent='100,0 °C'
+    const max=separates(card)
+    value.textContent=original
+    return fallback&&max
+   })
+   const ok=fits&&metricsOK&&elapsed.length===10&&pulse.length===6&&getComputedStyle(pulse[0]).animationName==='signal'
      && !document.querySelector('input,button,a')&&document.querySelector('#bar0rf').getBBox().width>0
    document.body.setAttribute('data-verified',String(ok))
    if(!ok)document.body.setAttribute('data-diagnostic',[innerWidth,innerHeight,rect?.width,rect?.height,
       elapsed.length,pulse.length,pulse[0]&&getComputedStyle(pulse[0]).animationName,
-      document.querySelector('#bar0rf')?.getBBox().width,!!document.querySelector('input,button,a'),!!fits].join('/'))
+      document.querySelector('#bar0rf')?.getBBox().width,!!document.querySelector('input,button,a'),!!fits,metricsOK].join('/'))
   },150)
   </script>`
   new vm.Script(setup.split('<script>')[1].split('</script>')[0])
   if(!chrome || process.getuid?.()===0)return
   const page=html.replace('data-api="off"','data-api="on"').replace('data-display="off"','data-display="on"')
   fs.writeFileSync(file,page.replace('<script>',setup+'<script>'))
-  for(const size of ['1920,1080','1280,720']){
+  for(const size of ['1920,1080','1366,768','1280,720','1024,768']){
    const result=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+temp+'/user',
     '--window-size='+size,'--virtual-time-budget=700','--dump-dom','file://'+file],
     {encoding:'utf8',timeout:30000,stdio:['ignore','pipe','pipe']})
