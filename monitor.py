@@ -120,8 +120,8 @@ def validate(rows):
     return rows
 
 
-def stamp():
-    return dt.datetime.now().astimezone().strftime('%d/%m %H:%M:%S')
+def stamp(epoch=None):
+    return dt.datetime.fromtimestamp(time.time() if epoch is None else epoch).strftime('%d/%m %H:%M:%S')
 
 
 def unit(k):
@@ -146,7 +146,14 @@ def station_title(p):
 
 
 def elapsed(row, now):
-    return max(0,int((row['end'] if row['end'] is not None else now)-row['start']))
+    stop = row['end'] if row['end'] is not None else now
+    if row.get('pending'):
+        stop = row['pending'][0]
+    span = max(0,stop-row['start'])
+    # O processamento de blocos de 250 ms pode oscilar alguns milissegundos.
+    if row.get('timed'):
+        span = round(span/radio.STEP)*radio.STEP
+    return int(span)
 
 
 def duration(seconds):
@@ -166,18 +173,23 @@ class Incidents:
     def __init__(self):
         self.rows = {}
 
-    def begin(self, key, label):
+    def begin(self, key, label, onset=None, trigger=None):
         row = self.rows.get(key)
         if row is None or row['end'] is not None:
-            at = stamp()
-            row = dict(key=key, event_id=secrets.token_hex(16), start=time.monotonic(), at=at, since=at[-8:], end=None, until=None)
+            start, epoch = onset or (time.monotonic(), time.time())
+            at = stamp(epoch)
+            row = dict(key=key, event_id=secrets.token_hex(16), start=start,
+                       epoch=epoch, timed=onset is not None, trigger=trigger,
+                       at=at, since=at[-8:], end=None, until=None, pending=None)
             self.rows[key] = row
         # Uma mudança de gravidade mantém o início da mesma falha.
         row['label'] = label
 
     def finish(self, key):
         row = self.rows[key]
-        row.update(end=time.monotonic(), until=stamp()[-8:])
+        tick, epoch = row['pending'] or (time.monotonic(), time.time())
+        row.update(end=tick, returned=epoch, until=stamp(epoch)[-8:],
+                   confirmed=time.monotonic(), pending=None)
 
     def visible(self, now):
         items = []
@@ -186,7 +198,7 @@ class Incidents:
             if end is None:
                 state, priority, stop = 'active', HDMI_PRIORITY.index(key), now
             else:
-                age = now - end
+                age = now - row['confirmed']
                 if age >= GREEN_SECONDS + WHITE_SECONDS:
                     continue
                 state = 'recent' if age < GREEN_SECONDS else 'resolved'
@@ -218,14 +230,31 @@ class Channel:
         self.below = dict.fromkeys(LABELS, 0)
         self.good = dict.fromkeys(LABELS, 0)
         self.silent = 0
+        self.onsets = {}
+        for row in self.incidents.rows.values():
+            row['pending'] = None
 
-    def event(self, key, kind, text):
+    def reset_timer(self, key):
+        self.below[key] = self.good[key] = 0
+        self.onsets.pop(key,None)
+        if key in self.active:
+            self.incidents.rows[key]['pending'] = None
+        if key=='audio':
+            self.silent = 0
+
+    def event(self, key, kind, text, update=False):
         row = self.incidents.rows[key]
-        now, at = time.monotonic(), stamp()
+        now, epoch = time.monotonic(), time.time()
         recovered = kind == 'recovery'
         seconds = elapsed(row,now) if recovered else None
+        when = row['returned'] if recovered else epoch if update else row['epoch']
+        at = stamp(when)
+        trigger = stamp(row['trigger']) if row['timed'] else None
         if self.history:
-            self.history.append(self.slot, self.p, event=(key,kind,text,seconds))
+            detail = text
+            if trigger and not update:
+                detail += '\nAlerta em ' + trigger
+            self.history.append(self.slot, self.p, event=(key,kind,detail,seconds), timestamp=when)
         title = station_title(self.p)
         state = '✅ NORMALIZADO' if recovered else '🔴 ALERTA'
         lines = [f'{state}  ·  FM Sentinela', f'📻 {title}', '',
@@ -237,16 +266,22 @@ class Channel:
         elif recovered:
             lines.append('Receptor · leituras retomadas')
         lines.append('🕒 Início  '+row['at'])
+        if trigger:
+            lines.append('🔔 Alerta  '+trigger)
         if recovered:
             lines.extend(['🏁 Retorno  '+at, '⏱ Duração  '+duration(seconds)])
-        elif row['at']!=at:
+        elif update:
             lines.append('Atualização  '+at)
         # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
         trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
         graphic = dict(type='event', slot=self.slot, event_id=row['event_id'],
-                       title=title, key=key, at=at, recovered=recovered,
+                       title=title, key=key, at=stamp(epoch), recovered=recovered,
                        label=row['label'], value=value, limit=limit, trace=trace,
                        duration=duration(seconds) if recovered else None)
+        if trigger:
+            graphic.update(onset=row['at'], trigger=trigger, returned=at if recovered else None,
+                           start_age=max(0,now-row['start']),
+                           end_age=max(0,now-row['end']) if recovered else 0)
         self.notify(Notice('\n'.join(lines),graphic))
 
     def fault(self, text):
@@ -257,7 +292,7 @@ class Channel:
         self.at = stamp()
         if self.error != text:
             self.incidents.begin('sdr', text)
-            self.event('sdr', 'fault', 'Receptor · ' + text)
+            self.event('sdr', 'fault', 'Receptor · ' + text, update=self.error is not None)
         self.error = text
 
     def update(self, m):
@@ -281,7 +316,11 @@ class Channel:
                 m['rds'] = radio.db(sum(values)/len(values))
         if m['rf'] >= self.p['limits']['rf'] and 'rf' not in self.active:
             levels.update({k:m[k] for k in ('audio','pilot','rds')})
-        self.trace.append((time.monotonic(),levels))
+        # Cada leitura descreve o bloco que acabou de chegar. Guardar a borda
+        # inicial do primeiro bloco de cada sequência, inclusive na recuperação.
+        tick, epoch = time.monotonic(), time.time()
+        block = (tick-radio.STEP, epoch-radio.STEP)
+        self.trace.append((block[0],levels))
         if self.error:
             self.incidents.finish('sdr')
             self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
@@ -295,21 +334,29 @@ class Channel:
                 for k in appliance.METRICS])
         for k in ('rf', 'audio', 'pilot', 'rds'):
             if k != 'rf' and (m['rf'] < self.p['limits']['rf'] or 'rf' in self.active):
-                self.below[k] = self.good[k] = 0
-                self.silent = 0
+                self.reset_timer(k)
                 continue
             limit, seconds = self.p['limits'][k], self.p['delays'][k]
             value = m[k]
             low = value < limit
+            good = value >= limit+1
+            if k in self.active:
+                row = self.incidents.rows[k]
+                if not good:
+                    row['pending'] = None
+                elif not self.good[k]:
+                    row['pending'] = block
+            elif low and not self.below[k]:
+                self.onsets[k] = block
             self.below[k] = self.below[k]+radio.STEP if low else 0
-            self.good[k] = self.good[k]+radio.STEP if value >= limit+1 else 0
+            self.good[k] = self.good[k]+radio.STEP if good else 0
             if k == 'audio':
                 self.silent = self.silent+radio.STEP if low and value <= -50 else 0
             reading = f'{value:.1f} {unit(k)} · limite {limit} {unit(k)}'
             if k not in self.active and self.below[k] >= seconds:
                 label = SILENCE if k == 'audio' and self.silent >= seconds else LABELS[k]
                 self.active[k] = label
-                self.incidents.begin(k, label)
+                self.incidents.begin(k, label, self.onsets.pop(k), epoch)
                 self.event(k, 'alert', f'ALERTA · {label} por {seconds} s\n{reading}')
             elif k in self.active and self.good[k] >= 2:
                 self.incidents.finish(k)
@@ -317,7 +364,7 @@ class Channel:
             elif k == 'audio' and self.active.get(k) == LABELS[k] and self.silent >= seconds:
                 self.active[k] = SILENCE
                 self.incidents.begin(k, self.active[k])
-                self.event(k, 'alert', f'ALERTA · {SILENCE} por {seconds} s\n{reading}')
+                self.event(k, 'alert', f'ALERTA · {SILENCE} por {seconds} s\n{reading}', update=True)
 
     def state(self):
         return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below)
@@ -574,7 +621,7 @@ class Monitor:
                     c.reset()
                 elif p['window'] != c.p['window']:
                     c.rds.clear()
-                    c.below['rds'] = c.good['rds'] = 0
+                    c.reset_timer('rds')
                 c.p = p
             self.rows = new
             return changed
@@ -615,9 +662,7 @@ class Monitor:
             for c, new in zip(self.channels, candidate):
                 for k in LABELS:
                     if any(c.p[key][k] != new[key][k] for key in ('limits','delays')):
-                        c.below[k] = c.good[k] = 0
-                        if k == 'audio':
-                            c.silent = 0
+                        c.reset_timer(k)
                 c.p = new
             self.rows = candidate
 
@@ -674,7 +719,8 @@ class Monitor:
                 stations.append(identity)
                 for key, row in c.incidents.rows.items():
                     if row['end'] is None:
-                        ongoing.append((*identity, key, now, elapsed(row,tick)))
+                        stop = int(row['pending'][1]) if row['pending'] else now
+                        ongoing.append((*identity, key, stop, elapsed(row,tick)))
             barrier = appliance.HistoryCut()
             try:
                 self.history.queue.put_nowait(barrier)
@@ -720,7 +766,7 @@ def daily_notice(now, stations, closed, ongoing, page=1, dropped=0):
     period = date(start)+' → '+date(now)
     total = union_seconds((b,e) for e,b,*_ in items)
     lines = ['📋 FM Sentinela  ·  Últimas 24 h',period,
-             f'⏱ Tempo com alerta  {duration(total)}',
+             f'⏱ Tempo em falha  {duration(total)}',
              f'{occurrence_count(len(items))}  ·  {len(ongoing)} em andamento']
     if unknown or dropped:
         lines.append('⚠️ Histórico parcial. Há registros incompletos.')
@@ -965,7 +1011,7 @@ MUTED, EDGE, BG, CARD = 'acc1d8','2b415b','091322','122338'
 
 def render(g):
     event = g['type']=='event'
-    height = 610 if event else 230 + 350 * max(2,len(g['panels']))
+    height = (692 if g.get('trigger') else 610) if event else 230 + 350 * max(2,len(g['panels']))
     c = Canvas(height)
     try:
         accent = RED if event and not g['recovered'] else MINT
@@ -982,7 +1028,7 @@ def render(g):
             daily = g['type']=='daily'
             c.text(40,157,'Falhas em 24 horas' if daily else 'Monitor de transmissão',39)
             if daily:
-                c.text(960,155,'Tempo com alerta   '+g['total'],27,GOLD,True,True)
+                c.text(960,155,'Tempo em falha   '+g['total'],27,GOLD,True,True)
             for i,panel in enumerate(g['panels']):
                 draw_panel(c,panel,190+350*i,BLUE if i else MINT,daily)
             footer = ('Barras por duração relativa ao maior tempo de cada canal.' if daily else
@@ -1053,6 +1099,16 @@ def draw_event(c,g,accent):
         c.text(934,294,'Limite   '+str(limit)+' '+units,25,GOLD,True,True)
     def ordinate(value):
         return 492-144*(value-lo)/(hi-lo)
+    if g.get('trigger'):
+        # Faixa limitada aos 60 s visíveis. O fim exclui a confirmação de retorno.
+        left = 929-min(g['start_age'],60)*764/60
+        right = 929-min(g['end_age'],60)*764/60
+        c.rect(left,348,max(0,right-left),144,'392737')
+        for j,(label,value) in enumerate((('Início',g['onset']),('Alerta',g['trigger']),
+                                         ('Retorno',g['returned']))):
+            x = 60+310*j
+            c.text(x,615,label,23,MUTED)
+            c.text(x,655,value or 'Em andamento',26,MINT if j==2 and value else 'ffffff')
     for i in range(3):
         if binary and i==1:
             continue
@@ -1080,7 +1136,7 @@ def draw_event(c,g,accent):
         prev = x,y
     if prev:
         c.rect(prev[0]-6,prev[1]-6,12,12,accent)
-    for j,label in enumerate(('−60 s','−45 s','−30 s','−15 s','Evento')):
+    for j,label in enumerate(('−60 s','−45 s','−30 s','−15 s','Agora')):
         c.text(165+191*j-(34 if 0<j<4 else 0),545,label,21,MUTED,False,j==4)
 
 

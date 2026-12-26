@@ -493,9 +493,10 @@ class History:
         self.initialized = False
         self.readers = threading.BoundedSemaphore(2)
 
-    def append(self, channel, preset, values=None, event=None):
+    def append(self, channel, preset, values=None, event=None, timestamp=None):
         try:
-            self.queue.put_nowait((int(time.time()), channel, preset['name'],
+            epoch = time.time() if timestamp is None else timestamp
+            self.queue.put_nowait((int(epoch), channel, preset['name'],
                                    preset['mhz'], values, event))
         except queue.Full:
             self.dropped += 1

@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.5**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.6**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.5 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.6 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -53,7 +53,7 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 
 ## Alertas pelo Telegram
 
-A v0.1.5 preserva os bots, canais e destinos da v0.1.4. Os sete tipos de alerta começam marcados para cada canal. Se a instalação tinha apenas o bot das versões anteriores à v0.1.4, ele continua como Bot 1 com os quatro canais selecionados.
+A v0.1.6 preserva bots, canais, destinos e filtros da v0.1.5. Na primeira atualização a partir da v0.1.4, os sete tipos de alerta começam marcados em cada canal. Se a instalação tinha apenas o bot das versões anteriores à v0.1.4, ele continua como Bot 1 com os quatro canais selecionados.
 
 1. Escolha **Bot 1**, **Bot 2**, **Bot 3** ou **Bot 4** e ative a opção desse bot. Cada posição ativa exige um bot diferente do BotFather. Evite usar o mesmo bot também no BTV.
 2. Envie `/start` ao bot em conversa privada. Informe o token e o ID do proprietário. Para manter um token já cadastrado, deixe o campo vazio. Se usar grupo, adicione o bot, confira a permissão para mensagens e fotos e informe o ID negativo.
@@ -63,6 +63,16 @@ A v0.1.5 preserva os bots, canais e destinos da v0.1.4. Os sete tipos de alerta 
 6. No privado do proprietário, use `/status`, `/ultimo` ou `/falhas`. Os comandos e os relatórios de 24 horas também respeitam os canais marcados, inclusive na soma dos tempos de falha.
 
 Por exemplo, a equipe da Classic Pan pode usar o Bot 1 apenas no canal 01 e a da Jovem Pan, o Bot 2 apenas no canal 02. A engenharia pode receber ambos pelo Bot 3. Se dois bots enviarem a mesma emissora ao mesmo grupo, o grupo receberá uma mensagem de cada bot.
+
+### Duração das falhas a partir da v0.1.6
+
+O áudio, o RF, o piloto e o RDS são avaliados em blocos de 250 ms. O sistema espera o tempo configurado antes de disparar o alerta. Quando a falha se confirma, registra o início do primeiro bloco consecutivo abaixo do limite. Uma queda mais curta que o tempo configurado não gera ocorrência.
+
+O retorno precisa manter pelo menos 1 dB acima do limite por 2 s consecutivos. A contagem pausa no começo dessa sequência. Se a recuperação falhar, a mesma ocorrência continua e inclui a pausa. Se for confirmada, o horário de retorno é o início da sequência. Falha de receptor e saturação continuam imediatas.
+
+Por exemplo, com disparo de 10 s, uma queda às 06:25:18 gera alerta às 06:25:28. O áudio volta às 06:25:33 e o sistema confirma às 06:25:35. O monitor web, o HDMI, o Telegram, os logs e o relatório contabilizam 15 s. O cartão destaca a parte da falha visível nos últimos 60 s. O horário no topo indica quando a atualização foi gerada.
+
+O histórico anterior mantém os valores gravados. Os gráficos analíticos de níveis continuam mostrando as medições coletadas. A duração se refere às leituras do monitor, sujeitas à janela configurada para o RDS.
 
 ### Quando o Telegram envia um aviso
 

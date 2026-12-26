@@ -58,3 +58,7 @@ bash scripts/package.sh
 ```
 
 Para simular o painel em uma estação de desenvolvimento, execute `python3 monitor.py` e abra `http://127.0.0.1:8080/configuracoes`. Os quatro caminhos são fictícios e os ajustes ficam em arquivos separados da coleta real. Os testes de USB simulam o sistema de arquivos do Linux, a enumeração da biblioteca e os descritores abertos. A bancada de sinais usa quatro fluxos sintéticos.
+
+### Duração e recuperação na v0.1.6
+
+Execute `python3 -m unittest test_timing -v` para simular as sequências com relógio controlado. Em bancada isolada, aplique áudio abaixo de −50 dBr por 15 s com RF válida, limite de −35 dBr e disparo de 10 s. Mantenha o áudio recuperado acima de −34 dBr por mais de 2 s. Confirme que a abertura ocorre após 10 s e a normalização após 17 s, com 15 s de falha. Compare o monitor web, o HDMI, a imagem do Telegram, os registros e o comando `/falhas`. Repita com uma recuperação interrompida antes dos 2 s e confira que a ocorrência continua.
