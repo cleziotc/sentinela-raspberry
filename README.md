@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.6**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.7**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.6 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.7 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -51,9 +51,17 @@ Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os
 - **HDMI** — Consulte a ativação abaixo. A aquisição funciona independentemente da tela.
 - **Atualizações** — O painel consulta as releases deste repositório, confere o SHA-256 e tenta restaurar a aplicação anterior se os canais em operação não voltarem. Instalar ou reverter interrompe a aquisição por alguns instantes. O instalador inicial não deve ser executado novamente.
 
+## Troca de emissora
+
+Em **Configurações → Receptores**, altere nome ou frequência. A seção **Troca de emissora** mostra o cadastro anterior e o novo. Escolha se deseja manter os limites e temporizadores ou restaurar o padrão. Revise cada bot vinculado e confirme em **Salvar receptores**. Por padrão, os limites, os tempos e os vínculos permanecem como estão. Um bot que perde seu último canal fica desativado e mantém as credenciais.
+
+Se houver falhas abertas, a troca encerra cada uma com sua duração no histórico da emissora anterior. Os destinos mantidos que receberam o alerta recebem o aviso de encerramento conforme seus filtros. Os bots desvinculados deixam de acompanhar o canal. A auditoria registra as opções. Uma troca feita com o mesmo nome e frequência do cadastro anterior no mesmo canal retoma a série correspondente.
+
+O relatório diário e `/falhas` incluem as emissoras anteriores e atuais dos canais selecionados nas últimas 24 horas. Cada quadro mostra o tempo monitorado, o tempo em falha e a disponibilidade observada. A coleta dos períodos começa na v0.1.7. Um traço indica que não há dados suficientes. Consulte [como calculamos a disponibilidade](docs/historico.md). Os comandos `/status` e `/ultimo` mostram a sintonia atual.
+
 ## Alertas pelo Telegram
 
-A v0.1.6 preserva bots, canais, destinos e filtros da v0.1.5. Na primeira atualização a partir da v0.1.4, os sete tipos de alerta começam marcados em cada canal. Se a instalação tinha apenas o bot das versões anteriores à v0.1.4, ele continua como Bot 1 com os quatro canais selecionados.
+A v0.1.7 preserva bots, canais, destinos e filtros da v0.1.6. Na primeira atualização a partir da v0.1.4, os sete tipos de alerta começam marcados em cada canal. Se a instalação tinha apenas o bot das versões anteriores à v0.1.4, ele continua como Bot 1 com os quatro canais selecionados.
 
 1. Escolha **Bot 1**, **Bot 2**, **Bot 3** ou **Bot 4** e ative a opção desse bot. Cada posição ativa exige um bot diferente do BotFather. Evite usar o mesmo bot também no BTV.
 2. Envie `/start` ao bot em conversa privada. Informe o token e o ID do proprietário. Para manter um token já cadastrado, deixe o campo vazio. Se usar grupo, adicione o bot, confira a permissão para mensagens e fotos e informe o ID negativo.

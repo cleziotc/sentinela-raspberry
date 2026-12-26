@@ -86,7 +86,7 @@ main nav a{padding:11px 0 12px}
 .logrow{display:grid;align-items:center;grid-template-columns:105px 1.2fr 124px 92px 2fr;gap:14px;padding:14px 16px;font-size:13px;border-top:1px solid var(--line)}
 .logrow.legend{background:#182a40;letter-spacing:.9px;font-size:11px;text-transform:uppercase;color:#b2c8e1;border:0;font-weight:700}
 .logrow small{display:block;margin-top:2px}.logrow time{font-variant-numeric:tabular-nums}
-.logrow .detail{white-space:pre-line}.logrow .elapsedLog{color:#65efb8;display:block;font-variant-numeric:tabular-nums;margin-top:4px}.logrow b{font-size:12px}.logrow .fault{color:#ffbe6d}.logrow .alert{color:#ff848f}.logrow .recovery{color:#62dfbb}
+.logrow .detail{white-space:pre-line}.logrow .elapsedLog{color:#65efb8;display:block;font-variant-numeric:tabular-nums;margin-top:4px}.logrow b{font-size:12px}.logrow .ended,.logrow .fault{color:#ffbe6d}.logrow .alert{color:#ff848f}.logrow .recovery{color:#62dfbb}
 @media(max-width:780px){.legend.logrow{display:none}.logrow{grid-template-columns:1fr 1fr;gap:6px}.logrow .detail{grid-column:1/-1}.logrow span:nth-child(even){text-align:right}.logrow:first-child{border:none}.filters label:first-child{flex-basis:100%}}
 .head .tuning{flex-wrap:nowrap}
 .tuning .station{display:flex;gap:9px;align-items:center;min-width:0}
@@ -162,7 +162,7 @@ html[data-viewer=on] #setupLink a{display:none}
   <label id="stationField">Emissora<select id="station"></select></label>
   <label>Período<select id="hours"><option value="1">Última hora</option><option value="6">Últimas 6 h</option><option value="24" selected>Últimas 24 h</option><option value="168">Últimos 7 dias</option><option value="720">Últimos 30 dias</option><option value="2160">Últimos 90 dias</option></select></label>
   <label id="metricField" class="logsOnly">Parâmetro<select id="metric"><option value="">Todos</option><option value="rf">RF</option><option value="audio">Áudio</option><option value="pilot">Piloto</option><option value="rds">RDS</option><option value="sdr">Receptor</option></select></label>
-  <label id="kindField" class="logsOnly">Classificação<select id="kind"><option value="">Todas</option><option value="alert">Alerta</option><option value="fault">Falha do receptor</option><option value="recovery">Normalização</option></select></label>
+  <label id="kindField" class="logsOnly">Classificação<select id="kind"><option value="">Todas</option><option value="alert">Alerta</option><option value="fault">Falha do receptor</option><option value="recovery">Normalização</option><option value="ended">Fim do monitoramento</option></select></label>
   <label id="actionField" hidden>Ação<select id="action">
    <option value="">Todas as ações</option>
    <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
@@ -874,10 +874,10 @@ function auditPage(data,page,selected){
 }
 function logPage(data,page){
  const stations=new Map(data.stations.map(s=>[s[0],s]))
- const labels={alert:'Alerta',fault:'Falha do receptor',recovery:'Normalização'}
+ const labels={alert:'Alerta',fault:'Falha do receptor',recovery:'Normalização',ended:'Encerramento'}
  const params={audio:'Áudio',rf:'RF',pilot:'Piloto',rds:'RDS',sdr:'Receptor'}
  const rows=data.rows.map(([ts,id,key,kind,detail,seconds])=>{
-  const duration=kind==='recovery'?'<b class="elapsedLog">Duração · '+(Number.isInteger(seconds)&&seconds>=0?hdDuration(seconds):'indisponível')+'</b>':''
+  const duration=['recovery','ended'].includes(kind)?'<b class="elapsedLog">Duração · '+(Number.isInteger(seconds)&&seconds>=0?hdDuration(seconds):'indisponível')+'</b>':''
   const [,slot,name,freq]=stations.get(id),date=localDate(ts)
   return '<div class="logrow"><time>'+date.slice(0,10)+'<small>'+date.slice(-8)+'</small></time><span>'+escapeHTML(name)+
    '<small>Canal 0'+slot+' · '+pretty(freq)+' MHz</small></span><b class="'+kind+'">'+labels[kind]+'</b><span>'+

@@ -62,3 +62,7 @@ Para simular o painel em uma estação de desenvolvimento, execute `python3 moni
 ### Duração e recuperação na v0.1.6
 
 Execute `python3 -m unittest test_timing -v` para simular as sequências com relógio controlado. Em bancada isolada, aplique áudio abaixo de −50 dBr por 15 s com RF válida, limite de −35 dBr e disparo de 10 s. Mantenha o áudio recuperado acima de −34 dBr por mais de 2 s. Confirme que a abertura ocorre após 10 s e a normalização após 17 s, com 15 s de falha. Compare o monitor web, o HDMI, a imagem do Telegram, os registros e o comando `/falhas`. Repita com uma recuperação interrompida antes dos 2 s e confira que a ocorrência continua.
+
+### Troca de emissora na v0.1.7
+
+Execute `python3 -m unittest test_swap test_audit -v`. O teste usa um banco temporário e simula o Telegram. No aparelho de bancada, troque a emissora de um canal com alerta aberto e confira os vínculos propostos, a confirmação, a auditoria e o filtro **Fim do monitoramento**. Compare o relatório de 24 h com `/status` e `/falhas`. Verifique após reinício se os limites, filtros e destinos correspondem às escolhas salvas.

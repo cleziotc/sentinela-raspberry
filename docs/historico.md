@@ -31,11 +31,21 @@ As curvas de temperatura da CPU, uso de CPU, RAM e microSD seguem a janela escol
 
 ## Duração e relatório de 24 horas
 
-O monitor registra a duração em segundos inteiros do disparo confirmado à normalização confirmada. A contagem usa o mesmo relógio monotônico do HDMI. Um alarme das 15:12:22 às 15:12:37 dura 00:00:15. O atraso configurado antes do disparo fica fora do tempo registrado. Se áudio baixo evoluir para possível silêncio, o início é mantido.
+Desde a v0.1.6, o monitor conta a partir do primeiro bloco abaixo do limite até o começo de uma recuperação estável de dois segundos. A contagem usa o mesmo relógio monotônico do HDMI. Um alarme das 15:12:22 às 15:12:37 dura 00:00:15. O tempo de disparo faz parte da duração de uma falha confirmada. Se áudio baixo evoluir para possível silêncio, o início é mantido.
 
 O proprietário pode enviar `/falhas` no privado. A janela é móvel, de 24 horas até o momento da consulta. O relatório inclui as ocorrências encerradas e as ativas. Os horários de início e as durações exibidos são limitados à janela. Cada página traz até cinco ocorrências. Use `/falhas 2`, `/falhas 3` e assim por diante. A consulta é refeita a cada comando.
 
-O gráfico mostra quantidade e duração por parâmetro para cada canal atual. Cada emissora soma os intervalos com pelo menos um alerta, sem sobreposições. O total geral aplica a mesma regra entre as emissoras, incluindo eventuais sintonias anteriores. Se áudio falha por 15 s e o piloto falha por 10 s dentro desses 15 s, o gráfico mostra os dois tempos, e o total registra 15 s. O tempo com alerta inclui falhas locais de recepção e não comprova que o transmissor ficou desligado. Períodos sem monitoramento não permitem afirmar que a recepção esteve normal.
+O gráfico mostra quantidade e duração por parâmetro para cada combinação de canal, nome e frequência monitorada, inclusive após a troca ou a desativação do canal. Cada emissora soma os intervalos com pelo menos um alerta, sem sobreposições. O total geral aplica a mesma regra entre as emissoras, incluindo eventuais sintonias anteriores. Se áudio falha por 15 s e o piloto falha por 10 s dentro desses 15 s, o gráfico mostra os dois tempos, e o total registra 15 s. O tempo com alerta inclui falhas locais de recepção e não comprova que o transmissor ficou desligado. Períodos sem monitoramento não permitem afirmar que a recepção esteve normal.
+
+### Trocas e disponibilidade
+
+Ao trocar o nome, mudar a sintonia, reconfigurar o receptor com reinício da aquisição ou desativar o canal, as falhas abertas são encerradas com a duração até aquele instante. Use **Logs → Eventos de RF → Classificação → Fim do monitoramento** para encontrar esses registros. Eles são distintos das normalizações. Os filtros do relatório seguem os canais que o bot acompanha no momento da consulta. Um bot desvinculado deixa de consultar o histórico daquele canal.
+
+A v0.1.7 registra períodos de monitoramento por emissora com resolução de segundos. As leituras e as tentativas de aquisição durante falha do SDR mantêm a contagem. A troca ou desativação fecha o trecho. Um reinício do serviço ou um intervalo de mais de 5 s entre leituras ou tentativas inicia outro trecho. As pausas ficam fora do denominador. As tentativas com falha do receptor contam como tempo em falha.
+
+A disponibilidade é a porcentagem do tempo monitorado sem nenhum alerta confirmado. Em 6 h com 30 s de falha, a disponibilidade é de 99,86%. O relatório considera a janela móvel de 24 h. Um traço substitui o percentual quando não há tempo medido, quando faltam dados da ocorrência ou quando uma falha ultrapassa os períodos conhecidos. Os eventos históricos anteriores permanecem no banco sem reconstrução retroativa da cobertura. O valor reflete a recepção observada no equipamento.
+
+Cada página contém até oito quadros de emissora e cinco ocorrências. O relatório agendado envia páginas adicionais quando necessário para apresentar todas as emissoras. Use `/falhas 2` e as páginas seguintes para ver mais ocorrências.
 
 ## Auditoria
 

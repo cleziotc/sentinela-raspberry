@@ -116,7 +116,10 @@ class AuditPanel(unittest.TestCase):
         self.post('/limits',[],400)
         self.assertEqual(self.rows()[0]['result'],'Falha')
         rows[0].update(mhz=90.1,agc=True,ppm=12,window=2)
-        self.post('/receivers',[monitor.receiver(r) for r in rows])
+        settings = [monitor.receiver(r) for r in rows]
+        self.post('/receivers',settings,400)
+        self.post('/receivers',dict(rows=settings,choices={'1':dict(
+            before=['Classic Pan',88.3],linked=[],remove=[],reset=False)}))
         detail = self.rows()[0]['detail']
         for text in ('88,3 → 90,1 MHz','AGC · inativo → ativo','0 → 12 ppm','1 → 2 s'):
             self.assertIn(text,detail)

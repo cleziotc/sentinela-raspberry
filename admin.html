@@ -116,6 +116,10 @@ main nav a{padding:11px 0 12px}
 #receivers .pad{padding-top:15px}#receivers .portline{font-size:12px;margin-top:8px;overflow-wrap:anywhere}
 #receivers .portselect{background:#0a1623}#receivers .stats[hidden]{display:none}
 #receivers .cap h2{font-size:22px}
+.swap{background:#0b1827;border:1px solid #436479;border-radius:12px;padding:14px;margin-top:16px}
+.swap h3{margin:0;color:var(--accent);font-size:16px}.swap p{overflow-wrap:anywhere}
+.swap .switch{margin:8px 0;padding:6px 0;border-bottom:1px solid var(--line)}
+.swap [hidden],.swap[hidden]{display:none}
 #radioForm .actions{position:sticky;bottom:10px;background:#101d2cf7;z-index:2;padding:12px;border-radius:13px;border:1px solid #334861;box-shadow:0 7px 24px #050a1266}
 #hdmiStatus code{display:block;background:#0b1624;color:#98d5ff;border-radius:7px;padding:12px;margin-top:9px;overflow-wrap:anywhere;user-select:all}
 #hdmiStatus .row{flex-wrap:wrap;gap:10px}
@@ -297,6 +301,17 @@ function fillRadio(){
  <p id="porthint${i}" class="portline"></p>
  <div class="fields"><label>Nome da emissora<input required maxlength="40" id="name${i}"></label>
  <label>Frequência (MHz)<input required inputmode="decimal" maxlength="6" id="mhz${i}"></label></div>
+ <div class="swap" id="swap${i}" hidden>
+ <h3>Troca de emissora · Canal 0${i+1}</h3>
+ <p id="was${i}"></p>
+ <p class="hint">As falhas abertas serão encerradas no histórico da emissora anterior. A troca não indica normalização.</p>
+ <label>Limites e temporizadores<select id="reset${i}"><option value="keep">Manter os atuais</option><option value="reset">Restaurar o padrão</option></select></label>
+ <p class="hint" id="default${i}" hidden>Áudio −35 dBr / 10 s · RF −36 dBFS / 3 s · Piloto −30 dBr / 5 s · RDS −44 dBr / 10 s</p>
+ <div id="links${i}"><p>Manter vínculo com a nova emissora</p>
+ ${[1,2,3,4].map(n=>`<label id="opt${i}b${n}" class="switch">Bot ${n}<input id="keep${i}b${n}" type="checkbox" role="switch"></label>`).join('')}
+ <p class="hint">Os bots mantidos usam os mesmos filtros. Um bot sem canais será desativado. O token será preservado.</p></div>
+ <p class="hint" id="noLinks${i}">Nenhum bot vinculado a este canal.</p>
+ </div>
  <label class="switch">Ganho automático (AGC)<input role="switch" type="checkbox" id="agc${i}"></label>
  <div class="fields"><label>Ganho manual (dB)<select id="gain${i}"></select></label>
  <label>Correção (ppm)<input type="number" required step="1" min="-100" max="100" id="ppm${i}"></label>
@@ -322,8 +337,27 @@ function fillRadio(){
   check.checked=r.agc
   check.onchange=()=>{$('gain'+i).disabled=check.checked}
   check.onchange()
+  $('name'+i).oninput=$('mhz'+i).oninput=()=>showSwap(i)
+  $('reset'+i).onchange=()=>$('default'+i).hidden=$('reset'+i).value!=='reset'
+  $('reset'+i).value='keep'
+  $('swap'+i).hidden=true
+  for(let n=1;n<=4;n++)$('keep'+i+'b'+n).checked=true
  })
  usbSummary();dirtyRF=false
+}
+function linkedBots(i){
+ return bots.map((b,j)=>b.stations?b.stations.includes(i+1):!!b.configured).flatMap((has,j)=>has?[j+1]:[])
+}
+function showSwap(i){
+ const r=config.rows[i],name=$('name'+i).value.trim(),mhz=$('mhz'+i).value.trim().replace(',','.')
+ const changed=name!==r.name||+mhz!==r.mhz
+ $('swap'+i).hidden=!changed
+ if(!changed)return
+ txt('was'+i,r.name+' · '+num(r.mhz)+' MHz → '+name+' · '+num(mhz)+' MHz')
+ const linked=linkedBots(i)
+ $('links'+i).hidden=!linked.length
+ $('noLinks'+i).hidden=!!linked.length
+ for(let n=1;n<=4;n++)$('opt'+i+'b'+n).hidden=!linked.includes(n)
 }
 function radioValues(i){
  const mhz=$('mhz'+i).value.trim().replace(',','.')
@@ -385,7 +419,7 @@ function stationLabels(){
   txt('tgInfo'+(i+1),'Canal 0'+(i+1)+' · '+num(r.mhz)+' MHz'+(r.enabled?'':' · Inativo'))
  })
  const active=selectedStations().some(n=>config.rows[n-1].enabled)
- txt('botScope',active?'A seleção acompanha o número do canal, mesmo se o nome mudar.':
+ txt('botScope',active?'Ao trocar a emissora, confirme os vínculos na configuração do receptor.':
   'Selecione um canal ativo para receber alertas agora. Canais inativos só geram alertas quando o monitoramento é ligado.')
 }
 function setupBots(data){
@@ -643,12 +677,30 @@ async function init(){
    if(selected.some(p=>!p))throw Error('Escolha uma porta USB para cada emissora ativa.')
    if(new Set(selected).size!==selected.length)throw Error('Escolha uma porta diferente para cada emissora ativa.')
    const retune=rows.some((r,i)=>['mhz','ppm','agc','enabled','port'].some(k=>r[k]!==config.rows[i][k])||(!r.agc&&r.gain!==config.rows[i].gain))
-   if(retune&&!confirm('Aplicar a nova sintonia? A aquisição será interrompida brevemente nos receptores alterados.'))return
+   const choices={},summary=[]
+   rows.forEach((r,i)=>{
+    const old=config.rows[i]
+    if(old.mhz===r.mhz&&old.name===r.name)return
+    showSwap(i)
+    const linked=linkedBots(i),remove=linked.filter(n=>!$('keep'+i+'b'+n).checked)
+    const reset=$('reset'+i).value==='reset'
+    choices[i+1]={before:[old.name,old.mhz],reset,linked,remove}
+    summary.push($('was'+i).textContent,'Limites e tempos · '+(reset?'restaurar padrão':'manter'))
+    for(const n of linked)summary.push('Bot '+n+' · '+(remove.includes(n)?'desvincular':'manter'))
+   })
+   if(summary.length&&(dirtyBot||($('botFields').disabled&&bots.length)))throw Error('Salve primeiro as alterações do bot.')
+   if(summary.length)summary.push('As ocorrências abertas serão encerradas sem registrar normalização.')
+   if((retune||summary.length)&&!confirm([...summary,'Aplicar a alteração? A aquisição pode ser interrompida brevemente nos canais alterados.'].join('\n')))return
    $('tuning').disabled=true
-   const res=await request('/receivers',rows)
-   rows.forEach((r,i)=>Object.assign(config.rows[i],r))
+   if(summary.length)$('botFields').disabled=true
+   const res=await request('/receivers',summary.length?{rows,choices}:rows)
+   ;(res.rows||rows).forEach((r,i)=>Object.assign(config.rows[i],r))
+   if(res.bots?.length){bots=res.bots;fillBot(bots[botIndex])}
    fillRadio();stationLabels();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
-  }catch(err){report('rfMsg',err.message,true)}finally{$('tuning').disabled=false}
+  }catch(err){report('rfMsg',err.message,true)}finally{
+   if($('tuning').disabled&&bots.length)$('botFields').disabled=false
+   $('tuning').disabled=false
+  }
  }
  $('botForm').oninput=()=>{dailyControls();stationLabels();dirtyBot=true;$('testBot').disabled=true;txt('botMsg','Alterações pendentes')}
  $('botForm').onsubmit=async e=>{
@@ -666,6 +718,7 @@ async function init(){
      owner:$('owner').value.trim(),chat:$('chat').value.trim(),
      routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
      daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))
+   config.rows.forEach((_,i)=>showSwap(i))
    report('botMsg',bot.daily_enabled?'Relatório diário salvo para as '+bot.daily_time+'.':bot.enabled?'Bot '+(botIndex+1)+' configurado.':'Envio desativado.')
   }catch(err){report('botMsg',err.message,true)}finally{$('botFields').disabled=false}
  }

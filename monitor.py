@@ -59,6 +59,23 @@ def write_json(path, value):
             tmp.unlink(missing_ok=True)
 
 
+def save_settings(files):
+    """Grava a sintonia por último e desfaz gravações anteriores em caso de erro."""
+    previous = {}
+    try:
+        for path,data in files:
+            old = json.loads(path.read_text(encoding='utf8')) if path.exists() else None
+            write_json(path,data)
+            previous[path] = old
+    except (OSError,ValueError):
+        for path,old in reversed(previous.items()):
+            if old is None:
+                path.unlink(missing_ok=True)
+            else:
+                write_json(path,old)
+        raise
+
+
 def receiver(row):
     return {k:row[k] for k in RF_KEYS}
 
@@ -284,8 +301,29 @@ class Channel:
                            end_age=max(0,now-row['end']) if recovered else 0)
         self.notify(Notice('\n'.join(lines),graphic))
 
+    def end_monitoring(self, reason, epoch, tick):
+        """Uma troca administrativa não atesta que o sinal voltou."""
+        if self.history and self.p['enabled']:
+            self.history.append(self.slot,self.p,values=(),timestamp=epoch)
+        for key,row in self.incidents.rows.items():
+            if row['end'] is not None:
+                continue
+            row['pending'] = None
+            seconds = elapsed(row,tick)
+            if self.history:
+                self.history.append(self.slot,self.p,timestamp=epoch,
+                    event=(key,'ended',reason+' · '+row['label'],seconds))
+            lines = ['⏹ ENCERRADO  ·  FM Sentinela','📻 '+station_title(self.p),'',
+                     row['label'],reason,'🕒 Início  '+row['at'],
+                     'Fim  '+stamp(epoch),'⏱ Duração  '+duration(seconds)]
+            info = dict(type='ended',slot=self.slot,key=key,label=row['label'],
+                        event_id=row['event_id'],recovered=True,duration=duration(seconds))
+            self.notify(Notice('\n'.join(lines),info))
+
     def fault(self, text):
         self.audio.stop()
+        if self.history:
+            self.history.append(self.slot,self.p)  # Tentativa de aquisição sem amostras.
         self.trace.append((time.monotonic(),{'sdr':0}))
         self.reset()
         self.m = None
@@ -595,7 +633,56 @@ class Monitor:
                     for i in range(1,5)}
         return usb_radio.inventory()
 
-    def receivers(self, changes):
+    def apply_choices(self, new, choices, notes):
+        changed = {str(i) for i,(a,b) in enumerate(zip(self.rows,new),1)
+                   if (a['name'],a['mhz'])!=(b['name'],b['mhz'])}
+        if not isinstance(choices,dict) or set(choices)!=changed:
+            raise ValueError('Confirme as opções para cada troca de emissora. Atualize a página.')
+        files, updates, reset = [], [], False
+        bots = self.bot.items if self.bot else []
+        for slot in sorted(changed):
+            index, policy = int(slot)-1, choices[slot]
+            old = self.rows[index]
+            linked = [b.number for b in bots if int(slot) in b.public()['stations']]
+            if (not isinstance(policy,dict) or set(policy)!={'before','reset','linked','remove'}
+                    or policy['before']!=[old['name'],old['mhz']] or policy['linked']!=linked
+                    or type(policy['reset']) is not bool or not isinstance(policy['remove'],list)
+                    or any(type(n) is not int or n not in linked for n in policy['remove'])
+                    or len(set(policy['remove']))!=len(policy['remove'])):
+                raise ValueError('Confira a emissora e os bots. Recarregue a página antes de salvar.')
+            if policy['reset']:
+                defaults = json.loads((ROOT/'presets.json').read_text(encoding='utf8'))[index]
+                new[index].update(limits=defaults['limits'],delays=defaults['delays'])
+                reset = True
+            how = 'restaurados' if policy['reset'] else 'mantidos'
+            notes.append(f'Canal 0{slot} · Limites e tempos '+how)
+            for n in linked:
+                action = 'desvinculado' if n in policy['remove'] else 'mantido'
+                notes.append(f'Canal 0{slot} · Bot {n} {action}')
+        for bot in bots:
+            remove = {int(slot) for slot,opt in choices.items() if bot.number in opt['remove']}
+            if not remove:
+                continue
+            remaining = sorted(set(selection(bot.config))-remove)
+            cfg = dict(bot.config,stations=remaining)
+            if not remaining:
+                cfg.update(enabled=False,daily_enabled=False)
+                notes.append(f'Bot {bot.number} desativado · sem canais')
+            files.append((bot.path,cfg))
+            updates.append((bot,cfg))
+        if reset and self.config:
+            files.append((self.config,[dict(base,limits=r['limits'],delays=r['delays'])
+                                       for base,r in zip(self.legacy,new)]))
+        if self.rf_path:
+            files.append((self.rf_path,[receiver(r) for r in new]))
+        with contextlib.ExitStack() as stack:
+            for bot,_ in updates:
+                stack.enter_context(bot.lock)
+            save_settings(files)
+            for bot,cfg in updates:
+                bot.unlink(cfg)
+
+    def receivers(self, changes, choices=None, notes=None):
         with self.lock:
             new = overlay(self.rows, changes)
             needed = {p['port'] for p, old in zip(new, self.rows)
@@ -605,20 +692,35 @@ class Monitor:
             for p, prev in zip(new, self.rows):
                 if p['gain'] not in radio.GAINS and p['gain'] != prev['gain']:
                     raise ValueError('Escolha um ganho válido do receptor.')
-            if self.rf_path:
-                write_json(self.rf_path, [receiver(r) for r in new])
+            if choices is not None:
+                # A edição de um bot pode esperar pela rede. Não bloquear a captura.
+                if self.bot and not self.bot.edits.acquire(blocking=False):
+                    raise ValueError('Um bot está sendo salvo. Tente novamente em instantes.')
+                try:
+                    self.apply_choices(new,choices,notes if notes is not None else [])
+                finally:
+                    if self.bot:
+                        self.bot.edits.release()
+            elif self.rf_path:
+                write_json(self.rf_path,[receiver(r) for r in new])
+            epoch,tick = time.time(),time.monotonic()
             changed = []
             for i,(c,p) in enumerate(zip(self.channels,new)):
-                if tune(p) != tune(c.p):
-                    c.generation += 1
-                    c.audio.stop()
-                    c.audio = radio.AudioFeed()
-                    changed.append(i+1)
+                retune = tune(p) != tune(c.p)
+                if retune or c.p['name']!=p['name']:
+                    reason = ('Monitoramento encerrado por alteração de sintonia' if p['enabled']
+                              else 'Monitoramento encerrado por desativação do canal')
+                    c.end_monitoring(reason,epoch,tick)
                     c.at = c.m = c.error = None
                     c.active.clear()
                     c.incidents.rows.clear()
                     c.trace.clear()
                     c.reset()
+                if retune:
+                    c.generation += 1
+                    c.audio.stop()
+                    c.audio = radio.AudioFeed()
+                    changed.append(i+1)
                 elif p['window'] != c.p['window']:
                     c.rds.clear()
                     c.reset_timer('rds')
@@ -729,10 +831,17 @@ class Monitor:
         if not barrier.wait(3) or barrier.last_id is None:
             return '⚠️ Não foi possível confirmar a gravação. Tente /falhas novamente.'
         try:
-            closed, partial = self.history.day(now,barrier.last_id,ongoing,selected)
+            coverage, incomplete = {}, set()
+            closed, partial = self.history.day(now,barrier.last_id,ongoing,selected,coverage,incomplete)
         except sqlite3.Error:
             return '⚠️ Histórico indisponível. Confira o armazenamento do sistema.'
-        return daily_notice(now, stations, closed, ongoing, page, partial or self.history.dropped)
+        # Entre tentativas USB, a falha do receptor continua cronometrada.
+        for slot,name,mhz,key,end,_ in ongoing:
+            intervals = coverage.get((slot,name,mhz))
+            if key=='sdr' and intervals and 0 < end-intervals[-1][1] <= 5:
+                intervals[-1] = (intervals[-1][0],end)
+        return daily_notice(now, stations, closed, ongoing, page,
+                            self.history.dropped or (partial and not incomplete), coverage, incomplete)
 
 
 def union_seconds(ranges):
@@ -747,19 +856,25 @@ def occurrence_count(count):
     return '1 ocorrência' if count==1 else f'{count} ocorrências'
 
 
-def daily_notice(now, stations, closed, ongoing, page=1, dropped=0):
+def daily_notice(now, stations, closed, ongoing, page=1, dropped=0, coverage=None, incomplete=None):
     start = now-86400
+    coverage = coverage or {}
+    incomplete = set(incomplete or ())
     grouped = {s:[] for s in stations}
-    items, unknown = [], 0
+    for identity in [*sorted(coverage),*sorted(incomplete)]:
+        grouped.setdefault(identity,[])
+    items = []
     for active, source in ((False,closed),(True,ongoing)):
-        for slot,name,mhz,key,end,seconds in source:
-            if seconds is None or seconds < 0:
-                unknown += 1
-                continue
+        for slot,name,mhz,key,end,seconds,*reason in source:
             identity = slot,name,mhz
+            events = grouped.setdefault(identity,[])
+            if seconds is None or seconds < 0:
+                incomplete.add(identity)
+                continue
             begin = max(start,end-seconds)
-            grouped.setdefault(identity,[]).append((begin,end,key))
-            items.append((end,begin,identity,key,active))
+            events.append((begin,end,key))
+            state = 'active' if active else 'ended' if reason else 'normal'
+            items.append((end,begin,identity,key,state))
     items.sort(reverse=True)
     def date(ts):
         return dt.datetime.fromtimestamp(ts,BRASILIA).strftime('%d/%m %H:%M')
@@ -768,37 +883,58 @@ def daily_notice(now, stations, closed, ongoing, page=1, dropped=0):
     lines = ['📋 FM Sentinela  ·  Últimas 24 h',period,
              f'⏱ Tempo em falha  {duration(total)}',
              f'{occurrence_count(len(items))}  ·  {len(ongoing)} em andamento']
-    if unknown or dropped:
+    if incomplete or dropped:
         lines.append('⚠️ Histórico parcial. Há registros incompletos.')
+    # Evita estourar o limite de legenda ou de mensagem após muitas trocas.
+    pages = max(1,(len(items)+4)//5,(len(grouped)+7)//8)
+    page = min(page,pages)
     panels = []
-    for identity, events in grouped.items():
+    identities = list(grouped)
+    offset = min(page-1,max(0,(len(identities)-1)//8))*8
+    for identity in identities[offset:offset+8]:
+        events = grouped[identity]
         slot,name,mhz = identity
-        title = station_title(dict(name=name,mhz=mhz))
-        seconds = union_seconds((b,e) for b,e,_ in events)
-        if identity in stations:
-            lines.append(f'\n📻 {title}\n{occurrence_count(len(events))}  ·  {duration(seconds)}')
-            stats = []
-            for key in HDMI_PRIORITY:
-                spans = [(b,e) for b,e,k in events if k==key]
-                stats.append([key,len(spans),union_seconds(spans)])
-            panels.append(dict(title=title, stats=stats, total=duration(seconds)))
-    if len(grouped)>len(stations):
-        lines.append('O total inclui emissoras anteriores.')
-    if items:
-        pages = (len(items)+4)//5
-        page = min(page,pages)
+        previous = identity not in stations
+        title = f'{slot:02} · '+station_title(dict(name=name,mhz=mhz))
+        intervals = coverage.get(identity,[])
+        failures = [(b,e) for b,e,_ in events]
+        seconds = union_seconds(failures)
+        monitored = union_seconds(intervals)
+        # Não publicar uma disponibilidade enganosa com registros anteriores
+        # à medição de cobertura ou buracos dentro de uma falha.
+        available = '—'
+        if (monitored and identity not in incomplete and not dropped
+                and union_seconds(intervals+failures)==monitored):
+            available = f'{100*(monitored-seconds)/monitored:.2f}%'.replace('.',',')
+        observed = duration(monitored) if monitored else '—'
+        suffix = ' · anterior' if previous else ''
+        lines.append(f'\n📻 {title}{suffix}\nMonitorado {observed} · Disp. {available}\n'
+                     f'{occurrence_count(len(events))} · Falha {duration(seconds)}')
+        stats = []
+        for key in HDMI_PRIORITY:
+            spans = [(b,e) for b,e,k in events if k==key]
+            stats.append([key,len(spans),union_seconds(spans)])
+        panels.append(dict(title=title,stats=stats,total=duration(seconds),
+                           monitored=observed,availability=available,previous=previous))
+    if items or pages>1:
         lines.append(f'\nOcorrências  ·  {page}/{pages}')
-        for end,begin,(_,name,_),k,active in items[(page-1)*5:page*5]:
-            icon = '🔴' if active else '✅'
+        for end,begin,(slot,name,_),k,state in items[(page-1)*5:page*5]:
+            icon = {'active':'🔴','ended':'⏹','normal':'✅'}[state]
             label = name if len(name)<=20 else name[:19]+'…'
             when = dt.datetime.fromtimestamp(begin,BRASILIA).strftime('%d/%m %H:%M:%S')
-            lines.append(f'{icon} {when}  {label} · {NAMES[k]}  {duration(end-begin)}')
+            reason = ' · fim do monitoramento' if state=='ended' else ''
+            lines.append(f'{icon} {when}  {label} · {NAMES[k]}  {duration(end-begin)}{reason}')
         if page<pages:
-            lines.append(f'Mais ocorrências → /falhas {page+1}')
+            lines.append(f'Próxima página → /falhas {page+1}')
     else:
-        lines.append('\nNenhuma falha com duração conhecida.' if unknown or dropped else '\n✅ Nenhuma falha registrada.')
-    lines.append('\nTempos recortados em 24 h, sem somar sobreposições.')
-    return Notice('\n'.join(lines),dict(type='daily', panels=panels, at=period,total=duration(total)))
+        lines.append('\nNenhuma falha com duração conhecida.' if incomplete or dropped else '\n✅ Nenhuma falha registrada.')
+    lines.append('Tempos recortados em 24 h, sem somar sobreposições.')
+    result = Notice('\n'.join(lines),dict(type='daily',panels=panels,at=period,total=duration(total)))
+    if page==1 and len(identities)>8:
+        # O agendamento envia também as demais páginas de emissoras.
+        result.followups = [daily_notice(now,stations,closed,ongoing,n,dropped,coverage,incomplete)
+                            for n in range(2,(len(identities)+7)//8+1)]
+    return result
 
 
 def worker(monitor, i):
@@ -854,7 +990,7 @@ class Queue:
         graphic = getattr(body,'graphic',None)
         with sqlite3.connect(self.path) as db:
             # Uma base por bot e destino. Gravar o marcador e o aviso na mesma transação.
-            if graphic and graphic.get('type')=='event' and graphic.get('event_id'):
+            if graphic and graphic.get('type') in ('event','ended') and graphic.get('event_id'):
                 ident = graphic['event_id']
                 db.execute('BEGIN IMMEDIATE')
                 if graphic['recovered']:
@@ -889,8 +1025,16 @@ class Queue:
                     WHERE daily_report.day<excluded.day''', (report_day,))
                 if not changed.rowcount:
                     return False
-            db.execute('INSERT INTO outbox(body,graphic,report_day) VALUES (?,?,?)',
-                       (str(body),json.dumps(graphic,separators=(',',':')) if graphic else None,report_day))
+            messages = [(str(body),graphic)]
+            if report_day:
+                for extra in getattr(body,'followups',()):
+                    meta = dict(extra.graphic)
+                    if 'stations' in graphic:
+                        meta['stations'] = graphic['stations']
+                    messages.append((str(extra),meta))
+            db.executemany('INSERT INTO outbox(body,graphic,report_day) VALUES (?,?,?)',
+                           [(text,json.dumps(meta,separators=(',',':')) if meta else None,report_day)
+                            for text,meta in messages])
             db.execute('DELETE FROM outbox WHERE id <= (SELECT max(id)-500 FROM outbox)')
         if report_day:
             self.last_day = report_day
@@ -1047,9 +1191,13 @@ def draw_panel(c,p,y,accent,daily):
     c.text(932,y+53,badge,26,RED if not daily and p['alarm'] else accent,True,True)
     c.rect(65,y+74,868,2,EDGE)
     if daily:
+        if 'monitored' in p:
+            caption = ('Anterior' if p['previous'] else 'Atual')+'   ·   Monitorado '+p['monitored']
+            c.text(65,y+108,caption,23,MUTED)
+            c.text(933,y+108,'Disponibilidade '+p['availability'],23,accent,True,True)
         maximum = max(1,max(t for k,n,t in p['stats']))
         for j,(key,count,seconds) in enumerate(p['stats']):
-            base = y+115+46*j
+            base = y+151+39*j
             c.text(65,base,NAMES[key],25)
             c.text(350,base,count,25,MUTED,True,True)
             c.rect(380,base-16,365,12,EDGE)
@@ -1175,14 +1323,26 @@ def deliver(token, target, notice, private=False):
     if private:
         fields['reply_markup'] = dict(keyboard=[['/status','/falhas']],resize_keyboard=True)
     graphic = getattr(notice,'graphic',None)
-    if graphic and len(notice.encode('utf-16-le')) <= 2048:
+    if graphic and graphic.get('type')=='ended':
+        graphic = None
+    fits = len(notice.encode('utf-16-le')) <= 2048
+    photo_caption = caption
+    if graphic and graphic.get('type')=='daily' and not fits:
+        # Os quadros contêm os totais de cada emissora. Preservar a lista de
+        # ocorrências na legenda sem duplicar todos os quadros em texto.
+        overview = body.split('\n\n📻',1)[0]
+        _,sep,events = body.partition('\n\nOcorrências')
+        compact = overview+sep+events
+        photo_caption = '<b>'+html.escape(title)+'</b>\n'+html.escape(compact)
+        fits = len((title+'\n'+compact).encode('utf-16-le')) <= 2048
+    if graphic and fits:
         try:
             image = render(graphic)
         except Exception as exc:
             print('Envio em texto:',type(exc).__name__,flush=True)
         else:
             try:
-                telegram_photo(token, image, dict(fields,caption=caption))
+                telegram_photo(token, image, dict(fields,caption=photo_caption))
                 return
             except PhotoRejected:
                 pass
@@ -1403,6 +1563,24 @@ class Bot:
                 event.set()
         return self.public()
 
+    def unlink(self, cfg):
+        # Travas de edição e do bot já adquiridas. Não revalidar tokens pela rede.
+        self.config = cfg
+        for q in self.queues.values():
+            try:
+                q.cancel_reports()
+                if not cfg['stations']:
+                    q.cancel_alerts()
+            except sqlite3.Error as exc:
+                print('Falha ao limpar fila',type(exc).__name__,flush=True)
+        if not cfg['stations']:
+            self.queues = {}
+        self.message = 'Vínculos atualizados.' if cfg['stations'] else 'Desativado por falta de canais.'
+        self.signal.set()
+        self.reschedule.set()
+        for event in self.wake.values():
+            event.set()
+
     def enqueue(self, keys, body, day=None):
         added = False
         for k in keys:
@@ -1430,7 +1608,9 @@ class Bot:
         if not isinstance(notice,Notice):
             return False
         if selected!=CHANNELS:
+            followups = getattr(notice,'followups',())
             notice = Notice(str(notice),dict(notice.graphic or {},type='daily',stations=list(selected)))
+            notice.followups = followups
         with self.lock:
             return self.config is c and self.enqueue(due,notice,today)
 
@@ -1921,14 +2101,24 @@ def handler(monitor, password, box=None, display=False):
                     self.record('Usuários', operation[data['action']]+' · '+data['name'])
                     sessions.sweep()
                 elif self.path in ('/limits','/receivers'):
+                    notes = []
                     with monitor.lock:
                         before = monitor.rows
                         if self.path == '/limits':
                             monitor.save(data)
                         else:
-                            result['retuned'] = monitor.receivers(data)
+                            if isinstance(data,dict):
+                                if set(data)!={'rows','choices'} or not isinstance(data['choices'],dict):
+                                    raise ValueError('Opções de troca inválidas.')
+                                data,choices = data['rows'],data['choices']
+                            else:
+                                choices = {}
+                            result['retuned'] = monitor.receivers(data,choices,notes)
+                            if choices:
+                                result['bots'] = monitor.bot.public() if monitor.bot else []
+                                result['rows'] = monitor.rows
                         after = monitor.rows
-                    self.record(AUDIT_ROUTES[self.path], changes_detail(before, after))
+                    self.record(AUDIT_ROUTES[self.path], '\n'.join([changes_detail(before,after),*notes]))
                 elif not monitor.bot or not password or not box:
                     return self.reply(403,b'{}')
                 elif self.path == '/telegram':

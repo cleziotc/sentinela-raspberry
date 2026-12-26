@@ -150,12 +150,18 @@ async function adminTest(path){
   ui.agc0.checked=true;ui.agc0.onchange()
   assert(ui.gain0.disabled)
   ui.mhz0.value='88,75';ui.ppm0.value='-3'
+  ui.mhz0.oninput()
+  assert(!ui.swap0.hidden&&ui.swap1.hidden&&!ui.opt0b1.hidden&&ui.opt0b2.hidden)
+  ui.keep0b1.checked=false
+  ui.reset0.value='reset';ui.reset0.onchange()
+  assert(!ui.default0.hidden)
   await ui.radioForm.onsubmit({preventDefault(){}})
-  assert.equal(calls[0][1][0].mhz,88.75)
-  assert.equal(calls[0][1][0].agc,true)
-  assert.equal(calls[0][1][1].agc,false)
-  assert.equal(calls[0][1][2].enabled,false)
-  assert.equal(calls[0][1][3].port,ports[3].port)
+  assert.deepEqual(calls[0][1].choices,{'1':{before:[rows[0].name,88.3],reset:true,linked:[1],remove:[1]}})
+  assert.equal(calls[0][1].rows[0].mhz,88.75)
+  assert.equal(calls[0][1].rows[0].agc,true)
+  assert.equal(calls[0][1].rows[1].agc,false)
+  assert.equal(calls[0][1].rows[2].enabled,false)
+  assert.equal(calls[0][1].rows[3].port,ports[3].port)
   assert.equal(ui.dailyTime.disabled,true)
   assert.equal(ui.dailyTime.value,'08:00')
   ui.dailyEnabled.checked=true
@@ -334,7 +340,11 @@ function scheduleChrome(){
       &&el('dailyTime').getBoundingClientRect().right<=innerWidth
       &&el('viewerPassword').value===''&&el('viewerList').children.length===2
       &&el('saveViewer').getBoundingClientRect().right<=innerWidth&&el('saveViewer').offsetWidth>0
-     document.body.dataset.scheduled=String(ok)
+     el('name3').value='89 FM'
+     el('name3').dispatchEvent(new Event('input',{bubbles:true}))
+     const validSwap=!el('swap3').hidden&&el('swap0').hidden&&el('keep3b1').checked&&el('opt3b2').hidden
+      &&el('reset3').offsetWidth>0&&el('reset3').getBoundingClientRect().right<=innerWidth
+     document.body.dataset.scheduled=String(ok&&validSwap)
     },100)
    },150)
   })()

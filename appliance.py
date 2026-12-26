@@ -466,7 +466,7 @@ class Appliance:
 DAYS = 90
 SYSTEM_METRICS = ('cpu', 'ram', 'card')
 METRICS = ('rf', 'audio', 'pilot', 'rds', 'rds_raw', 'rds_floor', 'clip')
-CLASSES = ('alert', 'fault', 'recovery')
+CLASSES = ('alert', 'fault', 'recovery', 'ended')
 PERIODS = (1, 6, 24, 168, 720, 2160)
 
 
@@ -488,6 +488,9 @@ class History:
         self.error = None
         self.pending = {}
         self.events = []
+        # Trechos observados por execução. O início nunca é herdado de outro boot.
+        self.current = {}
+        self.spans = {}
         self.last_write = self.last_prune = 0
         self.first_data = False
         self.initialized = False
@@ -496,7 +499,7 @@ class History:
     def append(self, channel, preset, values=None, event=None, timestamp=None):
         try:
             epoch = time.time() if timestamp is None else timestamp
-            self.queue.put_nowait((int(epoch), channel, preset['name'],
+            self.queue.put_nowait((epoch, channel, preset['name'],
                                    preset['mhz'], values, event))
         except queue.Full:
             self.dropped += 1
@@ -511,9 +514,29 @@ class History:
     def collect(self, record):
         ts, slot, name, mhz, values, event = record
         if event:
-            self.events.append((ts, slot, name, mhz, *event))
+            self.events.append((int(ts), slot, name, mhz, *event))
             return
-        key = (ts//60, slot, name, mhz)
+        if slot:
+            # As leituras chegam a cada 250 ms. Em falha USB há tentativas
+            # a cada 3 s. Não atravessar lacunas longas ou uma troca de sintonia.
+            ident = (slot,name,mhz)
+            last = self.current.get(slot)
+            finish = int(ts)
+            if last and last[0]==ident and 0 <= ts-last[2] <= 5:
+                begin = last[1]
+            elif values == ():
+                self.current.pop(slot,None)
+                return
+            else:
+                begin = int(ts - (0.25 if values else 0))
+            self.spans[ident,begin] = finish
+            if values == ():
+                self.current.pop(slot,None)
+                return
+            self.current[slot] = (ident,begin,ts)
+            if values is None:
+                return
+        key = (int(ts)//60, slot, name, mhz)
         if key not in self.pending:
             fields = METRICS if slot else SYSTEM_METRICS
             self.pending[key] = [[None, None, 0., 0] for _ in fields]
@@ -536,7 +559,7 @@ class History:
         for ident, ts, station, metric, kind, detail, seconds in db.execute(
                 'SELECT id,ts,station,metric,kind,detail,duration FROM events ORDER BY id'):
             key = station, metric
-            if kind == 'recovery':
+            if kind in ('recovery','ended'):
                 start,_ = started.pop(key, (None,None))
                 if seconds is None:
                     # -1 sinaliza um par incompleto, inclusive após a retenção.
@@ -567,6 +590,10 @@ class History:
                     CREATE TABLE IF NOT EXISTS stations(
                         id INTEGER PRIMARY KEY, slot INTEGER, name TEXT, mhz REAL,
                         UNIQUE(slot,name,mhz));
+                    CREATE TABLE IF NOT EXISTS coverage(
+                        station INTEGER, first INTEGER, last INTEGER,
+                        PRIMARY KEY(station,first)) WITHOUT ROWID;
+                    CREATE INDEX IF NOT EXISTS by_last ON coverage(last);
                     CREATE TABLE IF NOT EXISTS events(
                         id INTEGER PRIMARY KEY, ts INTEGER, station INTEGER,
                         metric TEXT, kind TEXT, detail TEXT);
@@ -595,6 +622,10 @@ class History:
                         [(minute,k,*stat) for k,stat in zip(SYSTEM_METRICS,stats) if stat[3]])
                 else:
                     db.execute(sql,(minute,station(slot,name,mhz),*(v for stat in stats for v in stat)))
+            for (identity,first),last in self.spans.items():
+                db.execute('''INSERT INTO coverage VALUES(?,?,?) ON CONFLICT(station,first)
+                              DO UPDATE SET last=max(last,excluded.last)''',
+                           (station(*identity),first,last))
             for ts,slot,name,mhz,metric,kind,detail,*extra in self.events:
                 db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration) VALUES(?,?,?,?,?,?)',
                            (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None))
@@ -602,14 +633,17 @@ class History:
                 db.execute('DELETE FROM system_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM events WHERE ts<=?',(now-DAYS*86400,))
+                db.execute('DELETE FROM coverage WHERE last<=?',(now-DAYS*86400,))
                 db.execute('''DELETE FROM stations WHERE NOT EXISTS
                     (SELECT 1 FROM readings WHERE station=stations.id) AND NOT EXISTS
-                    (SELECT 1 FROM events WHERE station=stations.id)''')
+                    (SELECT 1 FROM events WHERE station=stations.id) AND NOT EXISTS
+                    (SELECT 1 FROM coverage WHERE station=stations.id)''')
             last_id = db.execute('SELECT coalesce(max(id),0) FROM events').fetchone()[0]
         self.last_id = last_id
         self.first_data = self.first_data or bool(self.pending)
         self.pending.clear()
         self.events.clear()
+        self.spans.clear()
         self.initialized = True
         self.last_prune, self.last_write = now//60, time.monotonic()
         self.error = None
@@ -619,10 +653,15 @@ class History:
             try:
                 item = self.queue.get(timeout=1)
                 if isinstance(item, HistoryCut):
-                    # Todos os eventos anteriores já passaram pela gravação.
-                    if self.initialized and not self.error:
-                        item.last_id = self.last_id
-                    item.set()
+                    try:
+                        if self.spans or self.pending or self.events or not self.initialized:
+                            self.flush(int(time.time()))
+                        if not self.error:
+                            item.last_id = self.last_id
+                    except (OSError,sqlite3.Error):
+                        self.error = 'Gravação indisponível.'
+                    finally:
+                        item.set()
                     continue
                 self.collect(item)
             except queue.Empty:
@@ -639,17 +678,31 @@ class History:
                     print('Arquivo histórico indisponível:', type(exc).__name__, flush=True)
                 self.error = 'Gravação indisponível. Verifique o disco e o espaço livre.'
                 # Limita o uso de RAM se o disco permanecer inacessível.
-                if len(self.pending) > 512 or len(self.events) > 4096:
-                    self.dropped += len(self.pending)+len(self.events)
+                if len(self.pending) > 512 or len(self.events) > 4096 or len(self.spans)>512:
+                    self.dropped += len(self.pending)+len(self.events)+len(self.spans)
                     self.events.clear()
+                    self.spans.clear()
                     self.pending.clear()
                 time.sleep(3)
 
-    def day(self, now, last_id, ongoing, selected=None):
+    def day(self, now, last_id, ongoing, selected=None, coverage=None, incomplete=None):
         """Lê até o marcador, sem repetir uma falha que fechou durante a consulta."""
         closed, pending = [], {}
         partial = False
         with contextlib.closing(sqlite3.connect(self.path, timeout=2)) as db:
+            if coverage is not None:
+                # Antes da v0.1.7 há níveis agregados, mas nenhum intervalo exato.
+                for slot,name,mhz in db.execute('''SELECT DISTINCT slot,name,mhz
+                        FROM readings JOIN stations ON readings.station=stations.id
+                        WHERE minute>? AND minute<=?''',(now//60-1440,now//60)):
+                    if selected is None or slot in selected:
+                        coverage.setdefault((slot,name,mhz),[])
+                for slot,name,mhz,first,last in db.execute('''
+                        SELECT slot,name,mhz,first,last FROM coverage
+                        JOIN stations ON coverage.station=stations.id
+                        WHERE last>? AND first<=? ORDER BY first''',(now-86400,now)):
+                    if selected is None or slot in selected:
+                        coverage.setdefault((slot,name,mhz),[]).append((max(first,now-86400),min(last,now)))
             for slot,name,mhz,metric,ts,seconds,kind,detail in db.execute("""
                     SELECT slot,name,mhz,metric,ts,duration,kind,detail
                     FROM events JOIN stations ON events.station=stations.id
@@ -658,14 +711,19 @@ class History:
                 if selected is not None and slot not in selected:
                     continue
                 identity = (slot,name,mhz,metric)
-                if kind=='recovery':
-                    closed.append((*identity,ts,seconds))
+                if kind in ('recovery','ended'):
+                    closed.append((*identity,ts,seconds) + (('ended',) if kind=='ended' else ()))
                     pending.pop(identity,None)
                 else:
-                    if identity in pending and not escalation(metric,pending[identity],detail):
+                    if identity in pending and metric!='sdr' and not escalation(metric,pending[identity],detail):
                         partial = True
+                        if incomplete is not None:
+                            incomplete.add(identity[:3])
                     pending[identity] = detail
-        return closed, partial or bool(pending.keys()-{r[:4] for r in ongoing})
+        missing = pending.keys()-{r[:4] for r in ongoing}
+        if incomplete is not None:
+            incomplete.update(identity[:3] for identity in missing)
+        return closed, partial or bool(missing)
 
     def read(self, route, params, now):
         hours = int(params.get('hours','24'))
