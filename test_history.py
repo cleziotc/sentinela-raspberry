@@ -125,7 +125,7 @@ class HistoryTest(unittest.TestCase):
                             response=c.getresponse()
                             response.read()
                             return response.status
-                    for url in ('/analiticos','/logs','/api/series?hours=2160','/api/logs'):
+                    for url in ('/analiticos','/logs','/api/series?hours=2160','/api/logs','/api/logs?station=1&metric=audio'):
                         self.assertEqual(status(url,False),404 if local else 401 if url.startswith('/api/') else 303)
                         self.assertEqual(status(url),404 if local else 200)
                     self.assertEqual(status('/api/series?hours=-2'),404 if local else 400)

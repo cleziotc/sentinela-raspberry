@@ -1,5 +1,6 @@
 """Saída HDMI local e serviço da Ethernet, independentes da aquisição."""
 import contextlib
+import heapq
 import queue
 from http.server import ThreadingHTTPServer
 import ipaddress
@@ -725,7 +726,48 @@ class History:
             incomplete.update(identity[:3] for identity in missing)
         return closed, partial or bool(missing)
 
-    def read(self, route, params, now):
+    @staticmethod
+    def failure_time(db, station, metric, start, now, ongoing):
+        """Une intervalos por fim decrescente, sem carregar 90 dias na RAM."""
+        sid,slot,name,mhz = station
+        active = {key:(end,max(start,end-seconds))
+                  for ch,label,freq,key,end,seconds in ongoing
+                  if (ch,label,freq)==(slot,name,mhz) and (not metric or key==metric)
+                  and start<end<=now}
+        sql = """SELECT ts,metric,kind,duration,detail FROM events
+                 WHERE station=? AND ts>? AND ts<=?"""
+        args = [sid,start,now]
+        if metric:
+            sql += ' AND metric=?'
+            args.append(metric)
+        partial = False
+
+        def closed():
+            nonlocal partial
+            # Um texto de falha pode mudar sem abrir uma nova ocorrência.
+            following = {key:None for key in active}
+            for end,key,kind,seconds,detail in db.execute(sql+' ORDER BY ts DESC,id DESC',args):
+                if kind in ('recovery','ended'):
+                    following[key] = None
+                    if seconds is None or seconds < 0:
+                        partial = True
+                    else:
+                        yield end,max(start,end-seconds)
+                else:
+                    if key not in following or (following[key] is not None and key!='sdr'
+                                                and not escalation(key,detail,following[key])):
+                        partial = True
+                    following[key] = detail
+
+        # Cada intervalo só acrescenta a parte anterior ao trecho já contado.
+        total, edge = 0, now
+        live = sorted(active.values(),reverse=True)
+        for end,begin in heapq.merge(closed(),live,reverse=True):
+            total += max(0,min(end,edge)-begin)
+            edge = min(edge,begin)
+        return dict(seconds=total, partial=partial, active=bool(active))
+
+    def read(self, route, params, now, ongoing=()):
         hours = int(params.get('hours','24'))
         sid = int(params.get('station','0'))
         if hours not in PERIODS or not 0 <= sid <= 2**53:
@@ -735,6 +777,8 @@ class History:
         step = {1:1,6:1,24:1,168:10,720:30,2160:90}[hours]
         data = dict(start=start*60, end=end*60, step=step, error=self.error, dropped=self.dropped)
         with contextlib.closing(sqlite3.connect(self.path,timeout=2)) as db:
+            if route == '/api/logs':
+                db.execute('BEGIN')  # Mesma leitura para total, contagem e página.
             stations = db.execute('SELECT id,slot,name,mhz FROM stations ORDER BY slot,id DESC').fetchall()
             data['stations'] = stations
             if route == '/api/logs':
@@ -754,6 +798,13 @@ class History:
                     raise ValueError()
                 order = 'ASC' if params.get('order')=='asc' else 'DESC'
                 sql = ' FROM events WHERE '+' AND '.join(where)
+                # Classificação filtra linhas, não a duração dos pares de eventos.
+                station = next((r for r in stations if r[0]==sid),None) if sid else None
+                if station:
+                    total = self.failure_time(db,station,params.get('metric'),now-hours*3600,now,ongoing)
+                    if self.dropped or self.error:
+                        total['partial'] = True
+                    data['failure_time'] = total
                 data['count'] = db.execute('SELECT count(*)'+sql,args).fetchone()[0]
                 data['rows'] = db.execute('SELECT ts,station,metric,kind,detail,duration'+sql+
                     f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?',args+[page*50]).fetchall()

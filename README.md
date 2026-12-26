@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.7**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.8**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.7 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.8 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -44,6 +44,8 @@ O identificador salvo combina o caminho do controlador no Linux com a sequência
 Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os cabos de antena. Inserir um hub ou mudar de controlador altera o caminho. Se o sistema deixar de reconhecer o caminho após uma mudança de hardware ou kernel, confira a associação no painel.
 
 ## Operação
+
+Em **Logs → Eventos de RF**, selecione uma emissora para ver **Tempo em falha** ao lado da contagem. Escolha um parâmetro para consultar apenas as falhas dele. Com todos os parâmetros, os intervalos simultâneos contam uma única vez.
 
 - **Telegram** — Configure até quatro bots independentes. Escolha quais emissoras cada um acompanha em **Configurações → Alertas pelo Telegram**.
 - **Histórico** — Consulte [dados analíticos e logs](docs/historico.md). Acompanhe a ocupação do microSD em Configurações. O serviço salva os ajustes em `/var/lib/monitor-rf/local.json` e `local.receivers.json`. Faça backup privado dessas configurações e de `/etc/monitor-rf`.

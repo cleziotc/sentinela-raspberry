@@ -807,22 +807,26 @@ class Monitor:
                 return 'Nenhum canal ativo. Configure as portas USB no painel.'
             return Notice('\n'.join(lines),dict(type='status', panels=panels, at=stamp()))
 
+    def incident_snapshot(self, selected=None):
+        """Capturar com self.lock. Liberar antes de consultar o banco."""
+        now, tick = int(time.time()), time.monotonic()
+        stations, ongoing = [], []
+        for c in self.channels:
+            if not c.p['enabled'] or (selected is not None and c.slot not in selected):
+                continue
+            identity = (c.slot, c.p['name'], c.p['mhz'])
+            stations.append(identity)
+            for key, row in c.incidents.rows.items():
+                if row['end'] is None:
+                    stop = int(row['pending'][1]) if row['pending'] else now
+                    ongoing.append((*identity, key, stop, elapsed(row,tick)))
+        return now,stations,ongoing
+
     def daily(self, page, selected=None):
         if not self.history:
             return '📋 FM Sentinela  ·  Histórico indisponível'
-        # Copia o estado rapidamente. A consulta SQLite e o desenho ficam fora da aquisição.
         with self.lock:
-            now, tick = int(time.time()), time.monotonic()
-            stations, ongoing = [], []
-            for c in self.channels:
-                if not c.p['enabled'] or (selected is not None and c.slot not in selected):
-                    continue
-                identity = (c.slot, c.p['name'], c.p['mhz'])
-                stations.append(identity)
-                for key, row in c.incidents.rows.items():
-                    if row['end'] is None:
-                        stop = int(row['pending'][1]) if row['pending'] else now
-                        ongoing.append((*identity, key, stop, elapsed(row,tick)))
+            now,stations,ongoing = self.incident_snapshot(selected)
             barrier = appliance.HistoryCut()
             try:
                 self.history.queue.put_nowait(barrier)
@@ -2006,7 +2010,12 @@ def handler(monitor, password, box=None, display=False):
                     return self.reply(503, b'{}')
                 try:
                     params = dict(parse_qsl(query, max_num_fields=8))
-                    data = archive.read(route, params, int(time.time()))
+                    if route=='/api/logs' and params.get('station','0')!='0':
+                        with monitor.lock:
+                            now,_,ongoing = monitor.incident_snapshot()
+                        data = archive.read(route, params, now, ongoing)
+                    else:
+                        data = archive.read(route, params, int(time.time()))
                     data['live'] = monitor.live
                     encoded = json.dumps(data, separators=(',',':'), allow_nan=False).encode()
                 except (ValueError, OverflowError):

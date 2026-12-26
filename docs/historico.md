@@ -21,6 +21,14 @@ As curvas de temperatura da CPU, uso de CPU, RAM e microSD seguem a janela escol
 
 **Logs** permite combinar emissora, período, parâmetro e classificação. Alertas indicam quedas confirmadas pelos temporizadores. Falhas do receptor incluem perda de leitura e saturação. Normalizações registram o retorno. Uma evolução de áudio baixo para possível silêncio deixa outro registro. A lista mostra 50 ocorrências por página, com ordenação por horário. Os eventos transitórios do Monitor e da TV compartilham o mesmo relógio e a mesma prioridade.
 
+### Tempo em falha
+
+Ao selecionar uma emissora em **Eventos de RF**, o tempo em falha aparece ao lado da quantidade de registros. O total abrange todas as páginas do período e considera o parâmetro selecionado. Com todos os parâmetros, um segundo com várias falhas conta uma única vez. A classificação e a ordenação afetam apenas a lista e sua contagem. Em **Todas as emissoras** e na auditoria, o indicador fica oculto.
+
+Cada ocorrência encerrada usa a duração registrada na normalização ou no fim do monitoramento. O alerta de abertura não soma uma segunda duração. Por exemplo, quatro pares de alerta e normalização com 22, 21, 22 e 22 segundos representam 8 registros e 00:01:27 em falha.
+
+O cálculo inclui falhas confirmadas ainda ativas e considera apenas a parte que cai dentro do período. A página consulta os dados a cada 15 segundos. Quando faltam durações, o painel indica histórico parcial e soma apenas os intervalos conhecidos.
+
 ## Armazenamento no cartão
 
 - Em modo dedicado, o serviço grava níveis e eventos em `/var/lib/monitor-rf/local.history.sqlite`. Na simulação usa um arquivo separado, `local-simulation.demo.sqlite`. Não são gravados áudio nem amostras I/Q.

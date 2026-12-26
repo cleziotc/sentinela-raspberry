@@ -71,6 +71,12 @@ main nav a{padding:11px 0 12px}
 .chart .readout{display:block;min-height:18px;margin-top:7px;font-variant-numeric:tabular-nums}
 .chart .empty,.emptyLog{padding:55px 5px;text-align:center;color:var(--muted)}
 .heatTitle{margin:26px 0 12px}
+.logTotals{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px}
+#failureTime{display:inline-flex;align-items:center;gap:8px;border:1px solid #2e4c57;background:#10252e;border-radius:8px;padding:6px 10px;font-size:13px;color:#bad5de}
+#failureTime svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
+#failureDuration{color:var(--green);font:650 17px ui-monospace,monospace}
+#failureInfo{margin-top:6px;font-size:12px;color:var(--muted)}
+@media(max-width:520px){.logTotals{gap:7px 10px}#failureTime{font-size:12px;padding:5px 8px;gap:6px}#failureDuration{font-size:15px}}
 #logTabs{display:inline-flex;gap:4px;background:#0b1624;border:1px solid var(--line);padding:4px;border-radius:12px;margin-bottom:14px}
 #logTabs button{display:flex;align-items:center;gap:7px;border:1px solid transparent;padding:9px 14px;background:transparent;color:#b3c6db}
 #logTabs button[aria-pressed=true]{color:#73ebcb;background:#143337;border-color:#275652}
@@ -185,7 +191,16 @@ html[data-viewer=on] #setupLink a{display:none}
   <div id="heatPlots" class="grid"></div>
  </div>
  <div id="journal" hidden>
-  <div class="row"><h2 id="total"></h2><small>Horário de Brasília</small></div>
+  <div class="row">
+   <div class="logTotals"><h2 id="total"></h2>
+    <span id="failureTime" hidden role="status">
+     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v4M18 8l2-2M12 10v4l3 1"/></svg>
+     Tempo em falha <b id="failureDuration"></b>
+    </span>
+   </div>
+   <small>Horário de Brasília</small>
+  </div>
+  <p id="failureInfo" hidden></p>
   <div class="ledger" id="ledger">
    <div class="logrow legend" id="auditLegend" hidden><span>Data e hora</span><span>Conta · IP</span><span>Ação</span><span>Resultado</span><span>Detalhes</span></div>
    <div class="logrow legend" id="radioLegend"><span>Data e hora</span><span>Emissora</span><span>Classificação</span><span>Parâmetro</span><span>Detalhes</span></div><div id="records"></div></div>
@@ -872,7 +887,22 @@ function auditPage(data,page,selected){
  })
  showRecords(data.count,page,rows)
 }
+function failureSummary(info){
+ const show=Number($('station').value)>0&&Number.isSafeInteger(info?.seconds)&&info.seconds>=0
+ $('failureTime').hidden=!show
+ $('failureDuration').textContent=show?hdDuration(info.seconds):''
+ const hints=[]
+ if(show){
+  if(info.partial)hints.push('Histórico parcial. Apenas as durações conhecidas foram somadas.')
+  if(info.active)hints.push('Inclui falhas em andamento.')
+  if(!$('metric').value)hints.push('Falhas simultâneas contam uma única vez.')
+  if($('kind').value)hints.push('A classificação filtra apenas a lista.')
+ }
+ $('failureInfo').hidden=!hints.length
+ $('failureInfo').textContent=hints.join(' ')
+}
 function logPage(data,page){
+ failureSummary(data.failure_time)
  const stations=new Map(data.stations.map(s=>[s[0],s]))
  const labels={alert:'Alerta',fault:'Falha do receptor',recovery:'Normalização',ended:'Encerramento'}
  const params={audio:'Áudio',rf:'RF',pilot:'Piloto',rds:'RDS',sdr:'Receptor'}
@@ -922,6 +952,7 @@ function archivePage(isLog){
  }
  async function load(){
   const id=++seq
+  if(isLog&&(audit||!Number(station.value)))failureSummary(null)
   clearTimeout(timeout)
   $('archiveStatus').textContent='Consultando histórico…'
   $('prev').disabled=$('next').disabled=true
@@ -953,13 +984,14 @@ function archivePage(isLog){
   }catch(e){
    if(id!==seq)return
    redraw=null
+   if(isLog)failureSummary(null)
    for(const id of ['records','signalPlots','heatPlots','total','seriesTitle','resolution','pages'])$(id).replaceChildren()
    $('archiveStatus').className='bad'
    $('archiveStatus').textContent='Falha ao consultar o histórico. Tente atualizar novamente.'
   }
   if(id===seq)timeout=setTimeout(load,isLog?15000:60000)
  }
- for(const el of document.querySelectorAll('.filters select'))el.onchange=()=>{page=0;load()}
+ for(const el of document.querySelectorAll('.filters select'))el.onchange=()=>{page=0;if(isLog)failureSummary(null);load()}
  $('reloadData').onclick=load
  $('prev').onclick=()=>{page--;load()}
  $('next').onclick=()=>{page++;load()}

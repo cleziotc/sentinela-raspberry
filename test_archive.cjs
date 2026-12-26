@@ -74,16 +74,39 @@ async function test(pathname,viewer=false){
    assert.match(nodes.records.html,/&lt;img&gt;/)
    assert.match(nodes.records.html,/&lt;b&gt;FM/)
    assert.equal(nodes.next.disabled,true)
+   assert.equal(nodes.failureTime.hidden,true)
+   nodes.station.value='1'
+   nodes.metric.value='audio'
+   logs.failure_time={seconds:87,active:false,partial:false}
+   await nodes.reloadData.onclick()
+   assert.equal(nodes.failureTime.hidden,false)
+   assert.equal(nodes.failureDuration.textContent,'00:01:27')
+   assert.equal(nodes.failureInfo.hidden,true)
+   nodes.metric.value=''
+   logs.failure_time={seconds:360001,active:true,partial:true}
+   await nodes.reloadData.onclick()
+   assert.equal(nodes.failureDuration.textContent,'100:00:01')
+   assert.match(nodes.failureInfo.textContent,/parcial.*em andamento.*simultâneas/)
+   nodes.station.value='0'
+   await nodes.reloadData.onclick()
+   assert.equal(nodes.failureTime.hidden,true)
+   assert.equal(nodes.failureInfo.hidden,true)
+   nodes.station.value='1'
+   logs.failure_time={seconds:0}
+   await nodes.reloadData.onclick()
+   assert.equal(nodes.failureDuration.textContent,'00:00:00')
    if(viewer)assert.equal(nodes.auditTab.onclick,undefined)
    else{
     nodes.action.value='Limites'
     await nodes.auditTab.onclick()
+    assert.equal(nodes.failureTime.hidden,true)
     assert.match(calls.at(-1),/api\/audit.*action=Limites/)
     assert.equal(nodes.radioLegend.hidden,true)
     assert.match(nodes.records.html,/&lt;teste&gt; · -35 → -32 dBr/)
     assert.match(nodes.records.html,/192.0.2.5/)
     assert.match(nodes.records.html,/Sessão · abcdefghi/)
     await nodes.radioTab.onclick()
+    assert.equal(nodes.failureTime.hidden,false)
     assert.equal(nodes.radioLegend.hidden,false)
     assert.match(nodes.records.html,/Duração · 00:00:15/)
    }
@@ -178,11 +201,17 @@ function verifyChrome(){
      const incidents=['active','recent','resolved'].map((state,i)=>({key:['audio','rf','pilot'][i],state,label:'Falha',since:'10:10:10',seconds:10}))
      if(url==='/state')return {box:{ready:true,version:'0.1.1',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,ram_pct:38.6,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
      if(url.startsWith('/api/audit'))return {live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Expiração',result:'Sucesso',detail:'15 minutos de inatividade',ref:'01ab23cd45ef67ab'}]}
-     if(url.startsWith('/api/logs'))return {live:true,stations,count:1,rows:[[1800000100,1,'rf','alert','RF baixa']]}
+     if(url.startsWith('/api/logs'))return {live:true,stations,count:1,failure_time:{seconds:87},rows:[[1800000100,1,'rf','alert','RF baixa']]}
      return {live:true,stations,station:1,start:1800000000,end:1800003540,step:1,rows:[[0,...Array(7).fill([-40,-30,-20]).flat()]],system:[['cpu',1,1,2,3],['ram',1,31,33.5,34],['card',1,15,15,15]],heat:[['cpu',1,61000,63100,1800000080]]}
     }})
     window.addEventListener('error',e=>document.body.dataset.problem=e.message)
-    if('${page}'==='/logs'&&!${viewer})setTimeout(()=>document.getElementById('auditTab').click(),120)
+    const auditTest=!${viewer}&&innerWidth>700
+    if('${page}'==='/logs')setTimeout(()=>{
+     const station=document.getElementById('station')
+     station.value='1'
+     station.dispatchEvent(new Event('change'))
+     if(auditTest)setTimeout(()=>document.getElementById('auditTab').click(),50)
+    },100)
     setTimeout(()=>{
      const q=sel=>document.querySelectorAll(sel).length
      const route='${page}'
@@ -190,7 +219,9 @@ function verifyChrome(){
      const metricsOK=strip.offsetWidth>0&&strip.textContent.includes('60,0 °C')&&strip.textContent.includes('100,0%')&&strip.textContent.includes('38,6%')&&strip.textContent.includes('37,5%')
      const ok=route==='/'?metricsOK&&q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
        route==='/logs'?q('#records .logrow')===1&&q('#station option')===3&&
-        (${viewer}?document.getElementById('logTabs').hidden:document.getElementById('records').textContent.includes('Expiração')):
+        (!${viewer}||document.getElementById('logTabs').hidden)&&
+        (auditTest?document.getElementById('records').textContent.includes('Expiração')&&document.getElementById('failureTime').hidden:
+         document.getElementById('failureTime').offsetWidth>0&&document.getElementById('failureDuration').textContent==='00:01:27'):
        q('canvas')===11&&document.querySelector('canvas').width>100&&q('#station option')===2
      const restricted=['#configLink','#updatesLink','.savebar'].every(sel=>getComputedStyle(document.querySelector(sel)).display==='none')
      const accessOk=restricted===${viewer}&&(route!=='/'||q('.range')===(${viewer}?0:8))
