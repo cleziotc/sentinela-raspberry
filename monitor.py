@@ -121,7 +121,7 @@ def validate(rows):
 
 
 def stamp(epoch=None):
-    return dt.datetime.fromtimestamp(time.time() if epoch is None else epoch).strftime('%d/%m %H:%M:%S')
+    return dt.datetime.fromtimestamp(time.time() if epoch is None else epoch, BRASILIA).strftime('%d/%m %H:%M:%S')
 
 
 def unit(k):

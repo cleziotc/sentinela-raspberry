@@ -20,7 +20,7 @@ class Timing(unittest.TestCase):
         config = json.loads(Path('tests/dupla.json').read_text())
         self.app = monitor.Monitor(config,self.messages.append,True,history=self.archive)
         self.channel = self.app.channels[1]
-        self.start = dt.datetime(2026,12,25,6,25,18).timestamp()
+        self.start = dt.datetime(2026,12,25,6,25,18,tzinfo=monitor.BRASILIA).timestamp()
         self.t = 0
         for name,base in [('time.time',lambda:self.start),('time.monotonic',lambda:1000)]:
             clock = patch(name,side_effect=lambda base=base:base()+self.t)
@@ -101,7 +101,7 @@ class Timing(unittest.TestCase):
         self.assertEqual(self.messages[-1].graphic['duration'],'00:00:15')
 
     def test_midnight_and_overlapping_metrics(self):
-        self.start = dt.datetime(2026,12,25,23,59,54).timestamp()
+        self.start = dt.datetime(2026,12,25,23,59,54,tzinfo=monitor.BRASILIA).timestamp()
         self.feed(12,pilot=-40,rds=-60)
         self.feed(2)
         self.assertEqual([g.graphic['trigger'] for g in self.messages[:2]],
