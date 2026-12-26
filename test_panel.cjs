@@ -77,7 +77,7 @@ async function adminTest(path){
  const ports=Array.from({length:4},(_,i)=>({port:'123456789abc:'+(i+1),path:'1-'+(i+1)}))
  const rows=JSON.parse(fs.readFileSync('presets.json')).map((r,i)=>({...r,enabled:true,port:ports[i].port,agc:false,ppm:0,window:1}))
  rows[0].name='<img src=x>'
- const state={indicator:{label:'Ethernet OK - RF indisponível',level:'bad'},rows,box:{ready:true,version:'0.3.0-alpha.3'},channels:[{m:{rf:-24,rds:-38,rds_raw:-120,rds_floor:-55,clip:0},at:'agora'},{error:'USB'}]}
+ const state={indicator:{label:'Ethernet OK - RF indisponível',level:'bad'},rows,box:{ready:true,version:'0.3.0-alpha.3',update_tag:'v0.3.0'},channels:[{m:{rf:-24,rds:-38,rds_raw:-120,rds_floor:-55,clip:0},at:'agora'},{error:'USB'}]}
  state.channels.push({}, {})
  const bot={enabled:true,owner:'123',chat:'123',configured:true}
  const bots=[bot,...[2,3,4].map(bot_id=>({bot_id,enabled:false,configured:false,owner:'',chat:'',stations:[]}))]
@@ -96,6 +96,9 @@ async function adminTest(path){
  assert.equal(ui.fatal.textContent,'')
  assert.equal(ui.mode.textContent,state.indicator.label)
  assert.equal(ui.mode.className,'badge bad')
+ assert.equal(ui.releaseTag.textContent,'v0.3.0')
+ assert.equal(ui.releaseNotice.hidden,false)
+ if(path==='/configuracoes')assert.equal(ui.releaseLink.hidden,false)
  if(path==='/configuracoes'){
   assert.equal(ui.hdmiSteps.hidden,false)
   assert.match(ui.hdmiDetail.textContent,/card1-HDMI-A-1/)
@@ -256,9 +259,10 @@ async function adminTest(path){
   assert.equal(ui.cardCapacity.textContent,'')
   assert.equal(ui.notes.textContent,u.notes);assert.equal(ui.history.children.length,1)
   assert.equal(ui.install.disabled,false);assert.equal(ui.rollback.disabled,false)
-  await ui.install.onclick();assert.equal(calls[0][0],'/update/install')
+  await ui.install.onclick();assert.deepEqual(calls[0],['/update/install',{version:u.latest}])
   ctx.updates({...u,version:'0.3.0',available:false},state)
   assert.equal(ui.phase.textContent,'Atualizado');assert(ui.install.disabled)
+  assert.equal(ui.releaseNotice.hidden,true)
   ctx.updates({...u,latest:null,available:false,message:'HTTP 404.'},state)
   assert.match(ui.operation.textContent,/404/);assert.equal(ui.github,undefined)
   assert.equal(ui.phase.textContent,'Confira o aviso')

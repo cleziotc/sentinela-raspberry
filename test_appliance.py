@@ -96,6 +96,75 @@ class Panel(unittest.TestCase):
                 box.request('install')
 
 
+class ReleaseNotice(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.status = self.root/'update.json'
+        self.check = self.root/'check'
+        paths = patch.multiple(appliance,REQUESTS=self.root,STATUS=self.status,VERSION='0.1.9')
+        paths.start()
+        self.addCleanup(paths.stop)
+        self.box = appliance.Appliance('eth0',8443)
+        self.box.next_check = 60
+
+    def poll(self, tick):
+        with patch('appliance.time.monotonic',return_value=tick), patch('appliance.time.time',return_value=1700000000+tick):
+            self.box.poll_release()
+
+    def test_scheduler_shared_by_all_screens(self):
+        self.poll(61)
+        self.assertFalse(self.check.exists())
+        self.box.ready = True
+        self.poll(59)
+        self.assertFalse(self.check.exists())
+        self.poll(60)
+        self.assertEqual(list(self.root.iterdir()),[self.check])
+        self.check.unlink()
+        self.status.write_text(json.dumps(dict(available=True,latest='v0.1.10',checked=1700000061,
+                                               notes='Privado',history=[],access=True)))
+        self.poll(63)
+        for display in (True,False):
+            state = self.box.info(display)
+            self.assertEqual(state['update_tag'],'v0.1.10')
+            self.assertTrue({'access','notes','history'}.isdisjoint(state))
+        self.poll(60+6*3600)
+        self.assertFalse(self.check.exists())
+        self.poll(61+6*3600)
+        self.assertTrue(self.check.exists())
+
+    def test_busy_and_retry_after_outage(self):
+        self.box.ready = True
+        self.status.write_text('{"busy":true}')
+        self.poll(90)
+        self.assertFalse(self.check.exists())
+        self.status.write_text('{"message":"Sem acesso"}')
+        self.poll(93)
+        self.assertTrue(self.check.exists())
+        self.check.unlink()
+        self.status.write_text('{')
+        self.poll(120)
+        self.assertIsNone(self.box.update_tag)
+        self.assertFalse(self.check.exists())
+        self.poll(93+3600)
+        self.assertTrue(self.check.exists())
+
+    def test_pending_action_has_priority(self):
+        self.box.ready = True
+        self.box.request('rollback')
+        self.poll(70)
+        self.assertFalse(self.check.exists())
+
+    def test_version_comparison_and_notice_removal(self):
+        for tag,available,expected in [('v0.1.10',True,'v0.1.10'),('v0.1.9',True,None),
+                                       ('v0.1.8',True,None),('v1.0.0',False,None),
+                                       ('v0.2.0-beta',True,None),('<img>',True,None)]:
+            self.status.write_text(json.dumps(dict(latest=tag,available=available)))
+            self.poll(10)
+            self.assertEqual(self.box.update_tag,expected)
+
+
 class Updates(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory()

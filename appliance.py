@@ -18,6 +18,30 @@ VERSION = Path(__file__).with_name('VERSION').read_text().strip()
 REQUESTS = Path('/run/monitor-rf')
 STATUS = Path('/opt/monitor-rf/update.json')
 ACTIONS = ('check', 'install', 'rollback')
+CHECK_INTERVAL = 6 * 3600
+CHECK_RETRY = 3600
+
+
+def release_notice(status):
+    # A consulta pode ter sido feita antes da instalação ou da reversão.
+    tag = status.get('latest')
+    if (status.get('available') is not True or not isinstance(tag,str)
+            or not re.fullmatch(r'v(?:0|[1-9][0-9]{0,5})(?:[.](?:0|[1-9][0-9]{0,5})){2}',tag)):
+        return None
+    installed,sep,_ = VERSION.partition('-')
+    target = tuple(map(int,tag[1:].split('.')))
+    current = tuple(map(int,installed.split('.')))
+    return tag if target > current or (target == current and sep) else None
+
+
+def update_status():
+    try:
+        data = json.loads(STATUS.read_text())
+        if isinstance(data,dict):
+            return data
+    except (OSError,ValueError):
+        pass
+    return {'message':'Nenhuma consulta realizada.'}
 
 
 def sd_device(path, sysdev=Path('/sys/dev/block')):
@@ -406,19 +430,19 @@ class Appliance:
         self.resources = Resources(data_dir or Path.home())
         self.last_frame = None
         self.thermal = Temperatures(Path.home() / "thermal.sqlite")
+        self.update_lock = threading.Lock()
+        self.update_tag = None
+        self.next_check = time.monotonic()+60
         self.ready = False
 
     def info(self, display):
         state = dict(version=VERSION, ip=self.ip, port=self.port, ready=self.ready,
                      interface=self.iface, display=display, thermal=self.thermal.info(),
-                     resources=self.resources.info())
+                     resources=self.resources.info(), update_tag=self.update_tag)
         return state
 
     def update_info(self):
-        try:
-            data = json.loads(STATUS.read_text())
-        except (OSError, ValueError):
-            data = {'message':'Nenhuma consulta realizada.'}
+        data = update_status()
         data.pop('access', None)
         for key in ('message', 'notes'):
             if key in data:
@@ -432,12 +456,43 @@ class Appliance:
         pending = any((REQUESTS/k).exists() for k in ACTIONS)
         return dict(data, version=VERSION, previous=previous, busy=pending or data.get('busy',False))
 
-    def request(self, action):
+    def request(self, action, expected=None):
         if action not in ACTIONS:
             raise ValueError('Ação inválida')
-        if any((REQUESTS/k).exists() for k in ACTIONS):
-            raise FileExistsError()
-        (REQUESTS/action).touch(mode=0o600, exist_ok=False)
+        with self.update_lock:
+            if any((REQUESTS/k).exists() for k in ACTIONS):
+                raise FileExistsError()
+            # Se a consulta mudou desde a confirmação, pedir uma nova revisão.
+            if action=='install' and (not expected or expected!=release_notice(update_status())):
+                raise FileExistsError()
+            (REQUESTS/action).touch(mode=0o600, exist_ok=False)
+
+    def poll_release(self):
+        # Apenas o serviço de atualização consulta a rede. As telas leem o cache.
+        data = update_status()
+        now, tick = time.time(), time.monotonic()
+        if data.get('busy'):
+            # O serviço de atualização tem limite de cinco minutos.
+            try:
+                if now-STATUS.stat().st_mtime < 300:
+                    return
+            except OSError:
+                return
+        else:
+            self.update_tag = release_notice(data)
+        if not self.ready or tick < self.next_check:
+            return
+        checked = data.get('checked')
+        if (data.get('latest') and isinstance(checked,(int,float))
+                and 0 <= now-checked < CHECK_INTERVAL):
+            return
+        try:
+            self.request('check')
+        except FileExistsError:
+            return
+        except OSError as exc:
+            print('Verificação automática indisponível',type(exc).__name__,flush=True)
+        self.next_check = tick+CHECK_RETRY
 
     def watch(self, panel, context):
         server = None
@@ -459,6 +514,7 @@ class Appliance:
                         self.ready = True
                     except OSError as exc:
                         print('Painel Ethernet indisponível', type(exc).__name__, flush=True)
+            self.poll_release()
             time.sleep(3)
 
 

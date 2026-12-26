@@ -44,6 +44,10 @@ html[data-display=on] nav,html[data-api=off] nav{display:none}
 .network #lan{font:500 13px ui-monospace,monospace;color:#b3c8de}
 .network #version{border-left:1px solid #324457;padding-left:10px;font-variant-numeric:tabular-nums}
 .network #version:empty{display:none}
+#releaseNotice{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:12px 0 0;padding:9px 13px;border:1px solid #305473;background:#112a41;color:#bcdeff;border-radius:10px;font-size:14px}
+#releaseNotice svg{width:18px;height:18px;stroke:#86c7ff;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+#releaseTag{color:#fff;font-variant-numeric:tabular-nums}
+#releaseLink{margin-left:auto;color:#96d2ff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .network #mode{display:inline-flex;align-items:center;gap:7px;text-transform:none;letter-spacing:.1px;font-size:12px;background:#17293a}
 .network #mode:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
 .network #mode.ok{background:#11342f;color:#68e9bf}.network #mode.bad{color:#ff8996}
@@ -137,6 +141,11 @@ html[data-viewer=on] #setupLink a{display:none}
  <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
 </header>
 <nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+<div id="releaseNotice" role="status" hidden>
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+ <span>Atualização disponível <b id="releaseTag"></b></span>
+ <a id="releaseLink" href="/atualizacoes" hidden>Ver atualização</a>
+</div>
 
 <div id="monitor">
 <div class="row" id="summary"><div><h1>Monitor de transmissão</h1><p id="lead">Aguardando leituras</p></div>
@@ -278,6 +287,10 @@ function boxInfo(box){
  if(currentVersion&&currentVersion!==box.version){location.reload();return}
  currentVersion=box.version
  $('version').textContent='v'+box.version
+ const tag=box.update_tag||''
+ if($('releaseTag').textContent!==tag)$('releaseTag').textContent=tag
+ $('releaseLink').hidden=readOnly||!tag
+ $('releaseNotice').hidden=!tag
  showSystem(box)
  if(subpage&&location.pathname==='/analiticos')temperatures(box.thermal)
  $('lan').hidden=false
@@ -685,7 +698,12 @@ function hdLayout(data){
  }
  const GOLD_UI='#ffc364'
  let s=R(0,0,1920,1080,bg)+group(40,43,waves(mint))+T(94,54,'FM Sentinela',30,white,700,'start',-.8)
- s+=R(322,25,1,37,border)+T(351,52,'Monitor de transmissão',26,white,700,'start',-.65)
+ s+=R(322,25,1,37,border)
+ if(box.update_tag){
+  const notice='Atualização disponível · '+box.update_tag
+  s+=R(348,20,450,46,'#112a41',10,'#305473')+
+    id('tvUpdate',T(573,51,notice,Math.min(22,690/notice.length),blue,700,'middle'))
+ }else s+=T(351,52,'Monitor de transmissão',26,white,700,'start',-.65)
  const indicator=data.indicator
  const ready=box.ready&&box.ip
  s+=M(1316,52,ready?'https://'+box.ip+':'+box.port:box.ip?box.ip+' · painel indisponível':'Aguardando endereço IP',22,ready?mint:'#ffc364',700,'end')
@@ -721,7 +739,7 @@ function startHDMI(){
   const {channels,box,rows}=data
   if(currentVersion&&currentVersion!==box.version){location.reload();return}
   currentVersion=box.version
-  const signature=JSON.stringify([box.ip,box.ready,box.port,data.indicator,rows,channels.map(c=>[
+  const signature=JSON.stringify([box.ip,box.ready,box.port,box.update_tag,data.indicator,rows,channels.map(c=>[
    !!c.m,Object.values(c.below).some(Boolean),c.incidents.map(({seconds,...e})=>e)])])
   if(signature!==layout){
    screen.innerHTML=hdLayout(data)

@@ -2080,7 +2080,17 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403,b'{}')
             if box and self.path.startswith('/update/'):
                 try:
-                    box.request(self.path[len('/update/'):])
+                    action = self.path[len('/update/'):]
+                    if action == 'install':
+                        n = int(self.headers.get('Content-Length',0))
+                        if not 0 < n <= 128:
+                            raise ValueError()
+                        body = json.loads(self.rfile.read(n))
+                        if not isinstance(body,dict):
+                            raise ValueError()
+                        box.request(action, body.get('version'))
+                    else:
+                        box.request(action)
                 except ValueError:
                     return self.reply(400,b'{}')
                 except OSError:

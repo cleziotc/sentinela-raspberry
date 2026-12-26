@@ -261,6 +261,16 @@ class Settings(unittest.TestCase):
         get('/telegram',dict(cfg,enabled=False,token=''))
         get('/telegram/test',{},status=400)
 
+    def test_install_requires_confirmed_release(self):
+        with patch.object(appliance,'REQUESTS',self.root), patch.object(appliance,'STATUS',self.root/'update.json'):
+            get = self.server()
+            appliance.STATUS.write_text(json.dumps(dict(latest='v1.2.4',available=True)))
+            get('/update/install',{},409)
+            get('/update/install',dict(version='v1.2.3'),409)
+            self.assertFalse((self.root/'install').exists())
+            get('/update/install',dict(version='v1.2.4'),202)
+            self.assertTrue((self.root/'install').exists())
+
     def test_updates(self):
         (self.root/'current').mkdir()
         (self.root/'current/VERSION').write_text('0.3.0-alpha.3')

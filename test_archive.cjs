@@ -41,6 +41,13 @@ async function test(pathname,viewer=false){
  vm.runInNewContext(html.split('<script>')[1].split('</script>')[0],ctx)
  await new Promise(done=>setImmediate(done))
  assert.equal(nodes.mode.textContent,'Ethernet OK - RF OK')
+ assert.equal(nodes.releaseNotice.hidden,true)
+ ctx.boxInfo({...state.box,update_tag:'v0.4.1'})
+ assert.equal(nodes.releaseNotice.hidden,false)
+ assert.equal(nodes.releaseTag.textContent,'v0.4.1')
+ assert.equal(nodes.releaseLink.hidden,viewer)
+ ctx.boxInfo(state.box)
+ assert.equal(nodes.releaseNotice.hidden,true)
  if(pathname==='/'){
   assert.equal(nodes.sysTempValue.textContent,'53,5 °C')
   assert.equal(nodes.sysRamValue.textContent,'38,6%')
@@ -199,7 +206,7 @@ function verifyChrome(){
      const stations=[[1,1,'Classic Pan',88.3],[2,2,'Jovem Pan',91.1]]
      const rows=${fs.readFileSync('tests/dupla.json','utf8')}
      const incidents=['active','recent','resolved'].map((state,i)=>({key:['audio','rf','pilot'][i],state,label:'Falha',since:'10:10:10',seconds:10}))
-     if(url==='/state')return {box:{ready:true,version:'0.1.1',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,ram_pct:38.6,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
+     if(url==='/state')return {box:{ready:true,version:'0.1.1',update_tag:'v0.1.10',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,ram_pct:38.6,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
      if(url.startsWith('/api/audit'))return {live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Expiração',result:'Sucesso',detail:'15 minutos de inatividade',ref:'01ab23cd45ef67ab'}]}
      if(url.startsWith('/api/logs'))return {live:true,stations,count:1,failure_time:{seconds:87},rows:[[1800000100,1,'rf','alert','RF baixa']]}
      return {live:true,stations,station:1,start:1800000000,end:1800003540,step:1,rows:[[0,...Array(7).fill([-40,-30,-20]).flat()]],system:[['cpu',1,1,2,3],['ram',1,31,33.5,34],['card',1,15,15,15]],heat:[['cpu',1,61000,63100,1800000080]]}
@@ -226,7 +233,10 @@ function verifyChrome(){
      const restricted=['#configLink','#updatesLink','.savebar'].every(sel=>getComputedStyle(document.querySelector(sel)).display==='none')
      const accessOk=restricted===${viewer}&&(route!=='/'||q('.range')===(${viewer}?0:8))
      const logout=document.querySelector('#logout')
-     const withSession=logout.offsetWidth>0&&logout.getBoundingClientRect().right<=innerWidth&&document.getElementById('idleNote').hidden
+     const notice=document.getElementById('releaseNotice')
+     const link=document.getElementById('releaseLink')
+     const notified=notice.offsetWidth>0&&notice.textContent.includes('v0.1.10')&&link.hidden===${viewer}
+     const withSession=notified&&logout.offsetWidth>0&&logout.getBoundingClientRect().right<=innerWidth&&document.getElementById('idleNote').hidden
      document.body.dataset.result=String(ok&&withSession&&accessOk&&!document.body.dataset.problem&&document.documentElement.scrollWidth<=innerWidth+1)
     },300)
    </script>`

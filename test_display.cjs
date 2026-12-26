@@ -51,6 +51,17 @@ async function run(){
  assert.match(nodes.tvheat.html,/21,5%/)
  assert.equal(nodes.elapsed0audio.textContent,'00:00:42')
  assert.equal(main.html,first)
+ box.update_tag='v0.3.10'
+ await poll()
+ assert.match(main.html,/Atualização disponível · v0.3.10/)
+ assert.match(main.html,/3 ALERTAS/)
+ assert.match(main.html,/192.168.1.101:8443/)
+ assert.doesNotMatch(main.html,/input|button|href=/)
+ box.update_tag=null
+ await poll()
+ assert.doesNotMatch(main.html,/Atualização disponível/)
+ assert.match(main.html,/Monitor de transmissão/)
+ assert.equal(nodes.elapsed0audio.textContent,"00:00:42")
  channels[0].incidents=[]
  channels[0].active={}
  channels[0].m=null
@@ -113,7 +124,7 @@ function browserTest(){
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sentinela-'))
  try{
   const file=path.join(temp,'tv.html')
-  const state=JSON.stringify({box:{...box,resources:{cpu_pct:100,ram_pct:13.8,card_pct:16.4}},channels,rows,indicator})
+  const state=JSON.stringify({box:{...box,update_tag:'v0.1.10',resources:{cpu_pct:100,ram_pct:13.8,card_pct:16.4}},channels,rows,indicator})
   const setup=`<script>
   window.fetch=async()=>({ok:true,json:async()=>(${state})})
   setTimeout(()=>{
@@ -147,7 +158,9 @@ function browserTest(){
     value.textContent=original
     return fallback&&max
    })
-   const ok=fits&&metricsOK&&elapsed.length===10&&pulse.length===6&&getComputedStyle(pulse[0]).animationName==='signal'
+   const notice=document.getElementById('tvUpdate').getBBox()
+   const clear=notice.x>348&&notice.x+notice.width<798
+   const ok=clear&&fits&&metricsOK&&elapsed.length===10&&pulse.length===6&&getComputedStyle(pulse[0]).animationName==='signal'
      && !document.querySelector('input,button,a')&&document.querySelector('#bar0rf').getBBox().width>0
    document.body.setAttribute('data-verified',String(ok))
    if(!ok)document.body.setAttribute('data-diagnostic',[innerWidth,innerHeight,rect?.width,rect?.height,

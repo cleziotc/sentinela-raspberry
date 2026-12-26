@@ -74,6 +74,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#c8d9eb;margi
 .network #lan{font:500 13px ui-monospace,monospace;color:#b3c8de}
 .network #version{border-left:1px solid #324457;padding-left:10px;font-variant-numeric:tabular-nums}
 .network #version:empty{display:none}
+#releaseNotice{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:12px 0 0;padding:9px 13px;border:1px solid #305473;background:#112a41;color:#bcdeff;border-radius:10px;font-size:14px}
+#releaseNotice svg{width:18px;height:18px;stroke:#86c7ff;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:2}
+#releaseTag{color:#fff;font-variant-numeric:tabular-nums}
+#releaseLink{margin-left:auto;color:#96d2ff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .network #mode{display:inline-flex;align-items:center;gap:7px;text-transform:none;letter-spacing:.1px;font-size:12px;background:#17293a}
 .network #mode:before{content:"";background:currentColor;width:7px;height:7px;border-radius:50%}
 .network #mode.ok{background:#11342f;color:#68e9bf}.network #mode.bad{color:#ff8996}
@@ -132,6 +136,11 @@ main nav a{padding:11px 0 12px}
  <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
 </header>
 <nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+<div id="releaseNotice" role="status" hidden>
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+ <span>Atualização disponível <b id="releaseTag"></b></span>
+ <a id="releaseLink" href="/atualizacoes" hidden>Ver atualização</a>
+</div>
 
 <div id="fatal" class="error" role="alert"></div>
 <div id="config" hidden>
@@ -748,6 +757,9 @@ function diagnostics(s){
 const actions=['check','install','rollback']
 function disableActions(){for(const id of actions)$(id).disabled=true}
 function updates(u,s){
+ const tag=u.available&&u.latest&&!u.busy?u.latest:''
+ if($('releaseTag').textContent!==tag)txt('releaseTag',tag)
+ $('releaseNotice').hidden=!tag
  txt('installed','v'+u.version);txt('previous',u.previous?'v'+u.previous:'Nenhuma versão anterior')
  txt('latest',u.latest||'—');txt('published',u.published?'Publicada em '+date(u.published):'Sem publicação confirmada')
  txt('checked',date(u.checked*1000));txt('notes',u.notes||'Clique em “Verificar versões” para consultar as notas.')
@@ -775,8 +787,8 @@ async function execute(id,u){
  if(id!=='check'&&!confirm((id==='rollback'?'Voltar para v'+u.previous:'Instalar '+u.latest)+'? A recepção será interrompida durante o reinício.'))return
  changing=true;epoch++;clearTimeout(timer);disableActions()
  txt('operation','Enviando solicitação…')
- try{await request('/update/'+id,{})}
- catch(e){alert('Não foi possível confirmar a solicitação. Confira o histórico antes de tentar novamente.')}
+ try{await request('/update/'+id,id==='install'?{version:u.latest}:{})}
+ catch(e){alert('Não foi possível confirmar a solicitação. Confira a versão e o histórico antes de tentar novamente.')}
  finally{changing=false;poll()}
 }
 async function poll(){
@@ -794,6 +806,9 @@ async function poll(){
   if(version&&version!==s.box?.version){location.replace('/');return}
   version=s.box?.version;txt('version',version?'v'+version:'Bancada')
   if(settings){
+   const tag=s.box?.update_tag||''
+   if($('releaseTag').textContent!==tag)txt('releaseTag',tag)
+   $('releaseLink').hidden=$('releaseNotice').hidden=!tag
    if(!config)await init()
    diagnostics(s)
    if(Date.now()>=nextCardRead)readCard()
