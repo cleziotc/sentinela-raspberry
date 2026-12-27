@@ -744,6 +744,12 @@ class Monitor:
                 now = time.monotonic()
                 for view, channel in zip(channels, self.channels):
                     view['incidents'] = channel.incidents.visible(now)
+                    for item in view['incidents']:
+                        if item['state']=='active' and isinstance(self.bot,Bots):
+                            ident = channel.incidents.rows[item['key']]['event_id']
+                            marks = self.bot.marks(ident)
+                            if marks:
+                                item['marks'] = marks
             return copy.deepcopy(dict(live=self.live, rows=self.rows,
                                       log=[] if display or web else self.log, channels=channels))
 
@@ -988,6 +994,7 @@ class Queue:
             db.execute('''CREATE TABLE IF NOT EXISTS notified(
                 event_id TEXT PRIMARY KEY, label TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0)''')
             db.execute('CREATE TABLE IF NOT EXISTS daily_report(id INTEGER PRIMARY KEY, day TEXT)')
+            self.rem = Reminders(db)
             self.last_day = db.execute("SELECT coalesce(max(day),'') FROM daily_report").fetchone()[0]
 
     def put(self, body, report_day=None, allowed=None):
@@ -1052,6 +1059,8 @@ class Queue:
         with sqlite3.connect(self.path) as db:
             db.execute('DELETE FROM outbox WHERE report_day IS NULL')
             db.execute('DELETE FROM notified')
+            db.execute('DELETE FROM reminders')
+            self.rem = Reminders(db)
 
     def flush(self, send, alerts=True, reports=True, allowed=None):
         with sqlite3.connect(self.path) as db:
@@ -1438,10 +1447,153 @@ def permitted(cfg, body):
     return alert_category(graphic) in keys
 
 
+def reminder_rules(cfg):
+    saved = cfg.get('reminders', {})
+    return {str(n): dict(enabled=False, types=[], interval=3, ack=True, pause=True,
+                         resume=30, group=True, pin=False) | saved.get(str(n), {})
+            for n in CHANNELS}
+
+
+def configure_reminders(req, old, cfg):
+    technicians = req.pop('technicians', old.get('technicians', []))
+    if (not isinstance(technicians,list) or len(technicians)>32 or
+            any(not isinstance(x,str) or not re.fullmatch('[1-9][0-9]{0,15}',x) for x in technicians)):
+        raise BotSelectionError('Use até 32 IDs numéricos de técnicos do Telegram.')
+    if technicians:
+        cfg['technicians'] = list(dict.fromkeys(technicians))
+    if 'reminders' not in req and 'reminders' not in old:
+        return
+    rules = req.pop('reminders', old.get('reminders'))
+    if not isinstance(rules,dict) or set(rules)!=set(reminder_rules({})):
+        raise BotSelectionError('Confira a persistência das quatro emissoras.')
+    filters = alert_types(cfg)
+    for slot,rule in rules.items():
+        if (not isinstance(rule,dict) or set(rule)!=set(reminder_rules({})[slot])
+                or any(type(rule[k]) is not bool for k in ('enabled','ack','pause','group','pin'))
+                or type(rule['interval']) is not int or not 1<=rule['interval']<=1440
+                or type(rule['resume']) is not int or not 0<=rule['resume']<=1440
+                or not isinstance(rule['types'],list) or len(rule['types'])>len(ALERT_TYPES)
+                or any(k not in filters[slot] for k in rule['types'])
+                or len(set(rule['types']))!=len(rule['types'])
+                or (rule['enabled'] and not rule['types'])):
+            raise BotSelectionError(f'Canal {slot} · confira os tipos persistentes e os minutos.')
+    cfg['reminders'] = copy.deepcopy(rules)
+
+
+def incident_snapshot(monitor):
+    # Não manter a trava de aquisição durante acesso à fila, auditoria ou rede.
+    cases = {}
+    with monitor.lock:
+        for ch in monitor.channels:
+            if not ch.p['enabled']:
+                continue
+            for key,row in ch.incidents.rows.items():
+                if row['end'] is not None:
+                    continue
+                blocked = (row['pending'] is not None or not ch.at
+                           or (key!='sdr' and ch.error)
+                           or (key not in ('rf','sdr') and ('rf' in ch.active or ch.below['rf'])))
+                cases[row['event_id']] = dict(slot=ch.slot, title=station_title(ch.p),
+                    port=ch.p['port'], key=key, label=row['label'], epoch=row['epoch'],
+                    trigger=row['trigger'], blocked=bool(blocked))
+    return cases
+
+
+def reminder_keyboard(rule, token, muted=False):
+    def button(text, action):
+        return dict(text=text, callback_data='fm:'+token+':'+action)
+    rows = []
+    if muted:
+        rows.append([button('🔔 Reativar notificações','on')])
+    else:
+        if rule['ack']:
+            rows.append([button('✅ Estou ciente','ack')])
+        if rule['pause']:
+            rows.append([button(f'🔕 {minutes} min',str(minutes)) for minutes in (15,30,60)])
+    rows.append([button('📊 Consultar status','status')])
+    return dict(inline_keyboard=rows)
+
+
+def reminder_summary(cases, ids, now):
+    return '\n'.join('• '+ALERT_TYPES[alert_category(cases[i])]+' · '+
+                     duration(max(0,int(now-cases[i]['epoch']))) for i in ids)
+
+
+class Reminders:
+    """Um registro compacto por destino na própria fila. Nunca enfileira repetições."""
+    def __init__(self, db):
+        db.execute('CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY, data TEXT)')
+        row = db.execute('SELECT data FROM reminders WHERE id=1').fetchone()
+        self.saved = row[0] if row else ''
+        self.data = json.loads(self.saved) if row else dict(events={},cards={},pins=[])
+        self.busy = False
+
+    def save(self, q):
+        value = json.dumps(self.data,sort_keys=True,separators=(',',':'))
+        if value==self.saved or (not self.saved and not any(self.data.values())):
+            return
+        with sqlite3.connect(q.path) as db:
+            db.execute('INSERT OR REPLACE INTO reminders VALUES(1,?)',(value,))
+        self.saved = value
+
+    def sync(self, q, cfg, cases, now):
+        events, cards = self.data['events'], self.data['cards']
+        selected, rules = selection(cfg), reminder_rules(cfg)
+        for ident in list(events):
+            c = cases.get(ident)
+            if (not c or c['slot'] not in selected or not rules[str(c['slot'])]['enabled']
+                    or alert_category(c) not in rules[str(c['slot'])]['types']
+                    or c['title']!=events[ident]['title'] or c['port']!=events[ident]['port']):
+                del events[ident]
+        for ident,c in cases.items():
+            rule = rules[str(c['slot'])]
+            if (c['slot'] not in selected or not rule['enabled']
+                    or alert_category(c) not in rule['types']):
+                continue
+            e = events.get(ident)
+            if not e:
+                # O alerta inicial já saiu da fila? Nenhum lembrete avulso.
+                with sqlite3.connect(q.path) as db:
+                    if not db.execute('SELECT 1 FROM notified WHERE event_id=? AND closed=0',
+                                      (ident,)).fetchone():
+                        continue
+                    if db.execute('SELECT 1 FROM outbox WHERE report_day IS NULL LIMIT 1').fetchone():
+                        continue
+                e = events[ident] = dict(c, last=c['trigger'] or c['epoch'], seq=0, mute='', until=0)
+            if alert_category(e)!=alert_category(c):
+                e.update(mute='',until=0,token=None)
+            if e['mute'] and (not rule[e['mute']] or 0<e['until']<=now):
+                e.update(mute='',until=0,token=None,last=now-60*rule['interval'])
+            e.update(label=c['label'])
+        for token,card in list(cards.items()):
+            before = list(card['ids'])
+            card['ids'] = [i for i in card['ids'] if i in events and
+                           events[i].get('token')==token and bool(events[i]['mute'])==card['muted']]
+            if card.get('pinned') and (before!=card['ids'] or not rules[str(card['slot'])]['pin']
+                                       or any(cases[i]['blocked'] for i in card['ids'])):
+                self.data['pins'].append(card['mid'])
+                card['pinned'] = False
+            if not card['ids']:
+                del cards[token]
+        self.save(q)
+        batches = {}
+        for ident,e in events.items():
+            rule = rules[str(e['slot'])]
+            if not e['mute'] and not cases[ident]['blocked']:
+                group = (e['slot'], '' if rule['group'] else ident)
+                batches.setdefault(group,[]).append(ident)
+        for (slot,_),ids in batches.items():
+            rule = rules[str(slot)]
+            if any(now >= events[i]['last']+60*rule['interval'] for i in ids):
+                return rule,ids
+        return None
+
+
 class Bot:
     """Um leitor de comandos e uma fila persistente por destinatário."""
     def __init__(self, folder, token='', owner='', number=1):
         self.folder = folder
+        self.monitor = None
         self.number = number
         self.path = folder/('telegram.json' if number==1 else f'telegram-{number}.json')
         self.lock = threading.Lock()
@@ -1461,7 +1613,8 @@ class Bot:
 
     def public(self):
         c = self.config
-        return dict(bot_id=self.number, alert_types=alert_types(c), owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
+        return dict(bot_id=self.number, reminders=reminder_rules(c), technicians=c.get('technicians',[]),
+                    alert_types=alert_types(c), owner=c['owner'], chat=c['chat'], enabled=c['enabled'],
                     stations=list(selection(c)) if c['token'] or 'stations' in c else [],
                     daily_enabled=c.get('daily_enabled',False), routes=routes(c),
                     daily_time=c.get('daily_time',DEFAULT_DAILY_TIME),
@@ -1479,6 +1632,7 @@ class Bot:
                 or len(set(selected))!=len(selected) or (req.get('enabled') and not selected)):
             raise BotSelectionError('Selecione pelo menos uma emissora para ativar o bot.')
         filters = validate_alert_types(req.pop('alert_types')) if 'alert_types' in req else old.get('alert_types')
+        options = {k:req.pop(k) for k in ('technicians','reminders') if k in req}
         fields = {'enabled','owner','chat','token'}
         timed = fields | {'daily_enabled','daily_time'}
         if not isinstance(req,dict) or set(req) not in (fields,timed,timed|{'routes'}):
@@ -1502,6 +1656,7 @@ class Bot:
                    daily_enabled=daily and req['enabled'],daily_time=hour)
         if filters is not None:
             cfg['alert_types'] = filters
+        configure_reminders(options,old,cfg)
         if explicit or 'stations' in old:
             cfg['stations'] = sorted(selected)
         if cfg['enabled'] and token:
@@ -1548,6 +1703,7 @@ class Bot:
             # Falha na gravação não deve descartar avisos da configuração anterior.
             write_json(self.path,cfg)
             replaced = old['token'].partition(':')[0]!=token.partition(':')[0]
+            self.retire(old,cfg)
             known = {previous[k]:q for k,q in self.queues.items()}
             known.update({current[k]:q for k,q in queues.items()})
             for dest,q in known.items():
@@ -1567,8 +1723,20 @@ class Bot:
                 event.set()
         return self.public()
 
+    def retire(self,old,cfg):
+        # Desafixar apenas os próprios avisos, mesmo ao trocar o grupo.
+        for key,dest in destinations(old,'alerts').items():
+            if (cfg['token'].partition(':')[0]==old['token'].partition(':')[0]
+                    and destinations(cfg,'alerts').get(key)==dest):
+                continue
+            state = self.queues[key].rem.data
+            ids = state['pins']+[c['mid'] for c in state['cards'].values() if c.get('pinned')]
+            for mid in set(ids):
+                threading.Thread(target=self.change_pin,args=(key,old,dest,mid,False),daemon=True).start()
+
     def unlink(self, cfg):
         # Travas de edição e do bot já adquiridas. Não revalidar tokens pela rede.
+        self.retire(self.config,cfg)
         self.config = cfg
         for q in self.queues.values():
             try:
@@ -1667,6 +1835,192 @@ class Bot:
                        reports=key in destinations(cfg,'reports'),
                        allowed=lambda body:permitted(cfg,body))
 
+    def reminder_audit(self, key, detail, actor='(sistema)', result='Sucesso'):
+        if self.monitor and self.monitor.audit:
+            self.monitor.audit.record(actor,'','Telegram',result,
+                f'Bot {self.number} · {TARGETS[key]} · '+detail)
+
+    def restore(self, monitor):
+        """Recupera apenas ocorrências abertas da mesma sintonia e porta."""
+        self.monitor = monitor
+        for key in destinations(self.config,'alerts'):
+            q = self.queues[key]
+            with sqlite3.connect(q.path) as db:
+                for ident,e in q.rem.data['events'].items():
+                    slot = e['slot']
+                    if slot not in selection(self.config) or slot>len(monitor.channels):
+                        continue
+                    ch = monitor.channels[slot-1]
+                    k = e['key']
+                    if (not ch.p['enabled'] or ch.p['port']!=e['port'] or station_title(ch.p)!=e['title']
+                            or k in ch.incidents.rows or not reminder_rules(self.config)[str(slot)]['enabled']
+                            or not db.execute('SELECT 1 FROM notified WHERE event_id=? AND closed=0',
+                                              (ident,)).fetchone()):
+                        continue
+                    age = max(0,time.time()-e['epoch'])
+                    ch.incidents.begin(k,e['label'],(time.monotonic()-age,e['epoch']),e['trigger'])
+                    ch.incidents.rows[k].update(event_id=ident,timed=k!='sdr')
+                    if k=='sdr':
+                        ch.error = e['label']
+                    else:
+                        ch.active[k] = e['label']
+                    # ch.at continua vazio até a primeira leitura real.
+
+    def tick(self, key):
+        cfg = self.config
+        dest = destinations(cfg,'alerts').get(key)
+        if dest is None:
+            return False
+        q = self.queues.get(key)
+        if not q or not (any(r['enabled'] for r in cfg.get('reminders',{}).values())
+                         or any(q.rem.data.values())):
+            return False
+        rem = q.rem
+        with self.lock:
+            if self.config is not cfg or rem.busy:
+                return True
+            rem.busy = True
+        try:
+            # A fila normal tem prioridade inclusive na volta da internet.
+            for _ in range(20):
+                cases = incident_snapshot(self.monitor)
+                now = time.time()
+                with self.lock:
+                    if self.config is not cfg or self.wake[key].is_set():
+                        break
+                    batch = rem.sync(q,cfg,cases,now)
+                    pins = list(rem.data['pins'])
+                    if not batch and not pins:
+                        break
+                if pins:
+                    for mid in pins:
+                        self.change_pin(key,cfg,dest,mid,False)
+                    with self.lock:
+                        if self.config is not cfg:
+                            break
+                        rem.data['pins'] = rem.data['pins'][len(pins):]
+                        rem.save(q)
+                    continue
+                rule,ids = batch
+                with self.lock:
+                    events = rem.data['events']
+                    if (self.config is not cfg or self.wake[key].is_set()
+                            or any(i not in events or events[i]['mute'] for i in ids)):
+                        break
+                    previous = {i:events[i].get('token') for i in ids}
+                    slot = cases[ids[0]]['slot']
+                    seq = 1+max(events[i]['seq'] for i in ids)
+                title = cases[ids[0]]['title']
+                token = secrets.token_hex(12)
+                text = (f'🚨 NOTIFICAÇÃO PERSISTENTE · {seq}\n📻 {title}\n\n'
+                        +reminder_summary(cases,ids,now)
+                        +f'\n\nPróximo aviso em {rule["interval"]} min se a falha continuar.')
+                msg = tg_api(cfg['token'],'sendMessage',chat_id=dest,text=text,
+                             disable_notification=False,reply_markup=reminder_keyboard(rule,token))
+                mid = msg['message_id']
+                with self.lock:
+                    if self.config is not cfg:
+                        break
+                    # Preservar uma ação ou recuperação ocorrida durante a chamada de rede.
+                    if any(i not in events or events[i].get('token')!=previous[i] for i in ids):
+                        break
+                    cards = rem.data['cards']
+                    cards[token] = dict(ids=ids,slot=slot,mid=mid,muted=False,title=title)
+                    for i in ids:
+                        events[i].update(last=time.time(),seq=seq,token=token)
+                    rem.save(q)
+                self.reminder_audit(key,f'{title} · Lembrete {seq} · '+reminder_summary(cases,ids,now))
+                if rule['pin'] and self.change_pin(key,cfg,dest,mid,True):
+                    with self.lock:
+                        if self.config is cfg and token in cards:
+                            cards[token]['pinned'] = True
+                            rem.save(q)
+                            continue
+                    self.change_pin(key,cfg,dest,mid,False)
+        finally:
+            with self.lock:
+                rem.busy = False
+        return True
+
+    def change_pin(self,key,cfg,dest,mid,pin):
+        try:
+            tg_api(cfg['token'],'pinChatMessage' if pin else 'unpinChatMessage',
+                   chat_id=dest,message_id=mid,**({'disable_notification':True} if pin else {}))
+            return True
+        except (ValueError,OSError):
+            self.reminder_audit(key,('Fixar' if pin else 'Desafixar')+' lembrete · confira permissões',result='Falha')
+            return False
+
+    def callback(self, cfg, query):
+        msg = query.get('message',{})
+        dest = msg.get('chat',{}).get('id')
+        who = query.get('from',{})
+        user = str(who.get('id',''))
+        key = next((k for k,d in destinations(cfg,'alerts').items() if d==dest),None)
+        token, action = '', ''
+        match = re.fullmatch(r'fm:([a-f0-9]{24}):(ack|15|30|60|on|status)',query.get('data',''))
+        if match:
+            token,action = match.groups()
+        answer, edit = 'Aviso expirado. Use a mensagem mais recente.', None
+        authorized = key and (user==cfg['owner'] or (key=='group' and user in cfg.get('technicians',[])))
+        actor = ' '.join((who.get('first_name','')+' '+who.get('last_name','')).split())[:48] or 'Técnico'
+        audit = None
+        if not authorized:
+            answer = 'Somente o proprietário ou um técnico autorizado pode usar este botão.'
+            if key:
+                self.reminder_audit(key,'Ação no lembrete',actor+' · '+user,'Negado')
+        elif match:
+            cases = incident_snapshot(self.monitor)
+            now = time.time()
+            with self.lock:
+                if self.config is not cfg:
+                    return
+                q = self.queues[key]
+                rem = q.rem
+                rem.sync(q,cfg,cases,now)
+                cards, events = rem.data['cards'], rem.data['events']
+                card = cards.get(token)
+                if card and card['mid']==msg.get('message_id'):
+                    rule = reminder_rules(cfg)[str(card['slot'])]
+                    ids = card['ids']
+                    title = card['title']
+                    if not any(not cases[i]['blocked'] for i in ids) and action not in ('on','status'):
+                        answer = 'Aguardando leitura válida.'
+                    elif action=='status':
+                        live = [i for i in events if events[i]['slot']==card['slot'] and not cases[i]['blocked']]
+                        answer = (title+'\n'+(reminder_summary(cases,live,now) or 'Aguardando leitura válida.'))[:190]
+                    elif ((action=='on' and card['muted']) or
+                          (not card['muted'] and ((action=='ack' and rule['ack']) or
+                            (action.isdigit() and rule['pause'])))):
+                        mode = '' if action=='on' else 'ack' if action=='ack' else 'pause'
+                        minutes = int(action) if mode=='pause' else rule['resume'] if mode else 0
+                        until = now+60*minutes if minutes else 0
+                        answer = {'ack':'✅ Ciente','pause':'🔕 Lembretes pausados','':'🔔 Lembretes reativados'}[mode]
+                        if mode:
+                            answer += ' até '+stamp(until) if until else ' até normalizar'
+                        if mode:
+                            ids = [i for i in ids if not cases[i]['blocked']]
+                        new = secrets.token_hex(12)
+                        for i in ids:
+                            events[i].update(mute=mode,until=until,token=new,last=now if not mode else events[i]['last'])
+                        cards[new] = dict(cards.pop(token),ids=ids,muted=bool(mode))
+                        rem.save(q)
+                        self.wake[key].set()
+                        audit = title+' · '+answer+'\n'+reminder_summary(cases,ids,now)
+                        edit = dict(chat_id=dest,message_id=card['mid'],
+                            text=f'{answer}\n{actor} · {stamp(now)}\n📻 {title}\n\n'+reminder_summary(cases,ids,now)
+                                 +'\n\nO monitoramento continua ativo.',
+                            reply_markup=reminder_keyboard(rule,new,bool(mode)))
+        if audit:
+            self.reminder_audit(key,audit,actor+' · '+user)
+        with contextlib.suppress(ValueError,OSError):
+            tg_api(cfg['token'],'answerCallbackQuery',callback_query_id=query['id'],text=answer,show_alert=True)
+        if edit:
+            try:
+                tg_api(cfg['token'],'editMessageText',**edit)
+            except (ValueError,OSError):
+                self.reminder_audit(key,'Falha ao atualizar a mensagem de reconhecimento',result='Falha')
+
     def sender(self, key):
         # Um chat lento ou bloqueado não impede a entrega no outro.
         event = self.wake[key]
@@ -1675,7 +2029,7 @@ class Bot:
             try:
                 if self.flush(key):
                     continue
-                event.wait()
+                event.wait(2 if self.tick(key) else None)
             except Exception as exc:
                 print('Envio pendente',TARGETS[key],type(exc).__name__,flush=True)
                 event.wait(15)
@@ -1693,7 +2047,8 @@ class Bot:
             if token != c['token']:
                 token, offset = c['token'], 0
             try:
-                offset = telegram(monitor, token, int(c['owner']), offset, lambda:self.config is c, selection(c))
+                offset = telegram(monitor, token, int(c['owner']), offset, lambda:self.config is c, selection(c),
+                                  lambda query:self.callback(c,query))
                 if self.config is c:
                     self.message = 'Conectado ao Telegram.'
             except Exception as exc:
@@ -1739,19 +2094,33 @@ class Bots:
             if bot.config['enabled'] and slot in selection(bot.config):
                 bot.emit(notice)
 
+    def marks(self, ident):
+        result = []
+        for bot in self.items:
+            for key,q in bot.queues.items():
+                e = q.rem.data['events'].get(ident)
+                if e and e['mute'] and (not e['until'] or e['until']>time.time()):
+                    result.append(dict(bot=bot.number,target=key,mode=e['mute']))
+        return result
+
     def start(self, monitor):
+        for bot in self.items:
+            bot.restore(monitor)
         for bot in self.items:
             for target in (bot.watch,bot.schedule):
                 threading.Thread(target=target,args=(monitor,),daemon=True).start()
 
 
-def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None):
+def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None, callback=None):
     """Respostas aos comandos vão exclusivamente ao proprietário no privado."""
-    updates = tg_api(token,'getUpdates',offset=offset,timeout=4,allowed_updates=['message'])
+    updates = tg_api(token,'getUpdates',offset=offset,timeout=4,allowed_updates=['message','callback_query'])
     for u in updates:
         if not active():
             break
         offset = u['update_id'] + 1
+        if 'callback_query' in u and callback:
+            callback(u['callback_query'])
+            continue
         msg = u.get('message', {})
         if (msg.get('chat', {}).get('id') == owner and
                 msg.get('from', {}).get('id') == owner and
@@ -1803,6 +2172,18 @@ def bot_detail(a, b):
     lines = []
     if selection(a)!=selection(b):
         lines.append('Canais · '+(', '.join(map(str,selection(b))) or 'nenhum'))
+    if a.get('technicians',[])!=b.get('technicians',[]):
+        lines.append('Técnicos autorizados alterados')
+    prior = reminder_rules(a)
+    for slot,r in reminder_rules(b).items():
+        if prior[slot]!=r:
+            desc = f"a cada {r['interval']} min · "+', '.join(ALERT_TYPES[k] for k in r['types'])
+            if r['enabled']:
+                options = [('ack','ciência'),('pause','pausa'),('group','agrupar'),('pin','fixar')]
+                desc += ' · '+', '.join(label for k,label in options if r[k])
+                if r['ack']:
+                    desc += f" · retorno em {r['resume']} min" if r['resume'] else ' · até normalizar'
+            lines.append(f'Canal {slot} · Persistência '+(desc if r['enabled'] else 'desativada'))
     old_types, new_types = alert_types(a), alert_types(b)
     for slot,keys in new_types.items():
         if keys!=old_types[slot]:

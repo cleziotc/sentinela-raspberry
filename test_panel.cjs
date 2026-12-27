@@ -304,7 +304,7 @@ function scheduleChrome(){
     if(url==='/settings')return {rows:initialRows,ports,bot:savedBot,bots,gains:[14.4],windows:[1],viewers:['teste']}
     if(url==='/viewers')return {viewers:['teste',JSON.parse(opts.body).name]}
     submission=JSON.parse(opts.body)
-    return {...savedBot,stations:submission.stations,alert_types:submission.alert_types,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
+    return {...savedBot,reminders:submission.reminders,technicians:submission.technicians,stations:submission.stations,alert_types:submission.alert_types,routes:submission.routes,daily_enabled:submission.daily_enabled,daily_time:submission.daily_time}
    }})
    setTimeout(()=>{
     const el=id=>document.getElementById(id)
@@ -316,6 +316,10 @@ function scheduleChrome(){
     el('tgStation3').click()
     el('tgType1silence').click()
     el('tgType4clip').click()
+    el('rem1enabled').click()
+    el('repeat1rf').click()
+    el('rem1interval').value='7'
+    el('technicians').value='321, 456'
     el('alerts_private').click()
     el('reports_private').click()
     el('dailyTime').value='17:45'
@@ -331,8 +335,10 @@ function scheduleChrome(){
       &&submission.bot_id===1&&submission.stations.join()==='1,4'
       &&!submission.alert_types[1].includes('silence')&&submission.alert_types[4].includes('silence')
       &&el('typeRow2').hidden&&!el('typeRow4').hidden&&!el('tgType4clip').checked
-      &&document.querySelectorAll('#botTypes fieldset:not([hidden]) input').length===14
-      &&Array.from(document.querySelectorAll('#botTypes fieldset:not([hidden]) label')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)
+      &&document.querySelectorAll('#botTypes fieldset:not([hidden]) input[id^=tgType]').length===14
+      &&submission.reminders[1].interval===7&&submission.reminders[1].types.join()==='rf'
+      &&submission.technicians.join()==='321,456'&&el('repeat1rf').checked&&el('repeat1silence').disabled
+      &&Array.from(document.querySelectorAll('#botTypes fieldset:not([hidden]) label')).filter(node=>!node.closest('[hidden]')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)
       &&document.querySelectorAll('#botPicker button').length===4
       &&document.querySelectorAll('#botStations input').length===4
       &&Array.from(document.querySelectorAll('#botStations label,#botPicker button')).every(node=>node.offsetWidth>0&&node.getBoundingClientRect().right<=innerWidth)

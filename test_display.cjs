@@ -51,6 +51,10 @@ async function run(){
  assert.match(nodes.tvheat.html,/21,5%/)
  assert.equal(nodes.elapsed0audio.textContent,'00:00:42')
  assert.equal(main.html,first)
+ incidents[0].marks=[{bot:1,target:'group',mode:'ack'}]
+ await poll()
+ assert.match(main.html,/ALERTA · CIENTE/)
+ assert.match(main.html,/3 ALERTAS/)
  box.update_tag='v0.3.10'
  await poll()
  assert.match(main.html,/Atualização disponível · v0.3.10/)
@@ -88,6 +92,7 @@ async function run(){
  rows.forEach(r=>r.enabled=true)
  await poll()
  assert.match(main.html,/CANAL 04/)
+ assert.match(main.html,/Ciente · Áudio/)
  assert.match(nodes.val3rf.textContent,/28/)
  assert.equal((main.html.match(/id="bar/g)||[]).length,16)
  rows[1].enabled=false

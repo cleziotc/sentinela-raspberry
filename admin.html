@@ -38,13 +38,21 @@ button.primary{background:#68eac3;color:#0b2530;border-color:transparent}button:
 #botTypes fieldset{border:1px solid #304559;background:#0c1827;padding:12px 14px;border-radius:12px}
 #botTypes legend{padding:0 7px;font-weight:700;font-size:14px;max-width:100%;overflow-wrap:anywhere}
 #botTypes legend small{padding-left:10px;font-weight:500;color:var(--green)}
-.typeList{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.typeList label{display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:550;color:var(--muted);padding:8px 10px;background:#121f30;border:1px solid var(--line);border-radius:8px}
-.typeList label:has(input:checked){color:#e7fff7;border-color:#275651;background:#12302f}
-.typeList input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--green);cursor:pointer}
-@media(max-width:830px){.typeList{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:520px){#botTypes fieldset{padding:10px 8px}.typeList{gap:6px}.typeList label{padding:8px 6px;gap:6px;font-size:12px}}
-@media(max-width:340px){.typeList{grid-template-columns:1fr}}
+
+.rules{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px;margin:12px 0 0}
+.typeList{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px 15px;font-size:14px}
+.typeList b{font-size:12px;color:var(--muted)}
+.typeList input,.flags input{width:18px;height:18px;margin:0;accent-color:var(--green);cursor:pointer;justify-self:center}
+.typeList input:disabled{opacity:.35;cursor:default}
+.repeatOptions{display:grid;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.repeatOptions>label{display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+.repeatOptions small,.flags{grid-column:1/-1}
+.flags label{display:flex;gap:10px;align-items:center;padding:5px 0;cursor:pointer}
+.flags input{flex:none}
+.rules:has(.repeatOptions[hidden]){grid-template-columns:minmax(0,480px)}
+@media(max-width:830px){.rules{grid-template-columns:1fr}}
+@media(max-width:520px){#botTypes fieldset{padding:10px 8px}.typeList{font-size:12px;gap:11px 8px}.typeList b{font-size:11px}.repeatOptions label{font-size:12px}}
+
 .destinations{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(72px,16%));align-items:center;margin-top:16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0c1928}
 .destinations>*{padding:10px 12px}.destinations .col{background:#182a40;font-size:12px;font-weight:650;color:#c1d3e7}
 .destinations .center{text-align:center}.destinations .desc{font-size:14px;font-weight:600}
@@ -167,13 +175,15 @@ main nav a{padding:11px 0 12px}
 <label>ID do grupo · opcional<input id="chat" maxlength="17" placeholder="ID negativo do grupo"></label>
 </div>
 <p class="hint">Para usar o grupo, adicione o bot com permissão para enviar mensagens e fotos. Informe o ID negativo e escolha os destinos abaixo.</p>
+<label>IDs dos técnicos autorizados no grupo · opcional<input id="technicians" maxlength="600" placeholder="Separe os IDs numéricos por vírgulas"></label>
+<p class="hint">Por padrão, só o proprietário pode usar os botões. A ciência ou a pausa vale para o destino e as falhas da mensagem. Novas falhas continuam avisando.</p>
 <h3 id="botHeading">Emissoras deste bot</h3>
 <p class="hint">Escolha uma ou mais emissoras. A seleção vale para alertas, normalizações, relatório diário e consultas no privado. A mesma emissora pode participar de vários bots.</p>
 <div id="botStations" role="group" aria-labelledby="botHeading"></div>
 <p class="hint" id="botScope"></p>
 <div id="typeFilters">
  <h3>Tipos de alerta por emissora</h3>
- <p class="hint">Marque os avisos que deseja receber neste bot. Cada alerta inclui a normalização correspondente. Sem tipos marcados, a emissora fica apenas nas consultas e nos relatórios.</p>
+ <p class="hint">Escolha os alertas imediatos com gráfico. Para receber lembretes em texto, ative a persistência e marque as falhas na última coluna. Cada alerta inclui a normalização correspondente. Sem tipos marcados, a emissora fica apenas nas consultas e nos relatórios.</p>
  <div id="botTypes"></div>
  <p class="hint">Se o áudio baixo evoluir para possível silêncio, o bot envia um único alerta. Para receber apenas o aviso de silêncio, desmarque Áudio baixo e mantenha Possível silêncio.</p>
 </div>
@@ -405,13 +415,36 @@ function selectedTypes(){
  config.rows.forEach((_,i)=>{result[i+1]=Object.keys(typeNames).filter(key=>$('tgType'+(i+1)+key).checked)})
  return result
 }
+const reminderFlags={ack:'Permitir “Estou ciente”',pause:'Permitir pausa de 15, 30 ou 60 min',group:'Agrupar falhas da emissora',pin:'Fixar lembrete no Telegram'}
 function setupTypes(){
  $('botTypes').innerHTML=config.rows.map((_,i)=>{
   const n=i+1
   const boxes=Object.entries(typeNames).map(([key,label])=>
-   `<label><input type="checkbox" id="tgType${n}${key}">${label}</label>`).join('')
-  return `<fieldset id="typeRow${n}"><legend><span id="typeTitle${n}"></span><small id="typeCount${n}"></small></legend><div class="typeList">${boxes}</div></fieldset>`
+   `<span>${label}</span><input type="checkbox" id="tgType${n}${key}" aria-label="${label} · imediato">
+   <input type="checkbox" id="repeat${n}${key}" aria-label="${label} · persistente">`).join('')
+  const flags=Object.entries(reminderFlags).map(([key,label])=>
+   `<label><input type="checkbox" id="rem${n}${key}">${label}</label>`).join('')
+  return `<fieldset id="typeRow${n}"><legend><span id="typeTitle${n}"></span><small id="typeCount${n}"></small></legend>
+   <label class="switch">Notificação persistente<input type="checkbox" role="switch" id="rem${n}enabled"></label>
+   <div class="rules"><div class="typeList"><b>Falha</b><b>Imediato</b><b>Persistente</b>${boxes}</div>
+    <div id="options${n}" class="repeatOptions">
+     <label>Repetir a cada (min)<input type="number" id="rem${n}interval" min="1" max="1440" required></label>
+     <label>Retomar após ciência (min)<input type="number" id="rem${n}resume" min="0" max="1440" required></label>
+     <div class="flags">${flags}</div>
+     <small>Use 0 para manter a ciência até normalizar. Para fixar no grupo, o bot precisa de permissão.</small>
+    </div>
+   </div></fieldset>`
  }).join('')
+}
+function selectedRules(){
+ const result={}
+ config.rows.forEach((_,i)=>{
+  const n=i+1,field=k=>$('rem'+n+k)
+  const rule=result[n]={enabled:field('enabled').checked,interval:Number(field('interval').value)||3,resume:Number(field('resume').value),
+    types:Object.keys(typeNames).filter(k=>$('tgType'+n+k).checked&&$('repeat'+n+k).checked)}
+  for(const k of Object.keys(reminderFlags))rule[k]=field(k).checked
+ })
+ return result
 }
 function selectedStations(){
  return config.rows.map((_,i)=>i+1).filter(n=>$('tgStation'+n).checked)
@@ -422,6 +455,15 @@ function stationLabels(){
  config.rows.forEach((r,i)=>{
   const n=i+1, count=types[n].length
   $('typeRow'+n).hidden=!$('tgStation'+n).checked
+  const active=$('rem'+n+'enabled').checked
+  $('options'+n).hidden=!active
+  for(const k of Object.keys(typeNames)){
+   const check=$('repeat'+n+k),immediate=$('tgType'+n+k).checked
+   if(!immediate)check.checked=false
+   check.disabled=!active||!immediate
+  }
+  for(const k of ['interval','resume',...Object.keys(reminderFlags)])
+   $('rem'+n+k).disabled=!active||$('typeRow'+n).hidden||(k==='resume'&&!$('rem'+n+'ack').checked)
   txt('typeTitle'+n,'0'+n+' · '+r.name)
   txt('typeCount'+n,count?count+' de '+Object.keys(typeNames).length:'Sem alertas')
   txt('tgName'+(i+1),r.name)
@@ -463,10 +505,16 @@ function fillBot(data){
  $('enabled').checked=bot.enabled
  config.rows.forEach((_,i)=>$('tgStation'+(i+1)).checked=bot.stations?bot.stations.includes(i+1):!!bot.configured)
  config.rows.forEach((_,i)=>{
+  const n=i+1,r=bot.reminders?.[n]||{}
+  for(const k of Object.keys(typeNames))$('repeat'+n+k).checked=!!r.types?.includes(k)
+  for(const k of ['enabled',...Object.keys(reminderFlags)])$('rem'+n+k).checked=r[k]??!['enabled','pin'].includes(k)
+  $('rem'+n+'interval').value=r.interval??3
+  $('rem'+n+'resume').value=r.resume??30
   const checked=bot.alert_types?.[i+1]??Object.keys(typeNames)
   for(const key of Object.keys(typeNames))$('tgType'+(i+1)+key).checked=checked.includes(key)
  })
  stationLabels()
+ $('technicians').value=(bot.technicians||[]).join(', ')
  $('owner').value=bot.owner
  $('chat').value=bot.chat===bot.owner?'':bot.chat
  for(const kind of kinds)for(const k of targets){
@@ -714,7 +762,12 @@ async function init(){
  $('botForm').oninput=()=>{dailyControls();stationLabels();dirtyBot=true;$('testBot').disabled=true;txt('botMsg','Alterações pendentes')}
  $('botForm').onsubmit=async e=>{
   e.preventDefault()
-  const routes=selectedRoutes(),stations=selectedStations()
+  const routes=selectedRoutes(),stations=selectedStations(),reminders=selectedRules()
+  const technicians=$('technicians').value.trim().split(/[\s,;]+/).filter(Boolean)
+  for(const [n,r] of Object.entries(reminders)){
+   if(!stations.includes(Number(n))&&!r.types.length)r.enabled=false
+   if(r.enabled&&!r.types.length)return report('botMsg','Canal '+n+' · marque ao menos uma falha persistente.',true)
+  }
   if($('enabled').checked){
    if(!stations.length)return report('botMsg','Selecione pelo menos uma emissora para ativar o bot.',true)
    if(!routes.alerts.length&&!$('dailyEnabled').checked)return report('botMsg','Escolha um destino para alertas ou desative o bot.',true)
@@ -723,7 +776,7 @@ async function init(){
   $('botFields').disabled=true
   txt('botMsg','Salvando…')
   try{
-   fillBot(await request('/telegram',{bot_id:botIndex+1,stations,alert_types:selectedTypes(),token:$('token').value.trim(),enabled:$('enabled').checked,
+   fillBot(await request('/telegram',{bot_id:botIndex+1,stations,reminders,technicians,alert_types:selectedTypes(),token:$('token').value.trim(),enabled:$('enabled').checked,
      owner:$('owner').value.trim(),chat:$('chat').value.trim(),
      routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
      daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))

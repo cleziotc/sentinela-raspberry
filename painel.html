@@ -453,6 +453,9 @@ function paintFeed(){
  $('feed').dataset.key=JSON.stringify(items);$('feed').replaceChildren()
  items.forEach(t=>{let d=document.createElement('div');d.textContent=t;$('feed').append(d)})
 }
+function markStatus(e){
+ return e.marks?.length?(e.marks.some(m=>m.mode==='ack')?'Ciente':'Pausado'):''
+}
 function stack(i,items){
  const node=$('stack'+i)
  const signature=JSON.stringify(items.map(({seconds,...rest})=>rest))
@@ -461,7 +464,7 @@ function stack(i,items){
   node.innerHTML=items.length?'<div class="row"><b>Eventos e alertas</b><a href="/logs">Ver logs ↗</a></div>'+items.map(e=>{
    const active=e.state==='active',recent=e.state==='recent'
    const label=active?e.label:({audio:'Áudio restabelecido',rf:'RF restabelecida',pilot:'Piloto restabelecido',rds:'RDS restabelecido',sdr:'Receptor normal'})[e.key]
-   return `<div class="inc ${e.state}"><div><strong>${escapeHTML(label)}</strong><small>${active?'Em alerta':recent?'Normalizado':'Resolvido'} · ${e.since}${e.until?' → '+e.until:''}</small></div><div class="elapsed"><small>Duração</small><time id="duration${i}${e.key}"></time></div></div>`
+   return `<div class="inc ${e.state}"><div><strong>${escapeHTML(label)}</strong><small>${active?'Em alerta'+(e.marks||[]).map(m=>' · Bot '+m.bot+' '+(m.target==='group'?'grupo':'privado')+' '+(m.mode==='ack'?'ciente':'pausado')).join(''):recent?'Normalizado':'Resolvido'} · ${e.since}${e.until?' → '+e.until:''}</small></div><div class="elapsed"><small>Duração</small><time id="duration${i}${e.key}"></time></div></div>`
   }).join(''):''
  }
  for(const e of items)$('duration'+i+e.key).textContent=hdDuration(e.seconds)
@@ -626,7 +629,7 @@ function hdLayout(data){
   const signal=R(0,7,6,57,color,3)+C(46,35.5,24,color,'none',0,.16)+group(46,35.5,icon,active ? .90 : .74)
   s+=active?'<g class="pulse">'+R(0,0,cw,71,'#f52042',12,'none',0,.16)+signal+'</g>':signal
   s+=T(86,32,title,24,white,700,'start',-.5)
-  s+=T(87,56,active?'EM ALERTA':recent?'NORMALIZADO':'RESOLVIDO',15.5,color,700,'start',1.3)
+  s+=T(87,56,active?(markStatus(e)?'ALERTA · '+markStatus(e).toUpperCase():'EM ALERTA'):recent?'NORMALIZADO':'RESOLVIDO',15.5,color,700,'start',1.3)
   s+=M(442,44,e.since,22,active?'#ffced4':dim,400,'middle')
   s+=M(622,44,e.until||'—',22,recent?green:dim,400,'middle')
   s+=R(711,14,1,43,color,0,'none',1,.23)
@@ -691,7 +694,7 @@ function hdLayout(data){
   c.incidents.forEach((e,j)=>{
    const x=24+j*173,alert=e.state==='active',color=alert?red:e.state==='recent'?mint:dim
    s+=R(x,352,163,61,alert?'#401e2c':'#182d41',9)
-   s+=T(x+81,375,(alert?'! ':'✓ ')+({audio:'Áudio',pilot:'Piloto',rf:'RF',rds:'RDS',sdr:'Receptor'})[e.key],17,color,700,'middle')
+   s+=T(x+81,375,(alert?(markStatus(e)?markStatus(e)+' · ':'! '):'✓ ')+({audio:'Áudio',pilot:'Piloto',rf:'RF',rds:'RDS',sdr:'Receptor'})[e.key],markStatus(e)?14:17,color,700,'middle')
    s+=id('elapsed'+i+e.key,M(x+81,401,hdDuration(e.seconds),21,color,700,'middle'))
   })
   return group(left+(pos%2)*step,172+Math.floor(pos/2)*448,s)

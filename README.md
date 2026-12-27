@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.9**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.10**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.9 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.1.10 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -75,6 +75,19 @@ A v0.1.7 preserva bots, canais, destinos e filtros da v0.1.6. Na primeira atuali
 6. No privado do proprietário, use `/status`, `/ultimo` ou `/falhas`. Os comandos e os relatórios de 24 horas também respeitam os canais marcados, inclusive na soma dos tempos de falha.
 
 Por exemplo, a equipe da Classic Pan pode usar o Bot 1 apenas no canal 01 e a da Jovem Pan, o Bot 2 apenas no canal 02. A engenharia pode receber ambos pelo Bot 3. Se dois bots enviarem a mesma emissora ao mesmo grupo, o grupo receberá uma mensagem de cada bot.
+
+### Notificação persistente
+
+Em **Configurações → Alertas pelo Telegram**, escolha cada bot e emissora. Ligue **Notificação persistente**, marque os tipos na coluna **Persistente** e salve o bot. O tipo também precisa estar marcado em **Imediato**. A atualização mantém a persistência desligada nos cadastros anteriores.
+
+- **Intervalo** de 1 a 1.440 minutos, com 3 minutos como sugestão inicial. O primeiro intervalo começa quando o disparo é confirmado. A duração exibida inclui o tempo de disparo. Se o áudio cair às 02h00min00s e o disparo levar 10 segundos, o primeiro lembrete de 3 minutos vence às 02h03min10s.
+- **Agrupamento** ligado por padrão. Quando vence um lembrete, o bot lista as falhas persistentes válidas daquela emissora no mesmo destino. Os tipos que normalizaram saem da lista. A falta de leitura do receptor suspende lembretes de medições dependentes. Com RF baixa, áudio, piloto e RDS aguardam sinal válido. Desative o agrupamento para receber uma mensagem por ocorrência.
+- **Estou ciente** registra o técnico e a hora. Os lembretes retornam após 30 minutos por padrão. Ajuste de 1 a 1.440 minutos ou use 0 até a normalização. **Pausar** oferece 15, 30 ou 60 minutos. É possível desativar as duas funções separadamente. **Reativar notificações** reinicia o intervalo. **Consultar status** exibe as falhas persistentes válidas da emissora.
+- **Responsáveis** incluem o proprietário e, no grupo, até 32 IDs de usuários autorizados por bot. Uma ação no grupo vale para aquele grupo. O privado e os outros bots continuam independentes. Use os botões do aviso mais recente de cada ocorrência. Os comandos privados continuam restritos ao proprietário.
+- **Fixar lembrete** exige permissão para fixar mensagens no grupo. O bot solicita a fixação silenciosa e remove apenas as próprias fixações ao substituir ou encerrar os lembretes. Uma recusa de permissão fica registrada na auditoria.
+- **Operação** mantém abertura e retorno com gráfico. Ciência e pausa preservam os alarmes no monitor e no HDMI. Após reinício, a fila recupera as ocorrências persistentes registradas da mesma emissora e porta e aguarda leitura válida. O sistema não consegue detectar mudanças ocorridas enquanto estava desligado. Ao reconectar, envia o resumo devido sem reproduzir os intervalos perdidos. Uma confirmação de rede perdida após a entrega pode causar repetição.
+
+Antes de usar no plantão, teste o som da conversa com o telefone bloqueado e com o modo noturno habitual. Cada lembrete solicita uma notificação normal. O Telegram e o telefone controlam o som.
 
 ### Duração das falhas a partir da v0.1.6
 
