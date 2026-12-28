@@ -14,7 +14,7 @@ if [[ $(dpkg --print-architecture) != arm64 ]] || ! grep -aq '^Raspberry Pi 5 ' 
   exit 1
 fi
 apt-get update
-apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy rtl-sdr librtlsdr0 libusb-1.0-0 usbutils udev iproute2 \
+apt-get install -y --no-install-recommends python3 python3-numpy python3-scipy libmp3lame0 rtl-sdr librtlsdr0 libusb-1.0-0 usbutils udev iproute2 \
  openssl ca-certificates python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xinit xauth xserver-xorg-core \
  x11-xserver-utils dbus-daemon fonts-dejavu-core util-linux
 getent group plugdev >/dev/null || groupadd -r plugdev

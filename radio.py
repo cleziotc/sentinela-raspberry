@@ -1,4 +1,5 @@
 """Uma cadeia de recepção contínua por dongle, em blocos de 250 ms."""
+from collections import deque
 import math
 from pathlib import Path
 import sys
@@ -86,21 +87,99 @@ class Mono:
         return (np.clip(mono[::8], -1, 1)*32767).round().astype('<i2').tobytes()
 
 
+class ClipRing:
+    """Um índice por bloco de 250 ms. O índice avança antes da medição do alarme."""
+    def __init__(self, rule, delay, submit):
+        self.rule, self.submit = rule, submit
+        self.lock = threading.Lock()
+        self.seq = 0
+        self.pending = {}
+        self.resize(delay)
+
+    def resize(self, delay):
+        with self.lock:
+            # Incluir o disparo mais longo e espaço para juntar janelas sobrepostas.
+            size = int((max(delay, self.rule['after']*2+self.rule['before'])+
+                        self.rule['before']+5)/STEP)
+            self.blocks = deque(getattr(self,'blocks',()), maxlen=size)
+
+    def advance(self):
+        with self.lock:
+            self.seq += 1
+            return self.seq
+
+    def accept(self, seq, packet):
+        with self.lock:
+            if seq <= getattr(self,'cut',0):
+                return
+            self.blocks.append((seq,packet))
+            for ident, job in list(self.pending.items()):
+                if seq >= job['due']:
+                    self._finish(ident)
+
+    def gap(self):
+        with self.lock:
+            for ident in list(self.pending):
+                self._finish(ident)
+            self.blocks.clear()
+            self.cut = self.seq
+
+    def mark(self, meta, age, lost=False):
+        # age em blocos desde a primeira leitura, inclusive. A perda vem após o último bloco.
+        with self.lock:
+            ident = meta['ident']
+            before = self.rule['before']*4
+            after = self.rule['after']*4
+            at = self.seq-age+1
+            lo, hi = at-before, at+after-1
+            old = self.pending.get(ident)
+            if old:
+                if meta['phase']=='end' and old['hi']>=lo:
+                    lo = old['lo']
+                    meta = dict(old['meta'],phase='both')
+                else:
+                    self._finish(ident)
+            # O retorno exige dois segundos de confirmação. Aguardar só enquanto
+            # ainda pode chegar um retorno com sobreposição.
+            due = hi+(before+8 if meta['phase']=='start' else 0)
+            self.pending[ident] = dict(lo=lo,hi=hi,due=due,meta=meta)
+            if lost or (self.blocks and self.blocks[-1][0]>=due):
+                self._finish(ident)
+
+    def _finish(self, ident):
+        job = self.pending.pop(ident)
+        packets = [packet for seq,packet in self.blocks if job['lo']<=seq<=job['hi']]
+        if packets:
+            meta = dict(job['meta'],partial=len(packets)<job['hi']-job['lo']+1,
+                        seconds=len(packets)*STEP)
+            self.submit(meta, packets)
+
+
 class AudioFeed:
     """Um único filtro por sintonia, sob demanda. A captura nunca espera a rede."""
     def __init__(self):
         self.lock = threading.Lock()
         self.source = None
         self.listeners = set()
+        self.recorder = None
+
+    def record(self, ring):
+        with self.lock:
+            self.recorder = ring
+            if ring is None and not self.listeners:
+                self._stop()
+
+    def _start(self):
+        source = queue.Queue(4)
+        threading.Thread(target=self._run, args=(source,), daemon=True).start()
+        self.source = source
 
     def subscribe(self):
         with self.lock:
             if len(self.listeners) >= 4:
                 return None
             if self.source is None:
-                source = queue.Queue(3)
-                threading.Thread(target=self._run, args=(source,), daemon=True).start()
-                self.source = source
+                self._start()
             listener = queue.Queue(4)
             self.listeners.add(listener)
             return listener
@@ -108,7 +187,7 @@ class AudioFeed:
     def unsubscribe(self, listener):
         with self.lock:
             self.listeners.discard(listener)
-            if not self.listeners:
+            if not self.listeners and not self.recorder:
                 self._stop()
 
     @staticmethod
@@ -134,29 +213,39 @@ class AudioFeed:
 
     def offer(self, mixed, base):
         with self.lock:
+            ring = self.recorder
             if self.source is None:
-                return
+                if not ring:
+                    return
+                self._start()
+            seq = ring.advance() if ring else 0
             n = len(FIR)-1
             try:
-                self.source.put_nowait((mixed[:n].copy(), mixed[-n:].copy(), base[n//4:BLOCK//4]))
+                self.source.put_nowait((mixed[:n].copy(), mixed[-n:].copy(), base[n//4:BLOCK//4], ring, seq))
             except queue.Full:
                 self._stop()
+                if ring:
+                    ring.gap()
+                    print('Gravação parcial · fila de áudio cheia',flush=True)
 
     def _run(self, source):
         try:
             decoder = Mono()
             while (block := source.get()) is not None:
-                packet = decoder.pcm(*block)
+                packet = decoder.pcm(*block[:3])
+                ring,seq = block[3:]
                 with self.lock:
                     if source is not self.source:
                         return
+                    if ring and ring is self.recorder:
+                        ring.accept(seq,packet)
                     for listener in tuple(self.listeners):
                         try:
                             listener.put_nowait(packet)
                         except queue.Full:
                             self.listeners.remove(listener)
                             self._end(listener)
-                    if not self.listeners:
+                    if not self.listeners and not self.recorder:
                         self._stop()
                         return
         finally:
@@ -221,3 +310,40 @@ def synthetic(mode='normal'):
     u = z.astype(np.complex64).view('f') * 127.5 + 127.5
     u += np.random.default_rng(71).normal(size=u.shape)
     return np.clip(u, 0, 255).round().astype('u1').tobytes()
+
+
+def encode_clip(packets):
+    """LAME a 96 kbit/s se instalado. WAV PCM também funciona em atualizações sem APT."""
+    import ctypes as ct
+    raw = b''.join(packets)
+    try:
+        lib = ct.CDLL('libmp3lame.so.0')
+        lib.lame_init.restype = ct.c_void_p
+        handle = ct.c_void_p(lib.lame_init())
+        if not handle:
+            raise OSError()
+        try:
+            for name, value in [('num_channels',1),('in_samplerate',32000),
+                                ('out_samplerate',32000),('brate',96),('quality',5)]:
+                if getattr(lib,'lame_set_'+name)(handle,value)<0:
+                    raise OSError()
+            if lib.lame_init_params(handle)<0:
+                raise OSError()
+            samples = len(raw)//2
+            buf = ct.create_string_buffer(2*samples+7200)
+            n = lib.lame_encode_buffer(handle,raw,raw,samples,buf,len(buf))
+            if n<0:
+                raise OSError()
+            tail = lib.lame_encode_flush(handle,ct.byref(buf,n),len(buf)-n)
+            if tail<0:
+                raise OSError()
+            return 'mp3',buf[:n+tail]
+        finally:
+            lib.lame_close(handle)
+    except (OSError,AttributeError):
+        import io, wave
+        output = io.BytesIO()
+        with wave.open(output,'wb') as wav:
+            wav.setparams((1,2,32000,0,'NONE',''))
+            wav.writeframes(raw)
+        return 'wav',output.getvalue()

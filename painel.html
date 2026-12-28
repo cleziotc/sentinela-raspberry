@@ -140,6 +140,11 @@ html[data-viewer=on] #setupLink a{display:none}
 @media(max-width:1050px){#systemStrip:not([hidden]){width:100%}}
 @media(max-width:530px){#systemStrip>div{padding:0 9px}#systemStrip span{font-size:11px;gap:4px}#systemStrip b{font-size:16px}}
 @media(max-width:475px){#systemStrip:not([hidden]){grid-template-columns:1fr 1fr;row-gap:14px}#systemStrip>div:nth-child(3){border:0}#systemStrip>div{padding:0 12px}}
+.clipOpen{display:block;margin-top:7px;padding:6px 10px;background:#123537;border:1px solid #287369;border-radius:7px;font-size:13px;color:#80f4d0;cursor:pointer}
+#clipDialog{border:1px solid #355068;border-radius:15px;background:#101d2c;color:#eef5ff;padding:22px;width:min(430px,92vw)}
+#clipDialog::backdrop{background:#030913c9}#clipPlayer{width:100%;margin:12px 0}
+#clipDialog h3{margin:0;overflow-wrap:anywhere}#clipInfo,#clipStatus{font-size:14px;color:#afc4da}
+#clipDownload{color:#70ecc7;font-weight:600}#clipDialog form{display:flex;align-items:center;justify-content:space-between;gap:10px}
 </style></head>
 <body><main>
 <header class="mast">
@@ -189,13 +194,18 @@ html[data-viewer=on] #setupLink a{display:none}
    <option value="">Todas as ações</option>
    <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
    <optgroup label="Páginas"><option>Monitor</option><option>Dados analíticos</option><option>Logs</option></optgroup>
-   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Exportação PDF</option><option>Teste do bot</option></optgroup>
+   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Gravações</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Exportação PDF</option><option>Teste do bot</option></optgroup>
    <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option><option>HDMI</option></optgroup>
   </select></label>
   <label id="resultField" hidden>Resultado<select id="result"><option value="">Todos</option><option>Sucesso</option><option>Falha</option><option>Negado</option><option>Solicitado</option></select></label>
   <label class="logsOnly">Ordem<select id="order"><option value="desc">Mais recentes</option><option value="asc">Mais antigos</option></select></label>
   <button id="exportData" class="cta" disabled>Baixar CSV</button>
  </div>
+ <dialog id="clipDialog" aria-labelledby="clipTitle">
+  <h3 id="clipTitle"></h3><p id="clipInfo"></p><p role="status" id="clipStatus"></p>
+  <audio id="clipPlayer" controls preload="none"></audio>
+  <form method="dialog"><a id="clipDownload" download>Baixar gravação</a><button>Fechar</button></form>
+ </dialog>
  <p id="archiveStatus" role="status"></p>
  <div id="pdfTools" hidden>
   <select id="pdfScope" aria-label="Conteúdo do relatório PDF"><option value="filtered">Filtros atuais</option><option value="all">Tudo · 90 dias</option></select>
@@ -934,17 +944,62 @@ function failureSummary(info){
  $('failureInfo').hidden=!hints.length
  $('failureInfo').textContent=hints.join(' ')
 }
+function clipLinks(files){
+ return (files||[]).map(file=>{
+  const m=/^[1-4]-[0-9a-f]{32}-(start|end|both)(-partial)?\.(mp3|wav)$/.exec(file)
+  if(!m)return ''
+  const label=({start:'início',end:'retorno',both:'início e retorno'})[m[1]]+(m[2]?' · parcial':'')
+  return `<button type="button" class="clipOpen" data-clip="${file}">▶ Ouvir ${label}</button>`
+ }).join('')
+}
+function clipPlayer(){
+ const box=$('clipDialog'),player=$('clipPlayer'),link=$('clipDownload')
+ if(!box||!box.showModal)return
+ let url,req
+ box.onclose=()=>{
+  req?.abort()
+  player.pause();player.removeAttribute('src');player.load()
+  link.removeAttribute('href')
+  if(url)URL.revokeObjectURL(url)
+  url=null
+ }
+ $('records').onclick=async e=>{
+  const file=e.target.dataset?.clip
+  if(!file)return
+  const row=e.target.closest('.logrow')
+  $('clipTitle').textContent=row.children[1].firstChild.textContent+' · '+row.children[3].textContent
+  $('clipInfo').textContent=e.target.textContent.slice(2)+' · '+row.querySelector('time').innerText.replace(/\s+/g,' ')
+  player.hidden=link.hidden=true
+  $('clipStatus').textContent='Carregando áudio…'
+  box.showModal()
+  const active=req=new AbortController()
+  try{
+   const res=await (globalThis.fmFetch||fetch)('/api/recording?file='+encodeURIComponent(file),
+    {headers:{'X-FM-Panel':'1'},cache:'no-store',signal:active.signal})
+   if(!res.ok)throw Error()
+   const blob=await res.blob()
+   if(active.signal.aborted)return
+   url=URL.createObjectURL(blob)
+   player.src=link.href=url
+   link.download='sentinela-'+file
+   player.hidden=link.hidden=false
+   $('clipStatus').textContent=''
+   player.play().catch(()=>{})
+  }catch(err){if(!active.signal.aborted)$('clipStatus').textContent='Áudio indisponível. Atualize os registros.'}
+ }
+ window.addEventListener('pagehide',()=>{if(box.open)box.close()})
+}
 function logPage(data,page){
  failureSummary(data.failure_time)
  const stations=new Map(data.stations.map(s=>[s[0],s]))
  const labels={alert:'Alerta',fault:'Falha do receptor',recovery:'Normalização',ended:'Encerramento'}
  const params={audio:'Áudio',rf:'RF',pilot:'Piloto',rds:'RDS',sdr:'Receptor'}
- const rows=data.rows.map(([ts,id,key,kind,detail,seconds])=>{
+ const rows=data.rows.map(([ts,id,key,kind,detail,seconds],idx)=>{
   const duration=['recovery','ended'].includes(kind)?'<b class="elapsedLog">Duração · '+(Number.isInteger(seconds)&&seconds>=0?hdDuration(seconds):'indisponível')+'</b>':''
   const [,slot,name,freq]=stations.get(id),date=localDate(ts)
   return '<div class="logrow"><time>'+date.slice(0,10)+'<small>'+date.slice(-8)+'</small></time><span>'+escapeHTML(name)+
    '<small>Canal 0'+slot+' · '+pretty(freq)+' MHz</small></span><b class="'+kind+'">'+labels[kind]+'</b><span>'+
-   params[key]+'</span><span class="detail">'+escapeHTML(detail.replace(/^(ALERTA|NORMALIZADO|Receptor) · /,''))+duration+'</span></div>'
+   params[key]+'</span><span class="detail">'+escapeHTML(detail.replace(/^(ALERTA|NORMALIZADO|Receptor) · /,''))+duration+clipLinks(data.recordings?.[idx])+'</span></div>'
  })
  showRecords(data.count,page,rows)
 }
@@ -955,6 +1010,7 @@ function showRecords(count,page,rows){
  $('prev').disabled=!page;$('next').disabled=(page+1)*50>=count
 }
 function archivePage(isLog){
+ if(isLog)clipPlayer()
  $('monitor').hidden=true;$('archive').hidden=false
  $('journal').hidden=!isLog;$('charts').hidden=isLog;$('exportData').hidden=isLog
  document.querySelectorAll('.logsOnly').forEach(el=>el.hidden=!isLog)

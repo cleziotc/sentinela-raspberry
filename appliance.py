@@ -876,8 +876,18 @@ class History:
                 if report:
                     # Mesmo recorte e mesma transação da tela, sem paginação em memória.
                     return report(db,data,sql,args,order)
-                data['rows'] = db.execute('SELECT ts,station,metric,kind,detail,duration'+sql+
+                entries = db.execute('SELECT ts,station,metric,kind,detail,duration,evidence'+sql+
                     f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?',args+[page*50]).fetchall()
+                data['rows'] = [row[:-1] for row in entries]
+                ids = []
+                for *_,blob in entries:
+                    ident = None
+                    if blob:
+                        with contextlib.suppress(ValueError,zlib.error,AttributeError):
+                            ident = json.loads(zlib.decompress(blob)).get('clip_id')
+                    ids.append(ident)
+                if any(ids):
+                    data['clip_ids'] = ids
                 return data
 
             if not sid and stations:

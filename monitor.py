@@ -278,6 +278,8 @@ class Channel:
             evidence = dict(captured=epoch,incident=row['event_id'][:10].upper(),
                             onset=row['epoch'],trigger=row['trigger'],limit=self.p['limits'].get(key),
                             marker=round(max(0,epoch-when),2),trace=trace)
+            if self.audio.recorder:
+                evidence['clip_id'] = str(self.slot)+'-'+row['event_id']
             self.history.append(self.slot, self.p, event=(key,kind,detail,seconds,evidence), timestamp=when)
         title = station_title(self.p)
         state = '✅ NORMALIZADO' if recovered else '🔴 ALERTA'
@@ -296,7 +298,7 @@ class Channel:
             lines.extend(['🏁 Retorno  '+at, '⏱ Duração  '+duration(seconds)])
         elif update:
             lines.append('Atualização  '+at)
-        # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
+        # A fila principal continua independente da gravação e do envio de áudio.
         graphic = dict(type='event', slot=self.slot, event_id=row['event_id'],
                        title=title, key=key, at=stamp(epoch), recovered=recovered,
                        label=row['label'], value=value, limit=limit, trace=trace,
@@ -306,6 +308,26 @@ class Channel:
                            start_age=max(0,now-row['start']),
                            end_age=max(0,now-row['end']) if recovered else 0)
         self.notify(Notice('\n'.join(lines),graphic))
+        ring = self.audio.recorder
+        if ring:
+            category = alert_category(graphic)
+            if not recovered and category in ring.rule['types'] and not row.get('recorded'):
+                row['recorded'] = category
+                row['clip_label'] = row['label']
+                if key=='sdr':
+                    age = 0
+                elif update:
+                    age = round(self.silent/radio.STEP)
+                else:
+                    age = round(self.below[key]/radio.STEP)
+            elif recovered and row.get('recorded') in ring.rule['types']:
+                age = 1 if key=='sdr' else round(self.good[key]/radio.STEP)
+            else:
+                return
+            meta = dict(ident=row['event_id'], slot=self.slot, key=key, label=row['clip_label'],
+                        station=ring.rule['station'], title=title, at=at, telegram=ring.rule['telegram'],
+                        phase='end' if recovered else 'start')
+            ring.mark(meta,age,lost=key=='sdr' and not recovered)
 
     def end_monitoring(self, reason, epoch, tick):
         """Uma troca administrativa não atesta que o sinal voltou."""
@@ -337,6 +359,8 @@ class Channel:
         if self.error != text:
             self.incidents.begin('sdr', text)
             self.event('sdr', 'fault', 'Receptor · ' + text, update=self.error is not None)
+        if self.audio.recorder:
+            self.audio.recorder.gap()
         self.error = text
 
     def update(self, m):
@@ -613,6 +637,224 @@ class Sessions:
                 self._close(token, 'Logout', 'Saída pelo painel', now, address)
 
 
+CLIP_LABELS = {'start':'Início', 'end':'Retorno', 'both':'Início e retorno'}
+CLIP_NAME = re.compile(r'([1-4])-([0-9a-f]{32})-(start|end|both)(-partial)?\.(mp3|wav)')
+
+
+def clip_rule(p):
+    return dict(station=[p['name'],p['mhz']], enabled=False, telegram=False,
+                types=['audio','silence','rf'], before=15, after=15, days=30, mb=256)
+
+
+def check_clips(rows, data):
+    if not isinstance(data,list) or len(data)!=len(rows):
+        raise ValueError('Confira os canais de gravação.')
+    for p,r in zip(rows,data):
+        if (not isinstance(r,dict) or r.keys()!=clip_rule(p).keys()
+                or r['station']!=[p['name'],p['mhz']]):
+            raise ValueError('A emissora mudou. Recarregue as configurações.')
+        if (type(r['enabled']) is not bool or type(r['telegram']) is not bool
+                or not isinstance(r['types'],list) or (r['enabled'] and not r['types'])
+                or any(type(k)!=str or k not in ALERT_TYPES for k in r['types'])
+                or len(r['types'])!=len(set(r['types']))
+                or any(type(r[k])!=int or not 1<=r[k]<=60 for k in ('before','after'))
+                or type(r['days'])!=int or r['days'] not in (7,15,30,60)
+                or type(r['mb'])!=int or not 32<=r['mb']<=4096):
+            raise ValueError('Selecione os tipos, 1 a 60 s por trecho e 32 a 4096 MB por canal.')
+    return data
+
+
+class ClipStore:
+    """Publicação atômica e descarte por canal. Nenhuma escrita no caminho do SDR."""
+    def __init__(self, monitor, path):
+        self.monitor = monitor
+        self.path = path.with_suffix('.recordings.json')
+        self.folder = path.with_suffix('.clips')
+        self.jobs = queue.Queue(16)
+        self.uploads = queue.Queue(32)
+        self.lock = threading.Lock()
+        self.index = {}
+        self.rules = [clip_rule(p) for p in monitor.rows]
+        self.warning = ''
+        if self.path.exists():
+            try:
+                saved = json.loads(self.path.read_text())
+                for i,p in enumerate(monitor.rows):
+                    if saved[i]['station']==self.rules[i]['station']:
+                        self.rules[i] = check_clips([p],[saved[i]])[0]
+            except (KeyError,TypeError,ValueError,IndexError,OSError):
+                self.warning = 'Confira as configurações de gravação.'
+        for i,c in enumerate(monitor.channels):
+            self.attach(i,c)
+
+    def attach(self,i,c):
+        r = self.rules[i]
+        if r['station']!=[c.p['name'],c.p['mhz']]:
+            r = self.rules[i] = dict(clip_rule(c.p),days=r['days'],mb=r['mb'])
+        ring = None
+        if r['enabled'] and c.p['enabled']:
+            ring = radio.ClipRing(r,max(c.p['delays'].values()),self.submit)
+        c.audio.record(ring)
+
+    def configure(self,data):
+        check_clips(self.monitor.rows,data)
+        write_json(self.path,data)
+        old,self.rules = self.rules,data
+        for i,c in enumerate(self.monitor.channels):
+            if old[i]!=data[i]:
+                self.attach(i,c)
+        with contextlib.suppress(queue.Full):
+            self.jobs.put_nowait(None)
+
+    def submit(self,meta,packets):
+        try:
+            self.jobs.put_nowait((meta,packets))
+        except queue.Full:
+            self.warning = 'Fila de gravação cheia. Trecho descartado.'
+            print(self.warning,flush=True)
+
+    def scan(self):
+        self.folder.mkdir(mode=0o700,exist_ok=True)
+        for f in self.folder.iterdir():
+            if f.is_symlink() or not f.is_file():
+                continue
+            match = CLIP_NAME.fullmatch(f.name)
+            if match:
+                st = f.stat()
+                with self.lock:
+                    self.index[f.name] = (int(match[1]),st.st_mtime,st.st_size)
+            elif f.name.startswith('.tmp-'):
+                f.unlink(missing_ok=True)
+
+    def clean(self,slot=0,extra=0):
+        now = time.time()
+        with self.lock:
+            items = list(self.index.items())
+        sizes = {i+1:extra if i+1==slot else 0 for i in range(len(self.rules))}
+        for name,(n,ts,size) in sorted(items,key=lambda item:item[1][1],reverse=True):
+            if n not in sizes:
+                continue
+            r = self.rules[n-1]
+            if ts<=now-r['days']*86400 or sizes[n]+size>r['mb']*1000000:
+                (self.folder/name).unlink(missing_ok=True)
+                with self.lock:
+                    self.index.pop(name,None)
+            else:
+                sizes[n] += size
+
+    def write(self,meta,packets):
+        slot = meta['slot']
+        fmt,body = radio.encode_clip(packets)
+        name = f"{slot}-{meta['ident']}-{meta['phase']}"+('-partial' if meta['partial'] else '')+'.'+fmt
+        if not CLIP_NAME.fullmatch(name):
+            raise ValueError('Nome de gravação inválido')
+        self.clean(slot,len(body))
+        if shutil.disk_usage(self.folder).free < len(body)+512*1024**2:
+            raise OSError('Espaço insuficiente')
+        with tempfile.NamedTemporaryFile(dir=self.folder,prefix='.tmp-',delete=False) as f:
+            tmp = Path(f.name)
+            try:
+                f.write(body)
+                f.flush()
+                tmp.replace(self.folder/name)
+            finally:
+                tmp.unlink(missing_ok=True)
+        with self.lock:
+            self.index[name] = (slot,time.time(),len(body))
+        if meta['telegram'] and self.monitor.bot:
+            self.uploads.put_nowait((name,meta))
+        return name
+
+    def lookup(self,ids):
+        result = []
+        with self.lock:
+            for ident in ids:
+                entries = []
+                if ident:
+                    for phase in CLIP_LABELS:
+                        for suffix in ('.mp3','.wav','-partial.mp3','-partial.wav'):
+                            name = ident+'-'+phase+suffix
+                            if name in self.index:
+                                entries.append(name)
+                result.append(entries)
+        return result
+
+    def read(self,name):
+        with self.lock:
+            if name not in self.index or not CLIP_NAME.fullmatch(name):
+                raise FileNotFoundError()
+        return (self.folder/name).read_bytes()
+
+    def upload(self,name,meta):
+        r = self.rules[meta['slot']-1]
+        if not (r['enabled'] and r['telegram'] and r['station']==meta['station']
+                and alert_category(meta) in r['types']):
+            return
+        deadline = time.monotonic()+12
+        for bot in self.monitor.bot.items:
+            cfg = bot.config
+            for key,target in destinations(cfg,'alerts').items():
+                q = bot.queues.get(key)
+                if not q:
+                    continue
+                # Somente o destino que recebeu a abertura, inclusive em mudança de gravidade.
+                with sqlite3.connect(q.path) as db:
+                    row = db.execute('SELECT label FROM notified WHERE event_id=?',(meta['ident'],)).fetchone()
+                    pending = db.execute('SELECT 1 FROM outbox WHERE graphic LIKE ? LIMIT 1',
+                                         ('%'+meta['ident']+'%',)).fetchone()
+                if not row or not permitted(cfg,Notice('',dict(meta,label=row[0]))):
+                    continue
+                while pending and time.monotonic()<deadline and bot.config is cfg:
+                    time.sleep(.25)
+                    with sqlite3.connect(q.path) as db:
+                        pending = db.execute('SELECT 1 FROM outbox WHERE graphic LIKE ? LIMIT 1',
+                                             ('%'+meta['ident']+'%',)).fetchone()
+                if pending:
+                    self.warning = 'Aviso pendente no Telegram. O áudio ficou disponível nos logs.'
+                    continue
+                if bot.config is not cfg or self.rules[meta['slot']-1] is not r:
+                    continue
+                text = (f"🎧 {CLIP_LABELS[meta['phase']]} · {meta['title']}\n{row[0]} · {meta['at']} · "
+                        +number(meta['seconds'])+' s'+(' · Trecho parcial' if meta['partial'] else ''))
+                media = 'audio' if name.endswith('.mp3') else 'document'
+                try:
+                    telegram_photo(cfg['token'],self.read(name),dict(chat_id=target,caption=text),media)
+                except Exception as exc:
+                    print('Falha no envio de áudio',bot.number,key,type(exc).__name__,flush=True)
+                    self.warning = 'Falha no envio de áudio. Consulte os logs.'
+
+    def send_loop(self):
+        while True:
+            try:
+                self.upload(*self.uploads.get())
+            except Exception as exc:
+                print('Áudio indisponível',type(exc).__name__,flush=True)
+
+    def run(self):
+        threading.Thread(target=self.send_loop,daemon=True).start()
+        ready = False
+        while True:
+            try:
+                if not ready:
+                    self.scan()
+                    self.clean()
+                    ready = True
+                try:
+                    job = self.jobs.get(timeout=600)
+                except queue.Empty:
+                    job = None
+                if job:
+                    self.write(*job)
+                    del job
+                else:
+                    self.clean()
+            except Exception as exc:
+                self.warning = 'Verifique a gravação e o espaço livre. '+type(exc).__name__
+                print(self.warning,flush=True)
+                if not ready:
+                    time.sleep(30)
+
+
 class Monitor:
     def __init__(self, rows, emit, live=False, config=None, history=None):
         self.history = history
@@ -632,6 +874,8 @@ class Monitor:
         if self.rf_path and self.rf_path.exists():
             self.rows = overlay(self.rows, json.loads(self.rf_path.read_text(encoding='utf8')))
         self.channels = [Channel(p, self.note, i, history) for i,p in enumerate(self.rows, 1)]
+
+        self.clips = ClipStore(self,config) if live and config else None
 
     def usb_devices(self):
         if not self.live:
@@ -679,6 +923,11 @@ class Monitor:
         if reset and self.config:
             files.append((self.config,[dict(base,limits=r['limits'],delays=r['delays'])
                                        for base,r in zip(self.legacy,new)]))
+        if changed and self.clips and self.clips.path.exists():
+            # O vínculo antigo não deve retornar ao reiniciar, mesmo se o nome voltar.
+            rules = [dict(clip_rule(p),days=r['days'],mb=r['mb']) if str(i) in changed else r
+                     for i,(p,r) in enumerate(zip(new,self.clips.rules),1)]
+            files.append((self.clips.path,rules))
         if self.rf_path:
             files.append((self.rf_path,[receiver(r) for r in new]))
         with contextlib.ExitStack() as stack:
@@ -730,7 +979,10 @@ class Monitor:
                 elif p['window'] != c.p['window']:
                     c.rds.clear()
                     c.reset_timer('rds')
+                reset_audio = retune or c.p['name']!=p['name']
                 c.p = p
+                if self.clips and reset_audio:
+                    self.clips.attach(i,c)
             self.rows = new
             return changed
 
@@ -778,6 +1030,8 @@ class Monitor:
                     if any(c.p[key][k] != new[key][k] for key in ('limits','delays')):
                         c.reset_timer(k)
                 c.p = new
+                if c.audio.recorder:
+                    c.audio.recorder.resize(max(new['delays'].values()))
             self.rows = candidate
 
     def command(self, text, stations=None):
@@ -1652,15 +1906,18 @@ class PhotoRejected(Exception):
     """Falha confirmada pelo Telegram. É possível tentar enviar somente o texto."""
 
 
-def telegram_photo(token, image, fields):
+def telegram_photo(token, image, fields, media='photo'):
+    method,filename,mime = {'photo':('sendPhoto','sentinela.png','image/png'),
+                            'audio':('sendAudio','sentinela.mp3','audio/mpeg'),
+                            'document':('sendDocument','sentinela.wav','audio/wav')}[media]
     boundary = secrets.token_hex(20)
     parts = []
     for key, value in fields.items():
         val = json.dumps(value) if isinstance(value,dict) else str(value)
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{val}\r\n'.encode())
-    parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="sentinela.png"\r\nContent-Type: image/png\r\n\r\n'.encode(),
+    parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="{media}"; filename="{filename}"\r\nContent-Type: {mime}\r\n\r\n'.encode(),
                   image,f'\r\n--{boundary}--\r\n'.encode()])
-    req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendPhoto',
+    req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method,
             b''.join(parts), {'Content-Type':'multipart/form-data; boundary='+boundary})
     try:
         with urllib.request.urlopen(req, timeout=12) as response:
@@ -2485,6 +2742,7 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None,
 AUDIT_ROUTES = {
     '/api/logs.pdf':'Exportação PDF', '/api/audit.pdf':'Exportação PDF',
     '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
+    '/settings/recordings':'Gravações', '/api/recording':'Escuta',
     '/settings/hdmi':'HDMI', '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
     '/telegram':'Telegram', '/telegram/test':'Teste do bot', '/update/check':'Verificação',
     '/update/install':'Instalação', '/update/rollback':'Reversão', '/api/audit':'Auditoria',
@@ -2603,13 +2861,13 @@ def handler(monitor, password, box=None, display=False):
                 self.send_header('Location',location)
             if self.session:
                 self.send_header('X-FM-Remaining',str(self.remaining()))
-            self.send_header('Content-Type', mime+'; charset=utf-8')
+            self.send_header('Content-Type', mime if mime.startswith('audio/') else mime+'; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.send_header('X-Frame-Options', 'DENY')
             self.send_header('Cache-Control','no-store')
             self.send_header('Referrer-Policy','no-referrer')
             self.send_header('X-Content-Type-Options','nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -2781,8 +3039,18 @@ def handler(monitor, password, box=None, display=False):
                 return
             route, _, query = self.path.partition('?')
             if self.viewer and route not in ('/', '/state', '/analiticos', '/logs', '/thermal',
-                                             '/api/series', '/api/logs', '/api/logs.pdf', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
+                                             '/api/series', '/api/logs', '/api/logs.pdf', '/api/recording', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
+            if can_listen and monitor.clips and route=='/api/recording':
+                if self.headers.get('X-FM-Panel')!='1':
+                    return self.reply(403,b'{}')
+                try:
+                    name = dict(parse_qsl(query,max_num_fields=1))['file']
+                    body = monitor.clips.read(name)
+                except (OSError,KeyError,ValueError):
+                    return self.reply(404,b'{}')
+                self.record('Escuta','Gravação · '+name)
+                return self.reply(200,body,'audio/mpeg' if name.endswith('.mp3') else 'audio/wav')
             if not display and route in ('/api/logs.pdf','/api/audit.pdf'):
                 return self.export_pdf(query,route=='/api/audit.pdf')
             if sessions and not self.viewer and route == '/api/audit' and monitor.audit:
@@ -2810,6 +3078,10 @@ def handler(monitor, password, box=None, display=False):
                     else:
                         data = archive.read(route, params, int(time.time()))
                     data['live'] = monitor.live
+                    if route=='/api/logs':
+                        ids = data.pop('clip_ids',[])
+                        if can_listen and monitor.clips and ids:
+                            data['recordings'] = monitor.clips.lookup(ids)
                     encoded = json.dumps(data, separators=(',',':'), allow_nan=False).encode()
                 except (ValueError, OverflowError):
                     return self.reply(400,b'{}')
@@ -2834,6 +3106,9 @@ def handler(monitor, password, box=None, display=False):
                 data = dict(rows=state['rows'], ports=list(monitor.usb_devices().values()), gains=radio.GAINS, windows=radio.WINDOWS,
                             viewers=viewers.names() if viewers else None,
                             bots=monitor.bot.public() if monitor.bot else [])
+                if can_listen and monitor.clips:
+                    data['recordings'] = monitor.clips.rules
+                    data['recording_warning'] = monitor.clips.warning
                 data['bot'] = data['bots'][0] if data['bots'] else None
                 self.reply(200, json.dumps(data).encode())
             elif not display and box and self.path == '/updates':
@@ -2894,7 +3169,7 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403,b'{}')
             if self.path == '/settings/hdmi' and (not box or not sessions):
                 return self.reply(403,b'{}')
-            if self.path not in ('/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
+            if self.path not in ('/settings/recordings','/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
                 return self.reply(403,b'{}')
             try:
                 n = int(self.headers.get('Content-Length',0))
@@ -2902,7 +3177,18 @@ def handler(monitor, password, box=None, display=False):
                     raise ValueError()
                 data = json.loads(self.rfile.read(n))
                 result = {}
-                if self.path == '/settings/hdmi':
+                if self.path == '/settings/recordings':
+                    if not (can_listen and monitor.clips):
+                        return self.reply(403,b'{}')
+                    with monitor.lock:
+                        monitor.clips.configure(data)
+                    result['recordings'] = data
+                    self.record('Gravações','\n'.join(
+                        f"Canal {i} · "+('Ativo' if r['enabled'] else 'Inativo')+
+                        f" · {r['before']}/{r['after']} s · {r['days']} dias · {r['mb']} MB · "+
+                        ('Telegram ativo' if r['enabled'] and r['telegram'] else 'Telegram inativo')+
+                        ' · '+', '.join(ALERT_TYPES[k] for k in r['types']) for i,r in enumerate(data,1)))
+                elif self.path == '/settings/hdmi':
                     result = appliance.set_hdmi(data)
                     box.last_frame = None
                     detail = data['port']+' · '+data['mode'] if data['enabled'] else 'Desativar'
@@ -2929,6 +3215,8 @@ def handler(monitor, password, box=None, display=False):
                             if choices:
                                 result['bots'] = monitor.bot.public() if monitor.bot else []
                                 result['rows'] = monitor.rows
+                                if monitor.clips:
+                                    result['recordings'] = monitor.clips.rules
                         after = monitor.rows
                     self.record(AUDIT_ROUTES[self.path], '\n'.join([changes_detail(before,after),*notes]))
                 elif not monitor.bot or not password or not box:
@@ -2996,6 +3284,8 @@ def main():
     threading.Thread(target=archive.watch, daemon=True).start()
     monitor = Monitor(rows, bot.emit if bot else print, args.live, config, archive)
     monitor.bot = bot
+    if monitor.clips:
+        threading.Thread(target=monitor.clips.run,daemon=True).start()
     endpoint = ('127.0.0.1',8091) if box else (str(args.bind),args.port)
     web = handler(monitor,password,box)
     panel = handler(monitor,'',box,display=True) if box else web

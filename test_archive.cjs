@@ -32,7 +32,8 @@ async function test(pathname,viewer=false){
  const common={stations:[[1,1,'<b>FM',88.3],[2,2,'Jovem Pan',91.1]],live:true}
  const data={...common,start:1800000000,end:1800003540,step:1,station:1,
   rows:[[3,...Array(7).fill([-31,-29,-21]).flat()]],system:[['cpu',1,1,2,3],['ram',1,31,33.5,34],['card',1,15,15,15]],heat:[['cpu',3,61500,63000,1800000180]]}
- const logs={...common,count:1,rows:[[1800000180,1,'audio','recovery','<img>',15]]}
+ const file='1-'+'b'.repeat(32)+'-both-partial.mp3'
+ const logs={...common,count:1,recordings:[[file]],rows:[[1800000180,1,'audio','recovery','<img>',15]]}
  const audit={live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Limites',result:'Sucesso',detail:'<teste> · -35 → -32 dBr',ref:'abcdefghi'}]}
  const document={documentElement:{dataset:{api:'on',display:'off',viewer:viewer?'on':'off'}},getElementById:id=>nodes[id],createElement:()=>new Node(),querySelectorAll:()=>[]}
  const ctx={document,location:{pathname},window:{addEventListener(){}},URLSearchParams,AbortSignal,Blob,devicePixelRatio:1,
@@ -80,6 +81,25 @@ async function test(pathname,viewer=false){
    assert.match(nodes.records.html,/Duração · 00:00:15/)
    assert.match(nodes.records.html,/&lt;img&gt;/)
    assert.match(nodes.records.html,/&lt;b&gt;FM/)
+   assert.match(nodes.records.html,/Ouvir início e retorno · parcial/)
+   assert.equal(ctx.clipLinks(['../token']), '')
+   const dialog=nodes.clipDialog,audio=nodes.clipPlayer
+   dialog.showModal=()=>dialog.open=true
+   audio.play=async()=>{audio.played=true}
+   ctx.AbortController=AbortController
+   ctx.clipPlayer()
+   const prev=ctx.fetch
+   ctx.fetch=async(url,opts)=>{
+    assert.equal(url,'/api/recording?file='+file)
+    assert.equal(opts.headers['X-FM-Panel'],'1')
+    return {ok:true,blob:async()=>new Blob(['abc'])}
+   }
+   const row={children:[null,{firstChild:{textContent:'FM'}},null,{textContent:'RF'}],querySelector:()=>({innerText:'12:00'})}
+   await nodes.records.onclick({target:{dataset:{clip:file},closest:()=>row,textContent:'▶ Ouvir início'}})
+   assert(dialog.open&&audio.played)
+   assert.equal(audio.src,nodes.clipDownload.href)
+   assert.equal(nodes.clipDownload.download,'sentinela-'+file)
+   ctx.fetch=prev
    assert.equal(nodes.next.disabled,true)
    assert.equal(nodes.failureTime.hidden,true)
    nodes.station.value='1'

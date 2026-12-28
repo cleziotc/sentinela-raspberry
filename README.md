@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.2.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.2.1**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -13,6 +13,18 @@ Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro cana
 
 O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do RDS, escuta pelo navegador, registro de eventos, relatórios e notificações pelo Telegram. A energia em 57 kHz é uma estimativa. Ela não confirma a decodificação de dados RDS. O nível em dBFS depende do ganho e do receptor.
 
+## Gravações de ocorrências
+
+Em **Configurações → Gravações de ocorrências**, o administrador pode habilitar cada emissora, escolher as falhas e salvar os ajustes. Gravação e envio pelo Telegram começam desligados. A troca de nome ou frequência desativa a gravação do canal alterado. O histórico mantém os trechos da emissora original até a limpeza automática.
+
+- O áudio mono L+R de 32 kHz e 16 bits usa o mesmo receptor e decodificador da escuta. O sistema mantém os blocos recentes na RAM e grava apenas ocorrências selecionadas. O tamanho do buffer acompanha o maior tempo de disparo do canal, inclusive 300 s.
+- Escolha de 1 a 60 s antes e depois do início e do retorno. Com 15 s de cada lado, um silêncio de 15 s gera um arquivo de 45 s. Uma falha longa gera dois arquivos de 30 s. Para unir janelas sobrepostas, a primeira gravação pode aguardar até a soma dos dois tempos mais 2 s de confirmação, contados do início da falha. O alerta segue no disparo.
+- Em **Logs**, clique em **Ouvir início**, **Ouvir retorno** ou **Ouvir início e retorno**. O reprodutor oferece **Baixar gravação**. As contas com acesso à escuta podem consultar esses arquivos. As ações ficam na auditoria. Não há áudio retroativo, gravação pelo HDMI ou áudio embutido no PDF.
+- Ao ativar o envio, os bots respeitam as emissoras, os tipos e os destinos de alertas. O áudio segue separadamente e não se repete a cada lembrete. Se o aviso ainda estiver pendente após a espera de 12 s ou o envio do arquivo falhar, consulte a gravação local. Não há reenvio automático do áudio. O Telegram e os destinatários podem manter cópias após o descarte local.
+- O instalador inclui libmp3lame0 para MP3 mono a 96 kbit/s. Atualizações pelo painel também funcionam sem essa biblioteca. Nesse caso o sistema salva WAV e envia como documento. Um minuto ocupa cerca de 0,72 MB em MP3 ou 3,84 MB em WAV.
+- Cada canal tem retenção de 7, 15, 30 ou 60 dias e limite de 32 a 4096 MB. O padrão é 30 dias e 256 MB. O primeiro limite atingido remove os arquivos locais mais antigos. O gravador reserva 512 MiB livres. Proteja a pasta privada ao fazer backups.
+- Os trechos podem ficar parciais no aquecimento do buffer ou durante perda do SDR. Nenhum dado é recriado durante uma lacuna. Sem amostras, não há arquivo. Reiniciar ou reconfigurar o canal pode interromper recortes pendentes. O áudio permite ouvir a programação recebida. Para avaliar piloto e RDS, consulte também as medições correspondentes.
+
 ## Primeira instalação
 
 1. No [Raspberry Pi Imager](https://www.raspberrypi.com/software/), prepare um **microSD dedicado** com Raspberry Pi OS Lite (64 bits, Trixie). A gravação apaga o cartão escolhido. Configure um usuário, SSH e o fuso de São Paulo. Inicie o Pi com Ethernet, refrigeração ativa e fonte adequada. Reserve um endereço DHCP no roteador.
@@ -22,7 +34,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.2.0 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.2.1 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

@@ -136,6 +136,11 @@ main nav a{padding:11px 0 12px}
 #hdmiStatus code{display:block;background:#0b1624;color:#98d5ff;border-radius:7px;padding:12px;margin-top:9px;overflow-wrap:anywhere;user-select:all}
 #hdmiStatus .row{flex-wrap:wrap;gap:10px}
 #hdmiStatus p{overflow-wrap:anywhere}
+#clipGrid h3{overflow-wrap:anywhere}#clipGrid .pad{padding:15px}
+#clipGrid .flags{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+#clipGrid .pad:disabled{opacity:.55}#clipGrid .switch input{flex-shrink:0}
+#clipGrid article:nth-child(3){--accent:#ffca78}#clipGrid article:nth-child(4){--accent:#cca6ff}
+#clipSetup>p{margin-top:7px}
 </style></head>
 <body><main>
 <header class="mast">
@@ -163,6 +168,16 @@ main nav a{padding:11px 0 12px}
 <p class="hint">RDS estimado pela energia em 57 kHz. A janela suaviza a leitura usada no alarme e pode atrasar o disparo. Escolha 0,25 s para ver cada bloco. O piso é a estimativa de ruído na mesma largura de banda.</p>
 <div class="actions"><span id="rfMsg" role="status"></span><button type="button" id="undo">Desfazer</button><button class="primary" id="saveRF">Salvar receptores</button></div></fieldset>
 </form>
+<section id="clipSetup" hidden>
+ <h2>Gravações de ocorrências</h2>
+ <p>Escolha as falhas de cada emissora. O áudio começa antes da primeira leitura de falha e inclui o retorno. Trechos sobrepostos são unidos.</p>
+ <p>Ouça e baixe em Logs. O Telegram usa apenas os destinos habilitados para a emissora e o tipo de alerta. A gravação anterior à ativação fica indisponível.</p>
+ <p class="hint">Cada canal descarta primeiro os arquivos mais antigos ao atingir o limite de espaço ou de dias. Trocar a emissora desativa a gravação desse canal.</p>
+ <p class="warn" id="clipWarning"></p>
+ <form id="clipForm"><fieldset id="clipFields"><div class="grid" id="clipGrid"></div>
+ <div class="actions"><span id="clipMsg" role="status"></span><button type="button" id="undoClip">Desfazer</button><button class="primary">Salvar gravações</button></div>
+ </fieldset></form>
+</section>
 <section>
 <div class="row"><h2>Alertas pelo Telegram</h2><span class="badge" id="botState">Carregando</span></div>
 <p id="notify">Configure até quatro bots. Use um token diferente em cada um e envie /start ao bot no privado antes de ativar.</p>
@@ -710,9 +725,58 @@ async function readCard(){
  txt('cardHint',(card.boot?'Sistema e inicialização':'Partição do sistema')+
   ' · Percentual sobre o espaço formatado. O disponível exclui a reserva do sistema.')
 }
+let dirtyClips=false
+function setupRecordings(rules){
+ if(!rules)return
+ config.recordings=rules
+ $('clipSetup').hidden=false
+ $('clipGrid').innerHTML=rules.map((r,i)=>`<article>
+  <div class="cap"><div class="label">Canal 0${i+1}</div><h3 id="recTitle${i}"></h3>
+   <label class="switch">Gravar ocorrências<input id="recOn${i}" role="switch" type="checkbox"></label></div>
+  <fieldset class="pad" id="recOptions${i}">
+   <div class="flags">${Object.entries(typeNames).map(([k,label])=>`<label><input type="checkbox" id="rec${i}${k}">${label}</label>`).join('')}</div>
+   <div class="fields">
+   <label>Antes (s)<input id="before${i}" type="number" required min="1" max="60"></label>
+   <label>Depois (s)<input id="after${i}" type="number" required min="1" max="60"></label>
+   <label>Manter por<select id="days${i}">${[7,15,30,60].map(n=>`<option value="${n}">${n} dias</option>`).join('')}</select></label>
+   <label>Limite (MB)<input id="mb${i}" type="number" required min="32" max="4096"></label></div>
+   <label class="switch">Enviar áudio pelo Telegram<input id="recSend${i}" role="switch" type="checkbox"></label>
+  </fieldset></article>`).join('')
+ rules.forEach((r,i)=>{
+  txt('recTitle'+i,r.station[0]+' · '+num(r.station[1])+' MHz')
+  const on=$('recOn'+i)
+  on.checked=r.enabled
+  on.onchange=()=>{$('recOptions'+i).disabled=!on.checked}
+  on.onchange()
+  $('recSend'+i).checked=r.telegram
+  for(const k of Object.keys(typeNames))$('rec'+i+k).checked=r.types.includes(k)
+  for(const k of ['before','after','days','mb'])$(k+i).value=r[k]
+ })
+ dirtyClips=false
+ $('clipForm').oninput=()=>{dirtyClips=true;txt('clipMsg','Alterações pendentes')}
+ $('undoClip').onclick=()=>{setupRecordings(config.recordings);txt('clipMsg','')}
+ $('clipForm').onsubmit=async e=>{
+  e.preventDefault()
+  try{
+   const next=rules.map((r,i)=>{
+    const x={...r,enabled:$('recOn'+i).checked,telegram:$('recSend'+i).checked,
+     types:Object.keys(typeNames).filter(k=>$('rec'+i+k).checked)}
+    for(const k of ['before','after','days','mb'])x[k]=Number($(k+i).value)
+    if(x.enabled&&!x.types.length)throw Error('Selecione ao menos uma falha no canal 0'+(i+1)+'.')
+    return x
+   })
+   if(next.some((r,i)=>r.days<rules[i].days||r.mb<rules[i].mb)&&!confirm('Reduzir a retenção pode excluir gravações antigas deste canal. Continuar?'))return
+   $('clipFields').disabled=true
+   const result=await request('/settings/recordings',next)
+   setupRecordings(result.recordings)
+   report('clipMsg','Gravações configuradas. Consulte os próximos eventos em Logs.')
+  }catch(err){report('clipMsg',err.message,true)}finally{$('clipFields').disabled=false}
+ }
+}
 async function init(){
  const data=await request('/settings')
  config=data;fillRadio();setupBots(data);initAccess(data.viewers)
+ if(data.recordings){setupRecordings(data.recordings);txt('clipWarning',data.recording_warning||'')}
  $('config').hidden=false
  $('radioForm').oninput=()=>{dirtyRF=true;txt('rfMsg','Alterações pendentes')}
  $('scan').onclick=async()=>{
@@ -745,6 +809,8 @@ async function init(){
     summary.push($('was'+i).textContent,'Limites e tempos · '+(reset?'restaurar padrão':'manter'))
     for(const n of linked)summary.push('Bot '+n+' · '+(remove.includes(n)?'desvincular':'manter'))
    })
+   if(summary.length&&dirtyClips)throw Error('Salve ou desfaça os ajustes de gravação antes de trocar a emissora.')
+   if(summary.length&&config.recordings)summary.push('A gravação dos canais com troca de emissora será desativada.')
    if(summary.length&&(dirtyBot||($('botFields').disabled&&bots.length)))throw Error('Salve primeiro as alterações do bot.')
    if(summary.length)summary.push('As ocorrências abertas serão encerradas sem registrar normalização.')
    if((retune||summary.length)&&!confirm([...summary,'Aplicar a alteração? A aquisição pode ser interrompida brevemente nos canais alterados.'].join('\n')))return
@@ -752,6 +818,7 @@ async function init(){
    if(summary.length)$('botFields').disabled=true
    const res=await request('/receivers',summary.length?{rows,choices}:rows)
    ;(res.rows||rows).forEach((r,i)=>Object.assign(config.rows[i],r))
+   if(res.recordings)setupRecordings(res.recordings)
    if(res.bots?.length){bots=res.bots;fillBot(bots[botIndex])}
    fillRadio();stationLabels();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
   }catch(err){report('rfMsg',err.message,true)}finally{
@@ -888,7 +955,7 @@ async function poll(){
  }
  if(id===epoch)timer=setTimeout(poll,delay)
 }
-window.addEventListener('beforeunload',e=>{if(!window.fmLeaving&&(dirtyRF||dirtyBot)){e.preventDefault();e.returnValue=''}})
+window.addEventListener('beforeunload',e=>{if(!window.fmLeaving&&(dirtyRF||dirtyBot||dirtyClips)){e.preventDefault();e.returnValue=''}})
 $(settings?'configLink':'updatesLink').setAttribute('aria-current','page')
 document.title=(settings?'Configurações':'Atualizações')+' · FM Sentinela'
 $('updates').hidden=settings

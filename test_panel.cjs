@@ -84,6 +84,8 @@ async function adminTest(path){
  const u={version:state.box.version,latest:'v0.3.0',previous:'0.3.0-alpha.2',notes:'<img src=x>',available:true,history:[{ts:10,message:'OK',version:'X'}]}
  const storage={capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}
  const replies={'/state':state,'/settings/hdmi':{active:'inactive',startup:'disabled',loaded:'loaded',ports:['card1-HDMI-A-1']},'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,bots,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
+ replies['/settings'].recordings=rows.map(r=>({station:[r.name,r.mhz],enabled:false,telegram:false,
+  types:['audio','silence'],days:30,mb:256,before:15,after:15}))
  const ctx={location:{pathname:path},document:doc,AbortSignal,window:{addEventListener(){}},Option:class{},
   setTimeout(){},clearTimeout(){},confirm:()=>true,fetch:async(url,opts)=>{
    reads.push(url)
@@ -100,6 +102,20 @@ async function adminTest(path){
  assert.equal(ui.releaseNotice.hidden,false)
  if(path==='/configuracoes')assert.equal(ui.releaseLink.hidden,false)
  if(path==='/configuracoes'){
+  assert.equal(ui.clipSetup.hidden,false)
+  assert.equal(ui.recTitle0.textContent,rows[0].name+' · '+String(rows[0].mhz).replace('.',',')+' MHz')
+  assert.equal(ui.recOptions3.disabled,true)
+  ui.recOn3.checked=true;ui.recOn3.onchange()
+  assert.equal(ui.recOptions3.disabled,false)
+  ui.rec3rf.checked=ui.recSend3.checked=true
+  ui.after3.value=25
+  await ui.clipForm.onsubmit({preventDefault(){}})
+  const [route,rules]=calls.pop()
+  assert.equal(route,'/settings/recordings')
+  assert.equal(rules[3].after,25)
+  assert.equal(rules[3].telegram,true)
+  assert.equal(rules[0].enabled,false)
+  assert.deepEqual(rules[3].types,['audio','silence','rf'])
   assert.equal(ui.hdmiSteps.hidden,false)
   assert.match(ui.hdmiDetail.textContent,/card1-HDMI-A-1/)
   Object.assign(replies['/settings/hdmi'],{active:'active',startup:'enabled',rendering:true,control:true,

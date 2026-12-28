@@ -17,3 +17,5 @@ telegram.json
 telegram-*.json
 *.receivers.json
 *.viewers.json
+*.recordings.json
+*.clips/
