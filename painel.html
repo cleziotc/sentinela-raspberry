@@ -171,7 +171,7 @@ html[data-viewer=on] #setupLink a{display:none}
  <div id="sysCard"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l6-7h8v20H5zM12 6v4m4-4v4M8 18h8"/></svg>Uso microSD</span>
  <b id="sysCardValue">—</b><i aria-hidden="true"><em id="sysCardBar"></em></i></div>
 </div></div>
-<div id="setupLink" hidden><h2>Nenhuma emissora ativa</h2><p>Vincule o primeiro receptor a uma porta USB nas configurações.</p><a href="/configuracoes">Configurar receptores →</a></div>
+<div id="setupLink" hidden><h2>Nenhuma emissora ativa</h2><p>Consulte o administrador para conferir os vínculos das emissoras.</p><a href="/configuracoes">Configurar receptores →</a></div>
 <div class="grid" id="cards"></div>
 <div class="savebar" id="limitBar"><span id="msg" class="muted" role="status"></span><div class="act"><button id="cancel">Desfazer</button><button class="cta" id="save">Salvar limites</button></div></div>
 <section class="events" id="demoEvents" hidden><div class="row"><h2>Eventos da simulação</h2></div><div id="feed" aria-live="polite"></div></section>
@@ -194,7 +194,7 @@ html[data-viewer=on] #setupLink a{display:none}
    <option value="">Todas as ações</option>
    <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
    <optgroup label="Páginas"><option>Monitor</option><option>Dados analíticos</option><option>Logs</option></optgroup>
-   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Gravações</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Exportação PDF</option><option>Teste do bot</option></optgroup>
+   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Gravações</option><option>Painéis</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Exportação PDF</option><option>Teste do bot</option></optgroup>
    <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option><option>HDMI</option></optgroup>
   </select></label>
   <label id="resultField" hidden>Resultado<select id="result"><option value="">Todos</option><option>Sucesso</option><option>Falha</option><option>Negado</option><option>Solicitado</option></select></label>
@@ -413,7 +413,7 @@ async function toggleListening(i){
   p.gain.connect(p.ctx.destination)
   await p.ctx.resume()
   if(player!==p)return
-  const res=await (globalThis.fmFetch||fetch)('/api/audio/'+(i+1),{credentials:'same-origin',cache:'no-store',
+  const res=await (globalThis.fmFetch||fetch)('/api/audio/'+(rows[i].slot||i+1),{credentials:'same-origin',cache:'no-store',
    signal:p.abort.signal,headers:{'X-FM-Panel':'1'}})
   if(!res.ok||!res.body)throw Error()
   const reader=res.body.getReader(),frame=new Uint8Array(16000)
@@ -453,8 +453,8 @@ function build(){
  $('setupLink').hidden=n>0
  $('limitBar').hidden=!n
  $('cards').className='grid'+(n===1?' single':'')
- $('cards').innerHTML=rows.map((r,i)=>`<section class="card" ${r.enabled===false?'hidden':''} style="--color:${hues[i]}">
- <div class="head"><div class="row"><span class="label">Canal 0${i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
+ $('cards').innerHTML=rows.map((r,i)=>`<section class="card" ${r.enabled===false?'hidden':''} style="--color:${hues[(r.slot||i+1)-1]}">
+ <div class="head"><div class="row"><span class="label">Canal 0${r.slot||i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
  <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div>
  ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
  ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `<div class="metric">
@@ -560,7 +560,7 @@ async function refresh(){
   const listen=api&&!display&&data.can_listen===true
   if(!built||listen!==canListen){canListen=listen;rows=data.rows;build()}
   else if(JSON.stringify(rows)!==JSON.stringify(data.rows)){
-   const rfChanged=rows.some((r,i)=>['name','mhz','gain','agc','ppm','window','enabled','port'].some(k=>r[k]!==data.rows[i][k]))
+   const rfChanged=rows.length!==data.rows.length||rows.some((r,i)=>['slot','name','mhz','gain','agc','ppm','window','enabled','port'].some(k=>r[k]!==data.rows[i][k]))
    if(rfChanged){
     const wasDirty=dirty
     rows=data.rows;build()

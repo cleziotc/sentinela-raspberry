@@ -614,6 +614,16 @@ class History:
             db.execute('ALTER TABLE events ADD COLUMN evidence BLOB')
         if 'duration' not in fields:
             db.execute('ALTER TABLE events ADD COLUMN duration INTEGER')
+        if 'clip_ref' not in fields:
+            # Identificar cada arquivo pela emissora do evento, inclusive na v0.2.1.
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('ALTER TABLE events ADD COLUMN clip_ref TEXT')
+            for ident,blob in db.execute('SELECT id,evidence FROM events WHERE evidence IS NOT NULL'):
+                with contextlib.suppress(ValueError,AttributeError,zlib.error):
+                    ref = json.loads(zlib.decompress(blob)).get('clip_id')
+                    if isinstance(ref,str):
+                        db.execute('UPDATE events SET clip_ref=? WHERE id=?',(ref,ident))
+        db.execute('CREATE INDEX IF NOT EXISTS event_clip ON events(clip_ref) WHERE clip_ref IS NOT NULL')
         if not db.execute("SELECT 1 FROM events WHERE kind='recovery' AND duration IS NULL LIMIT 1").fetchone():
             return
         started = {}
@@ -692,8 +702,9 @@ class History:
                 evidence = None
                 if len(extra)>1 and extra[1]:
                     evidence = zlib.compress(json.dumps(extra[1],separators=(',',':')).encode(),3)
-                db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration,evidence) VALUES(?,?,?,?,?,?,?)',
-                           (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None,evidence))
+                clip = extra[1].get('clip_id') if evidence else None
+                db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration,evidence,clip_ref) VALUES(?,?,?,?,?,?,?,?)',
+                           (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None,evidence,clip))
             if prune:
                 db.execute('DELETE FROM system_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
@@ -831,7 +842,13 @@ class History:
             edge = min(edge,begin)
         return dict(seconds=total, partial=partial, active=bool(active))
 
-    def read(self, route, params, now, ongoing=(), report=None):
+    def allows_clip(self, ref, scope):
+        with contextlib.closing(sqlite3.connect(self.path,timeout=2)) as db:
+            record = db.execute('''SELECT slot,name,mhz FROM events JOIN stations ON station=stations.id
+                                   WHERE clip_ref=? LIMIT 1''',(ref,)).fetchone()
+        return record is not None and list(record) in scope
+
+    def read(self, route, params, now, ongoing=(), report=None, scope=None):
         hours = int(params.get('hours','24'))
         sid = int(params.get('station','0'))
         if hours not in PERIODS or not 0 <= sid <= 2**53:
@@ -844,9 +861,16 @@ class History:
             if route == '/api/logs':
                 db.execute('BEGIN')  # Mesma leitura para total, contagem e página.
             stations = db.execute('SELECT id,slot,name,mhz FROM stations ORDER BY slot,id DESC').fetchall()
+            if scope is not None:
+                stations = [r for r in stations if list(r[1:]) in scope]
+                if sid and not any(r[0]==sid for r in stations):
+                    raise PermissionError()
             data['stations'] = stations
             if route == '/api/logs':
                 where, args = ['ts>?','ts<=?'], [now-hours*3600,now]
+                if scope is not None:
+                    where.append('station IN ('+(','.join('?' for _ in stations) or 'NULL')+')')
+                    args.extend(r[0] for r in stations)
                 if sid:
                     where.append('station=?')
                     args.append(sid)
@@ -876,16 +900,10 @@ class History:
                 if report:
                     # Mesmo recorte e mesma transação da tela, sem paginação em memória.
                     return report(db,data,sql,args,order)
-                entries = db.execute('SELECT ts,station,metric,kind,detail,duration,evidence'+sql+
+                entries = db.execute('SELECT ts,station,metric,kind,detail,duration,clip_ref'+sql+
                     f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?',args+[page*50]).fetchall()
                 data['rows'] = [row[:-1] for row in entries]
-                ids = []
-                for *_,blob in entries:
-                    ident = None
-                    if blob:
-                        with contextlib.suppress(ValueError,zlib.error,AttributeError):
-                            ident = json.loads(zlib.decompress(blob)).get('clip_id')
-                    ids.append(ident)
+                ids = [row[-1] for row in entries]
                 if any(ids):
                     data['clip_ids'] = ids
                 return data

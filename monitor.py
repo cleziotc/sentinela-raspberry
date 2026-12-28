@@ -438,6 +438,24 @@ class Channel:
         return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below)
 
 
+def station_keys(rows):
+    return [[i,p['name'],p['mhz']] for i,p in enumerate(rows,1)]
+
+
+def validate_scope(scope, rows=None, empty=False):
+    if not isinstance(scope,list) or not (0 if empty else 1)<=len(scope)<=4:
+        raise ValueError('Selecione ao menos uma emissora.')
+    seen = set()
+    for ref in scope:
+        if (not isinstance(ref,list) or len(ref)!=3 or type(ref[0]) is not int
+                or ref[0] not in (1,2,3,4) or ref[0] in seen or not isinstance(ref[1],str)
+                or type(ref[2]) not in (float,int) or not 76<=ref[2]<=108
+                or (rows is not None and ref not in station_keys(rows))):
+            raise ValueError('Confira as emissoras e recarregue a página.')
+        seen.add(ref[0])
+    return scope
+
+
 class Viewers:
     """Contas de consulta locais. A conta fm continua fora deste cadastro."""
     def __init__(self, path):
@@ -455,6 +473,8 @@ class Viewers:
                         or not re.fullmatch('[a-f0-9]{32}', row.get('salt', ''))
                         or not re.fullmatch('[a-f0-9]{64}', row.get('hash', ''))):
                     raise ValueError()
+                if 'scope' in row:
+                    validate_scope(row['scope'])
             self.users = data
         except FileNotFoundError:
             pass
@@ -475,13 +495,23 @@ class Viewers:
         with self.lock:
             return sorted(self.users, key=str.casefold) if self.available else None
 
-    def change(self, data):
+    def permissions(self):
+        with self.lock:
+            return {name:r.get('scope') for name,r in self.users.items()}
+
+    def change(self, data, rows=None):
         if not self.available:
             raise ValueError('Cadastro de usuários indisponível.')
         if not isinstance(data, dict) or not self.valid_name(data.get('name')):
             raise ValueError('Use letras, números, ponto, hífen ou sublinhado. O nome fm é reservado.')
         op, name = data.get('action'), data['name']
-        if op == 'remove' and set(data) == {'action', 'name'}:
+        scope = None
+        if op in ('create','access') and 'scope' in data:
+            data = dict(data)
+            scope = validate_scope(data.pop('scope'),rows)
+        if op == 'access' and scope and set(data)=={'action','name'}:
+            row = {}
+        elif op == 'remove' and set(data) == {'action', 'name'}:
             row = None
         elif op in ('create', 'reset') and set(data) == {'action', 'name', 'password'}:
             secret = data['password']
@@ -498,6 +528,12 @@ class Viewers:
                     raise ValueError('Este usuário já existe. Use Trocar senha.')
             elif name not in self.users:
                 raise ValueError('Usuário não encontrado. Recarregue a página.')
+            if op=='access':
+                row = dict(self.users[name])
+            if scope is not None:
+                row['scope'] = scope
+            elif op=='reset' and 'scope' in self.users[name]:
+                row['scope'] = self.users[name]['scope']
             updated = self.users.copy()
             if row is None:
                 del updated[name]
@@ -569,7 +605,7 @@ class Sessions:
         if s['until'] <= now:
             self._close(token, 'Expiração', '15 minutos de inatividade', now)
         elif s['viewer'] and not self.viewers.current(s['viewer']):
-            self._close(token, 'Encerramento', 'Conta removida ou senha alterada', now)
+            self._close(token, 'Encerramento', 'Conta ou permissões alteradas', now)
         else:
             return s
 
@@ -855,6 +891,268 @@ class ClipStore:
                     time.sleep(30)
 
 
+PANEL_TIMEOUT = 60
+
+
+def remote_feed(monitor, scope):
+    """Somente estado de exibição. Sem níveis, credenciais ou controles."""
+    now = time.monotonic()
+    result = []
+    with monitor.lock:
+        for c,ref in zip(monitor.channels,station_keys(monitor.rows)):
+            if ref not in scope or not c.p['enabled']:
+                continue
+            signals = {}
+            for k in LABELS:
+                if c.error or not c.m:
+                    state = 'unavailable'
+                elif k!='rf' and ('rf' in c.active or c.below['rf']):
+                    state = 'suspended'
+                elif k in c.active:
+                    state = 'fault'
+                elif c.below[k]:
+                    state = 'countdown'
+                else:
+                    state = 'ok'
+                signals[k] = dict(state=state)
+                if state=='countdown':
+                    signals[k].update(seconds=c.below[k],delay=c.p['delays'][k])
+            cases = c.incidents.visible(now)
+            for item in cases:
+                if item['key']=='sdr' and item['label']!=SATURATION:
+                    item['label'] = 'Sem leitura do receptor'
+            result.append(dict(slot=c.slot,name=c.p['name'],mhz=c.p['mhz'],
+                               receiver='fault' if c.error else 'ok' if c.m else 'waiting',
+                               signals=signals,incidents=cases))
+    return result
+
+
+class RemotePanels:
+    """Vínculos persistentes. O código só existe durante o pareamento."""
+    def __init__(self,monitor,path):
+        self.monitor,self.path = monitor,path
+        self.lock = threading.RLock()
+        self.start = time.monotonic()
+        self.pending,self.seen,self.stats = {},{},{}
+        self.devices = {}
+        self.available = True
+        try:
+            saved = json.loads(path.read_text())
+            if not isinstance(saved,dict):
+                raise ValueError()
+            for ident,d in saved.items():
+                if (not re.fullmatch('[0-9a-f]{24}',ident) or not isinstance(d,dict)
+                        or not re.fullmatch('[0-9a-f]{64}',d['digest']) or not isinstance(d['name'],str)
+                        or not isinstance(d['open'],dict) or type(d['last']) not in (int,float)):
+                    raise ValueError()
+                validate_scope(d['scope'],empty=True)
+                self.check_routes(d['alerts'],d['scope'])
+                for key,case in d['open'].items():
+                    if (not isinstance(case,dict) or case['ref'] not in d['scope']
+                            or str(case['ref'][0])!=key or type(case['start']) not in (float,int)
+                            or not re.fullmatch('[0-9a-f]{32}',case['ident'])):
+                        raise ValueError()
+            self.devices = saved
+        except FileNotFoundError:
+            pass
+        except (OSError,ValueError,KeyError,TypeError,RecursionError):
+            self.available = False
+            print('Cadastro de painéis indisponível.',flush=True)
+
+    @staticmethod
+    def check_routes(alerts,scope):
+        if not isinstance(alerts,dict) or set(alerts)-{str(r[0]) for r in scope}:
+            raise ValueError('Confira as emissoras dos alertas.')
+        for numbers in alerts.values():
+            if (not isinstance(numbers,list) or any(type(n)!=int or n not in (1,2,3,4) for n in numbers)
+                    or len(numbers)!=len(set(numbers))):
+                raise ValueError('Selecione os bots do painel.')
+
+    def expire(self,now):
+        self.pending = {k:v for k,v in self.pending.items() if now<v[1]}
+
+    def public(self):
+        now = time.monotonic()
+        refs = station_keys(self.monitor.rows)
+        with self.lock:
+            self.expire(now)
+            records = []
+            for ident,d in self.devices.items():
+                seen = self.seen.get(ident)
+                age = now-(seen[0] if seen else self.start)
+                state = ('online' if seen and age<PANEL_TIMEOUT else
+                         'offline' if d['open'] or (d['last'] and age>=PANEL_TIMEOUT) else 'waiting')
+                enabled = [r for r in d['scope'] if r in refs]
+                records.append(dict(id=ident,name=d['name'],scope=enabled,
+                    alerts={str(r[0]):d['alerts'].get(str(r[0]),[]) for r in enabled},
+                    status=state,last=int(seen[1] if seen else d['last']),stats=self.stats.get(ident,{})))
+            return dict(available=self.available,devices=records,pending=len(self.pending),timeout=PANEL_TIMEOUT)
+
+    def change(self,req):
+        if not self.available or not isinstance(req,dict):
+            raise ValueError('Cadastro de painéis indisponível.')
+        op = req.get('action')
+        with self.lock:
+            self.expire(time.monotonic())
+            devices = self.devices.copy()
+            ident = req.get('id')
+            if op=='pair':
+                code = req.get('code')
+                if not isinstance(code,str) or code not in self.pending:
+                    raise ValueError('Código inválido ou expirado. Confira o monitor remoto.')
+                if len(devices)>=64:
+                    raise ValueError('Limite de painéis atingido.')
+                ident = secrets.token_hex(12)
+                d = dict(digest=self.pending[code][0],last=0,open={},scope=[])
+            elif op in ('edit','revoke') and isinstance(ident,str) and ident in devices:
+                d = devices[ident].copy()
+            else:
+                raise ValueError('Painel não encontrado. Atualize a lista.')
+            if op=='revoke':
+                del devices[ident]
+                detail = 'Acesso revogado · '+d['name']
+            else:
+                name = req.get('name')
+                if not isinstance(name,str) or not 1<=len(name.strip())<=48 or not name.isprintable():
+                    raise ValueError('Informe um nome de até 48 caracteres.')
+                name = name.strip()
+                if any(k!=ident and v['name'].casefold()==name.casefold() for k,v in devices.items()):
+                    raise ValueError('Nome já usado por outro painel.')
+                refs = validate_scope(req.get('scope'),self.monitor.rows,empty=True)
+                alerts = req.get('alerts')
+                self.check_routes(alerts,refs)
+                opened = {k:v for k,v in d['open'].items() if v['ref'] in refs and alerts.get(k)}
+                detail = ('Autorizado · ' if op=='pair' else 'Alterado · '+d['name']+' → ')+name
+                for n,title,mhz in refs:
+                    numbers = ', '.join(map(str,alerts.get(str(n),[]))) or 'desligado'
+                    detail += f'\n0{n} · {title} {mhz} MHz · Telegram {numbers}'
+                devices[ident] = dict(d,name=name,scope=refs,alerts=alerts,open=opened)
+            write_json(self.path,devices)
+            self.devices = devices
+            if op=='pair':
+                del self.pending[code]
+            if op=='revoke':
+                self.seen.pop(ident,None)
+                self.stats.pop(ident,None)
+            return detail
+
+    @staticmethod
+    def telemetry(data):
+        if not isinstance(data,dict) or data.keys()-{'ip','cpu','temp','version'}:
+            raise ValueError()
+        if 'ip' in data:
+            if not isinstance(data['ip'],str):
+                raise ValueError()
+            ipaddress.IPv4Address(data['ip'])
+        if 'version' in data and (not isinstance(data['version'],str)
+                or not re.fullmatch('[a-zA-Z0-9.+_-]{1,32}',data['version'])):
+            raise ValueError()
+        for k,low,high in [('cpu',0,100),('temp',-50,150)]:
+            if k in data and (type(data[k]) not in (int,float) or not low<=data[k]<=high):
+                raise ValueError()
+
+    def heartbeat(self,secret,data):
+        self.telemetry(data)
+        if not self.available:
+            raise OSError()
+        digest = hashlib.sha256(secret.encode('ascii')).hexdigest()
+        now,epoch = time.monotonic(),time.time()
+        with self.lock:
+            ident = next((k for k,d in self.devices.items() if hmac.compare_digest(digest,d['digest'])),None)
+            if not ident:
+                self.expire(now)
+                code = next((k for k,v in self.pending.items() if v[0]==digest),None)
+                if not code:
+                    if len(self.pending)>=64:
+                        return dict(status='busy',retry=60)
+                    code = secrets.token_hex(4).upper()
+                    while code in self.pending:
+                        code = secrets.token_hex(4).upper()
+                    self.pending[code] = (digest,now+600)
+                return dict(status='pending',code=code,expires_in=int(self.pending[code][1]-now),retry=5)
+            d = self.devices[ident]
+            if not d['last']:
+                updated = dict(d,last=epoch)
+                write_json(self.path,{**self.devices,ident:updated})
+                self.devices[ident] = d = updated
+            self.seen[ident]=(now,epoch)
+            self.stats[ident]=data
+        stations = remote_feed(self.monitor,d['scope'])
+        with self.lock:
+            if self.devices.get(ident) is not d:
+                return dict(status='retry',retry=2)
+        return dict(status='ok',layout='columns',name=d['name'],retry=2,
+                    timestamp=int(epoch),stations=stations)
+
+    def allows(self,g,number):
+        k = str(g['slot'])
+        with self.lock:
+            d = self.devices.get(g['panel'])
+            return bool(d and g['ref'] in d['scope'] and number in d['alerts'].get(k,[])
+                        and g['ref'] in station_keys(self.monitor.rows)
+                        and self.monitor.rows[g['slot']-1]['enabled'])
+
+    def tick(self):
+        now,epoch = time.monotonic(),time.time()
+        notes = []
+        with self.lock:
+            devices = self.devices.copy()
+            rows = self.monitor.rows
+            for ident,d in self.devices.items():
+                if not d['last']:
+                    continue
+                seen = self.seen.get(ident)
+                if not seen and now-self.start<PANEL_TIMEOUT:
+                    continue
+                last = seen[1] if seen else d['last']
+                offline = now-(seen[0] if seen else self.start)>=PANEL_TIMEOUT
+                opened = {}
+                for ref,p in zip(station_keys(rows),rows):
+                    slot = ref[0]
+                    k = str(slot)
+                    numbers = d['alerts'].get(k,[])
+                    if not p['enabled'] or ref not in d['scope'] or not numbers:
+                        continue
+                    case = d['open'].get(k)
+                    if case and case['ref']!=ref:
+                        case = None
+                    if offline:
+                        opened[k] = case or dict(ref=ref,start=last,ident=secrets.token_hex(16))
+                        if case:
+                            continue
+                        case = opened[k]
+                    elif not case:
+                        continue
+                    title = '🔴 Painel sem comunicação' if offline else '✅ Painel reconectado'
+                    text = f"{title} · FM Sentinela\n🖥 {d['name']}\n📻 {station_title(p)}"
+                    text += '\nÚltimo contato antes da falha · '+stamp(case['start'])
+                    if not offline:
+                        text += '\nRetorno · '+stamp(last)+'\nDuração · '+duration(max(0,int(last-case['start'])))
+                    else:
+                        text += '\nConfira a energia e a conexão do painel.'
+                    notes.append(Notice(text,dict(type='panel',slot=slot,ref=ref,panel=ident,
+                        bots=numbers,label='Comunicação do painel',event_id=case['ident'],recovered=not offline)))
+                if opened!=d['open'] or (seen and last-d['last']>=300):
+                    devices[ident]=dict(d,open=opened,last=last)
+            if notes or devices!=self.devices:
+                # Registrar primeiro nas filas idempotentes. Uma repetição após queda é descartada.
+                for notice in notes:
+                    self.monitor.emit(notice)
+                write_json(self.path,devices)
+                self.devices=devices
+        for notice in notes:
+            if self.monitor.audit:
+                self.monitor.audit.record('(sistema)','','Painéis','Sucesso',str(notice))
+
+    def watch(self):
+        while True:
+            time.sleep(2)
+            try:
+                self.tick()
+            except Exception as exc:
+                print('Supervisão de painéis indisponível',type(exc).__name__,flush=True)
+
+
 class Monitor:
     def __init__(self, rows, emit, live=False, config=None, history=None):
         self.history = history
@@ -875,6 +1173,7 @@ class Monitor:
             self.rows = overlay(self.rows, json.loads(self.rf_path.read_text(encoding='utf8')))
         self.channels = [Channel(p, self.note, i, history) for i,p in enumerate(self.rows, 1)]
 
+        self.panels = RemotePanels(self,config.with_suffix('.panels.json')) if live and config else None
         self.clips = ClipStore(self,config) if live and config else None
 
     def usb_devices(self):
@@ -995,7 +1294,7 @@ class Monitor:
         except (OSError, sqlite3.Error) as exc:
             print('Falha ao armazenar aviso', type(exc).__name__, body, flush=True)
 
-    def state(self, display=False, web=False):
+    def state(self, display=False, web=False, scope=None):
         with self.lock:
             channels = [c.state() for c in self.channels]
             if display or web:
@@ -1008,8 +1307,13 @@ class Monitor:
                             marks = self.bot.marks(ident)
                             if marks:
                                 item['marks'] = marks
-            return copy.deepcopy(dict(live=self.live, rows=self.rows,
-                                      log=[] if display or web else self.log, channels=channels))
+            rows = self.rows
+            if scope is not None:
+                indices = [i for i,ref in enumerate(station_keys(rows)) if ref in scope]
+                rows = [dict(rows[i],slot=i+1) for i in indices]
+                channels = [channels[i] for i in indices]
+            return copy.deepcopy(dict(live=self.live, rows=rows,
+                                      log=[] if display or web or scope is not None else self.log, channels=channels))
 
     def save(self, changes):
         with self.lock:
@@ -1261,7 +1565,7 @@ class Queue:
         graphic = getattr(body,'graphic',None)
         with sqlite3.connect(self.path) as db:
             # Uma base por bot e destino. Gravar o marcador e o aviso na mesma transação.
-            if graphic and graphic.get('type') in ('event','ended') and graphic.get('event_id'):
+            if graphic and graphic.get('type') in ('event','ended','panel') and graphic.get('event_id'):
                 ident = graphic['event_id']
                 db.execute('BEGIN IMMEDIATE')
                 if graphic['recovered']:
@@ -1940,7 +2244,7 @@ def deliver(token, target, notice, private=False):
     if private:
         fields['reply_markup'] = dict(keyboard=[['/status','/falhas']],resize_keyboard=True)
     graphic = getattr(notice,'graphic',None)
-    if graphic and graphic.get('type')=='ended':
+    if graphic and graphic.get('type') in ('ended','panel'):
         graphic = None
     fits = len(notice.encode('utf-16-le')) <= 2048
     photo_caption = caption
@@ -2047,6 +2351,8 @@ def permitted(cfg, body):
         return selected==CHANNELS and all(len(v)==len(ALERT_TYPES) for v in alert_types(cfg).values())
     if slot not in selected:
         return False
+    if graphic.get('type')=='panel':
+        return True  # Escolha própria por painel, emissora e bot.
     keys = cfg.get('alert_types',{}).get(str(slot),ALERT_TYPES)
     return alert_category(graphic) in keys
 
@@ -2435,9 +2741,14 @@ class Bot:
                 raise InterruptedError()
             deliver(cfg['token'],dest,text,key=='private')
 
+        def allowed(body):
+            g = getattr(body,'graphic',None) or {}
+            if g.get('type')=='panel' and not (self.monitor and self.monitor.panels
+                    and self.monitor.panels.allows(g,self.number)):
+                return False
+            return permitted(cfg,body)
         return q.flush(send, alerts=key in destinations(cfg,'alerts'),
-                       reports=key in destinations(cfg,'reports'),
-                       allowed=lambda body:permitted(cfg,body))
+                       reports=key in destinations(cfg,'reports'),allowed=allowed)
 
     def reminder_audit(self, key, detail, actor='(sistema)', result='Sucesso'):
         if self.monitor and self.monitor.audit:
@@ -2695,6 +3006,9 @@ class Bots:
         if type(slot) is not int or slot not in CHANNELS:
             return
         for bot in self.items:
+            graphic = notice.graphic
+            if graphic.get('type')=='panel' and bot.number not in graphic['bots']:
+                continue
             if bot.config['enabled'] and slot in selection(bot.config):
                 bot.emit(notice)
 
@@ -2742,7 +3056,7 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None,
 AUDIT_ROUTES = {
     '/api/logs.pdf':'Exportação PDF', '/api/audit.pdf':'Exportação PDF',
     '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
-    '/settings/recordings':'Gravações', '/api/recording':'Escuta',
+    '/settings/panels':'Painéis', '/settings/recordings':'Gravações', '/api/recording':'Escuta',
     '/settings/hdmi':'HDMI', '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
     '/telegram':'Telegram', '/telegram/test':'Teste do bot', '/update/check':'Verificação',
     '/update/install':'Instalação', '/update/rollback':'Reversão', '/api/audit':'Auditoria',
@@ -2872,6 +3186,7 @@ def handler(monitor, password, box=None, display=False):
             self.wfile.write(body)
 
         session = None
+        scope = None
 
         def cookie_name(self):
             return '__Host-fm' if isinstance(self.request, ssl.SSLSocket) else 'fm_session'
@@ -2924,6 +3239,7 @@ def handler(monitor, password, box=None, display=False):
                 self.reply(403,b'{}')
                 return False
             self.viewer = self.session['viewer']
+            self.scope = self.viewer[1].get('scope') if self.viewer else None
             return True
 
         def page(self, body):
@@ -2944,6 +3260,8 @@ def handler(monitor, password, box=None, display=False):
             with monitor.lock:
                 if index >= len(monitor.channels) or not monitor.channels[index].p['enabled']:
                     return self.reply(404,b'{}')
+                if self.scope is not None and station_keys(monitor.rows)[index] not in self.scope:
+                    return self.reply(403,b'{}')
                 c = monitor.channels[index]
                 audio = c.audio
                 listener = audio.subscribe() if c.m and not c.error else None
@@ -2962,6 +3280,8 @@ def handler(monitor, password, box=None, display=False):
                 self.end_headers()
                 while (packet := listener.get(timeout=3)) is not None:
                     if sessions and not sessions.get(self.sid):
+                        break
+                    if self.scope is not None and station_keys(monitor.rows)[index] not in self.scope:
                         break
                     self.wfile.write(packet)
             except (OSError, queue.Empty):
@@ -3004,7 +3324,7 @@ def handler(monitor, password, box=None, display=False):
                             count = snapshot.read(params,now,report=pdf.draw)
                         else:
                             pdf.active = current
-                            count = store.read('/api/logs',params,now,active,report=pdf.draw)
+                            count = store.read('/api/logs',params,now,active,report=pdf.draw,scope=self.scope)
                     if sessions and not sessions.get(self.sid):
                         return self.reply(401,b'{}')
                     name = 'sentinela-'+('auditoria' if audit else 'eventos')+pdf_date(now,'-%Y%m%d-%H%M%S.pdf')
@@ -3024,6 +3344,8 @@ def handler(monitor, password, box=None, display=False):
                             shutil.copyfileobj(stream,self.wfile,65536)
             except (ValueError,OverflowError):
                 return self.reply(400,b'{}')
+            except PermissionError:
+                return self.reply(403,b'{}')
             except (OSError,sqlite3.Error,AttributeError):
                 self.record('Exportação PDF',action,'Falha')
                 return self.reply(503,b'{}')
@@ -3046,7 +3368,14 @@ def handler(monitor, password, box=None, display=False):
                     return self.reply(403,b'{}')
                 try:
                     name = dict(parse_qsl(query,max_num_fields=1))['file']
+                    if self.scope is not None:
+                        match = CLIP_NAME.fullmatch(name)
+                        if not match or not monitor.history or not monitor.history.allows_clip(
+                                match[1]+'-'+match[2],self.scope):
+                            return self.reply(404,b'{}')
                     body = monitor.clips.read(name)
+                except sqlite3.Error:
+                    return self.reply(503,b'{}')
                 except (OSError,KeyError,ValueError):
                     return self.reply(404,b'{}')
                 self.record('Escuta','Gravação · '+name)
@@ -3074,9 +3403,9 @@ def handler(monitor, password, box=None, display=False):
                     if route=='/api/logs' and params.get('station','0')!='0':
                         with monitor.lock:
                             now,_,ongoing = monitor.incident_snapshot()
-                        data = archive.read(route, params, now, ongoing)
+                        data = archive.read(route, params, now, ongoing, scope=self.scope)
                     else:
-                        data = archive.read(route, params, int(time.time()))
+                        data = archive.read(route, params, int(time.time()), scope=self.scope)
                     data['live'] = monitor.live
                     if route=='/api/logs':
                         ids = data.pop('clip_ids',[])
@@ -3087,6 +3416,8 @@ def handler(monitor, password, box=None, display=False):
                     return self.reply(400,b'{}')
                 except sqlite3.Error:
                     return self.reply(503,b'{}')
+                except PermissionError:
+                    return self.reply(403,b'{}')
                 finally:
                     archive.readers.release()
                 return self.reply(200, encoded)
@@ -3096,6 +3427,8 @@ def handler(monitor, password, box=None, display=False):
             elif not display and self.path in ('/configuracoes','/atualizacoes'):
                 self.record(AUDIT_ROUTES[route], 'Página aberta')
                 self.page(admin)
+            elif can_listen and not self.viewer and monitor.panels and self.path == '/settings/panels':
+                self.reply(200,json.dumps(monitor.panels.public()).encode())
             elif sessions and not self.viewer and box and self.path == '/settings/hdmi':
                 self.reply(200, json.dumps(appliance.hdmi_status(box.last_frame)).encode())
             elif sessions and not self.viewer and self.path == '/settings/storage':
@@ -3106,6 +3439,10 @@ def handler(monitor, password, box=None, display=False):
                 data = dict(rows=state['rows'], ports=list(monitor.usb_devices().values()), gains=radio.GAINS, windows=radio.WINDOWS,
                             viewers=viewers.names() if viewers else None,
                             bots=monitor.bot.public() if monitor.bot else [])
+                if can_listen and monitor.panels:
+                    data['panels'] = monitor.panels.public()
+                if viewers:
+                    data['viewer_scopes'] = viewers.permissions()
                 if can_listen and monitor.clips:
                     data['recordings'] = monitor.clips.rules
                     data['recording_warning'] = monitor.clips.warning
@@ -3116,7 +3453,7 @@ def handler(monitor, password, box=None, display=False):
             elif box and not display and self.path == '/thermal':
                 self.reply(200, json.dumps(box.thermal.history, separators=(',', ':')).encode())
             elif self.path == '/state':
-                data = monitor.state(display=display, web=not display)
+                data = monitor.state(display=display, web=not display, scope=self.scope)
                 if not display:
                     data['read_only'] = bool(self.viewer)
                 if can_listen:
@@ -3130,7 +3467,26 @@ def handler(monitor, password, box=None, display=False):
             else:
                 self.reply(404,b'{}')
 
+        def device_poll(self):
+            auth = self.headers.get('Authorization','')
+            if not re.fullmatch('Bearer [a-f0-9]{64}',auth):
+                return self.reply(401,b'{}')
+            try:
+                n = int(self.headers.get('Content-Length',0))
+                if not 0<n<=512 or self.headers.get_content_type()!='application/json':
+                    raise ValueError()
+                payload = json.loads(self.rfile.read(n))
+                result = monitor.panels.heartbeat(auth[7:],payload)
+            except (ValueError,RecursionError,OverflowError):
+                return self.reply(400,b'{}')
+            except OSError:
+                return self.reply(503,b'{}')
+            self.reply(429 if result['status']=='busy' else 200,
+                       json.dumps(result,separators=(',',':'),allow_nan=False).encode())
+
         def do_POST(self):
+            if can_listen and monitor.panels and self.path=='/api/panel/v1':
+                return self.device_poll()
             if display or self.headers.get('X-FM-Panel') != '1':
                 return self.reply(403,b'{}')
             if sessions and self.path == '/login':
@@ -3169,7 +3525,7 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403,b'{}')
             if self.path == '/settings/hdmi' and (not box or not sessions):
                 return self.reply(403,b'{}')
-            if self.path not in ('/settings/recordings','/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
+            if self.path not in ('/settings/panels','/settings/recordings','/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
                 return self.reply(403,b'{}')
             try:
                 n = int(self.headers.get('Content-Length',0))
@@ -3177,7 +3533,13 @@ def handler(monitor, password, box=None, display=False):
                     raise ValueError()
                 data = json.loads(self.rfile.read(n))
                 result = {}
-                if self.path == '/settings/recordings':
+                if self.path == '/settings/panels':
+                    if not (can_listen and monitor.panels):
+                        return self.reply(403,b'{}')
+                    detail = monitor.panels.change(data)
+                    self.record('Painéis',detail)
+                    result = monitor.panels.public()
+                elif self.path == '/settings/recordings':
                     if not (can_listen and monitor.clips):
                         return self.reply(403,b'{}')
                     with monitor.lock:
@@ -3194,9 +3556,15 @@ def handler(monitor, password, box=None, display=False):
                     detail = data['port']+' · '+data['mode'] if data['enabled'] else 'Desativar'
                     self.record('HDMI',detail,'Solicitado')
                 elif self.path == '/viewers':
-                    result['viewers'] = viewers.change(data)
-                    operation = {'create':'Conta criada','remove':'Conta excluída','reset':'Senha redefinida'}
-                    self.record('Usuários', operation[data['action']]+' · '+data['name'])
+                    rows = monitor.rows
+                    if isinstance(data,dict) and data.get('action')=='create' and 'scope' not in data:
+                        # Compatibilidade com formulários anteriores. Nunca autorizar futuras sintonias.
+                        data = dict(data,scope=station_keys(rows))
+                    result['viewers'] = viewers.change(data,rows)
+                    operation = {'create':'Conta criada','remove':'Conta excluída','reset':'Senha redefinida',
+                                 'access':'Permissões alteradas'}
+                    detail = ', '.join(f'0{n} {name} {mhz} MHz' for n,name,mhz in data.get('scope',()))
+                    self.record('Usuários', (operation[data['action']]+' · '+data['name']+' '+detail).strip())
                     sessions.sweep()
                 elif self.path in ('/limits','/receivers'):
                     notes = []
@@ -3213,6 +3581,8 @@ def handler(monitor, password, box=None, display=False):
                                 choices = {}
                             result['retuned'] = monitor.receivers(data,choices,notes)
                             if choices:
+                                if monitor.panels:
+                                    result['panels'] = monitor.panels.public()
                                 result['bots'] = monitor.bot.public() if monitor.bot else []
                                 result['rows'] = monitor.rows
                                 if monitor.clips:
@@ -3305,6 +3675,8 @@ def main():
                 server.socket = ctx.wrap_socket(server.socket, server_side=True)
         if bot:
             bot.start(monitor)
+        if monitor.panels and password:
+            threading.Thread(target=monitor.panels.watch,daemon=True).start()
         for i in range(len(rows)):
             threading.Thread(target=worker,args=(monitor,i),daemon=True).start()
         print('RF' if args.live else 'SIMULAÇÃO', server.server_address, flush=True)

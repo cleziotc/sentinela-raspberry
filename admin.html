@@ -141,6 +141,19 @@ main nav a{padding:11px 0 12px}
 #clipGrid .pad:disabled{opacity:.55}#clipGrid .switch input{flex-shrink:0}
 #clipGrid article:nth-child(3){--accent:#ffca78}#clipGrid article:nth-child(4){--accent:#cca6ff}
 #clipSetup>p{margin-top:7px}
+
+.matrix{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:10px;margin:15px 0}
+.matrix>div{background:#0a1624;border:1px solid var(--line);border-radius:10px;padding:12px;overflow-wrap:anywhere}
+.matrix .flags{grid-column:auto}
+.notifyBots{display:flex;flex-wrap:wrap;gap:0 18px;color:var(--muted)}
+#remotePanels small,.account small{display:block;color:var(--muted);font-size:13px;font-weight:400;margin-top:5px}
+#remotePanels h3{font-size:16px;overflow-wrap:anywhere}
+#viewerScope{margin-top:14px}
+#viewerScope label{overflow-wrap:anywhere}
+#pairCode{text-transform:uppercase}
+#stationPanels button{display:block;width:100%;text-align:left;margin-top:8px;font-size:13px;overflow-wrap:anywhere}
+#remotePanels .account{flex-wrap:wrap}
+#remotePanels .account b{flex:1 1 260px}
 </style></head>
 <body><main>
 <header class="mast">
@@ -221,15 +234,35 @@ main nav a{padding:11px 0 12px}
 <p id="targetHint">O teste usa apenas os destinos salvos deste bot. Somente o proprietário pode consultar /status, /ultimo e /falhas no privado.</p>
 <div class="actions"><span id="botMsg" role="status"></span><button type="button" id="testBot" disabled>Enviar teste</button><button class="primary" id="saveBot">Salvar bot</button></div>
 </fieldset></form></section>
+<section id="remotePanels" hidden>
+ <div class="row"><h2>Painéis remotos</h2><span class="badge" id="pairCount"></span></div>
+ <p>Autorize pelo código exibido no monitor. Após o primeiro contato, o Telegram avisa se o painel passar 60 segundos sem comunicação e quando ele voltar. Uma queda do painel não indica falha na transmissão.</p>
+ <div id="pairedList"></div>
+ <h3 id="byStationTitle" hidden>Painéis por emissora · selecione o painel para editar</h3>
+ <div id="stationPanels" class="matrix"></div>
+ <form id="remoteForm" autocomplete="off">
+  <fieldset id="remoteFields">
+   <h3 id="pairTitle">Autorizar painel</h3>
+   <div class="fields">
+    <label id="codeLabel">Código do monitor · válido por 10 min<input required maxlength="8" id="pairCode" placeholder="Ex. 2AF37C10" autocapitalize="characters" spellcheck="false"></label>
+    <label>Nome do painel<input required maxlength="48" id="pairName" placeholder="Ex. Sala da diretoria"></label>
+   </div>
+   <p>Marque as emissoras que devem aparecer neste painel. Em cada uma, selecione os bots que receberão avisos de conexão. São usados os destinos de alerta de cada bot.</p>
+   <div id="panelChoices" class="matrix"></div>
+   <div class="actions"><span id="pairMessage" role="status"></span><button id="pairCancel" type="button" hidden>Cancelar</button><button id="pairSave" class="primary">Autorizar painel</button></div>
+  </fieldset>
+ </form>
+</section>
 <section id="access" hidden>
  <div class="row"><h2>Usuários de consulta</h2><span class="badge" id="accessCount"></span></div>
- <p>Esses usuários podem ouvir as emissoras, consultar o monitor, os gráficos e os logs e baixar CSV. Somente o administrador <b>fm</b> pode alterar limites, configurar o sistema e instalar versões.</p>
+ <p>Cada conta pode acompanhar as emissoras autorizadas, ouvir áudio e consultar seus gráficos, registros, gravações e relatórios. Contas antigas mantêm acesso geral até você salvar uma seleção em Emissoras. Somente o administrador <b>fm</b> pode alterar limites, configurar o sistema e instalar versões.</p>
  <form id="accessForm" autocomplete="off">
   <fieldset id="accessFields">
    <div class="fields">
     <label>Usuário<input required id="viewerName" maxlength="48" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ex. plantao"></label>
-    <div><label for="viewerPassword" id="passwordLabel">Senha</label><span class="secretField"><input required type="password" autocomplete="new-password" id="viewerPassword" spellcheck="false"><button type="button" id="reveal" aria-controls="viewerPassword" aria-pressed="false">Mostrar</button></span></div>
+    <div id="passwordField"><label for="viewerPassword" id="passwordLabel">Senha</label><span class="secretField"><input required type="password" autocomplete="new-password" id="viewerPassword" spellcheck="false"><button type="button" id="reveal" aria-controls="viewerPassword" aria-pressed="false">Mostrar</button></span></div>
    </div>
+   <div id="viewerScope" class="flags" hidden></div>
    <div class="actions"><span id="accessMsg" role="status"></span><button id="cancelReset" type="button" hidden>Cancelar</button><button id="saveViewer" class="primary">Cadastrar usuário</button></div>
    <div id="viewerList"></div>
   </fieldset>
@@ -545,6 +578,135 @@ function fillBot(data){
  report('botMsg',bot.message||'')
  dirtyBot=false
 }
+const stationRefs=()=>config.rows.map((r,i)=>[i+1,r.name,Number(r.mhz)])
+const refText=([n,name,f])=>'0'+n+' · '+name+' · '+num(f)+' MHz'
+const granted=(refs,r)=>refs.some(v=>v.every((part,i)=>part===r[i]))
+function addNode(parent,kind,text){
+ const node=document.createElement(kind)
+ if(text!==undefined)node.textContent=text
+ parent.append(node)
+ return node
+}
+function choice(parent,label,checked){
+ const item=addNode(parent,'label'),input=addNode(item,'input')
+ input.type='checkbox';input.checked=checked
+ addNode(item,'span',label)
+ return input
+}
+let panelEdit='',panelInputs=[],panelEpoch=0,nextPanelRead=0,refreshAccess=()=>{}
+function routeReady(b,n){return b.enabled&&b.stations?.includes(n)&&b.routes?.alerts?.length}
+function panelOptions(device){
+ const grid=$('panelChoices')
+ grid.replaceChildren()
+ panelInputs=stationRefs().map(ref=>{
+  const n=ref[0],cell=addNode(grid,'div')
+  cell.className='flags'
+  const show=choice(cell,refText(ref)+(config.rows[n-1].enabled?'':' · Inativa'),granted(device?.scope||[],ref))
+  const opts=addNode(cell,'div')
+  opts.className='notifyBots'
+  const send=[]
+  bots.forEach((b,i)=>{
+   const selected=device?.alerts?.[n]?.includes(i+1)||false
+   const ready=routeReady(b,n)
+   if(ready||selected)send.push([i+1,choice(opts,'Bot '+(i+1)+(ready?'':' · indisponível'),selected)])
+  })
+  if(!send.length)addNode(opts,'small','Sem bot ativo com destino de alerta para esta emissora.')
+  show.onchange=()=>{for(const [,input] of send)input.disabled=!show.checked}
+  show.onchange()
+  return {ref,show,send}
+ })
+}
+function panelSelection(){
+ const scope=[],alerts={}
+ for(const {ref,show,send} of panelInputs)if(show.checked){
+  scope.push(ref)
+  alerts[ref[0]]=send.filter(([,box])=>box.checked).map(([i])=>i)
+ }
+ return {scope,alerts}
+}
+function editPanel(device){
+ panelEdit=device?.id||''
+ $('codeLabel').hidden=$('pairCode').disabled=!!device
+ $('pairCancel').hidden=!device
+ $('pairCode').value=''
+ $('pairName').value=device?.name||''
+ txt('pairTitle',device?'Editar painel · '+device.name:'Autorizar painel')
+ txt('pairSave',device?'Salvar painel':'Autorizar painel')
+ report('pairMessage','')
+ panelOptions(device)
+ if(device)$('pairName').focus()
+}
+function showPanels(info){
+ config.panels=info
+ const list=$('pairedList'),grid=$('stationPanels')
+ list.replaceChildren();grid.replaceChildren()
+ $('remoteFields').disabled=!info.available
+ txt('pairCount',info.available?info.devices.length+(info.devices.length===1?' autorizado':' autorizados')+' · '+info.pending+(info.pending===1?' pendente':' pendentes'):'Cadastro indisponível')
+ for(const d of info.devices){
+  const row=addNode(list,'div'),details=addNode(row,'b')
+  row.className='account'
+  const state=addNode(details,'span',({online:'Conectado',offline:'Sem comunicação',waiting:'Aguardando'})[d.status])
+  state.className=d.status==='online'?'ok':d.status==='offline'?'error':''
+  addNode(details,'span',' · '+d.name)
+  const s=d.stats,parts=[s.ip,s.cpu!=null?'CPU '+num(s.cpu)+'%':'',s.temp!=null?num(s.temp)+' °C':'',s.version,d.last?'Último contato '+date(d.last*1000):'']
+  addNode(details,'small',parts.filter(Boolean).join(' · '))
+  const edit=addNode(row,'button','Editar'),remove=addNode(row,'button','Revogar')
+  edit.type=remove.type='button'
+  edit.onclick=()=>editPanel(d)
+  remove.onclick=()=>{if(confirm('Revogar o acesso de '+d.name+'? Será preciso autorizar o painel novamente.'))return savePanel({action:'revoke',id:d.id})}
+ }
+ $('byStationTitle').hidden=!info.devices.length
+ if(!info.devices.length)return
+ for(const ref of stationRefs()){
+  const cell=addNode(grid,'div'),n=ref[0]
+  addNode(cell,'b',refText(ref))
+  const matched=info.devices.filter(d=>granted(d.scope,ref))
+  if(!matched.length)addNode(cell,'small','Sem painel vinculado')
+  for(const d of matched){
+   const routes=d.alerts[n].map(i=>'Bot '+i+(bots[i-1]&&routeReady(bots[i-1],n)?'':' (indisponível)'))
+   const edit=addNode(cell,'button',d.name+' · '+(routes.join(', ')||'Sem aviso no Telegram'))
+   edit.type='button'
+   edit.setAttribute('aria-label','Editar '+d.name+' · '+ref[1])
+   edit.onclick=()=>{editPanel(d);panelInputs[n-1].show.focus()}
+  }
+ }
+}
+async function savePanel(body){
+ if($('remoteFields').disabled)return
+ ++panelEpoch
+ $('remoteFields').disabled=true
+ report('pairMessage','Salvando…')
+ try{
+  const info=await request('/settings/panels',body)
+  showPanels(info)
+  if(body.action!=='revoke'||body.id===panelEdit)editPanel()
+  report('pairMessage',body.action==='revoke'?'Acesso revogado.':'Painel salvo · '+body.name)
+ }catch(e){report('pairMessage',e.message,true)}
+ finally{$('remoteFields').disabled=!config.panels.available}
+}
+async function pollPanels(){
+ if(!config.panels||Date.now()<nextPanelRead||$('remoteFields').disabled)return
+ nextPanelRead=Date.now()+5000
+ const seq=++panelEpoch
+ try{
+  const info=await request('/settings/panels')
+  if(seq===panelEpoch)showPanels(info)
+ }catch(e){if(seq===panelEpoch){txt('pairCount','Sem atualização de status');$('pairedList').replaceChildren()}}
+}
+function setupPanels(){
+ if(!config.panels)return
+ $('remotePanels').hidden=false
+ nextPanelRead=Date.now()+5000
+ showPanels(config.panels)
+ editPanel()
+ $('pairCancel').onclick=()=>editPanel()
+ $('remoteForm').onsubmit=e=>{
+  e.preventDefault()
+  const target=panelEdit?{action:'edit',id:panelEdit}:{action:'pair',code:$('pairCode').value.trim().toUpperCase()}
+  return savePanel({...target,name:$('pairName').value.trim(),...panelSelection()})
+ }
+}
+
 function initAccess(names){
  if(names===undefined)return
  $('access').hidden=false
@@ -553,20 +715,34 @@ function initAccess(names){
   $('accessFields').disabled=true
   return report('accessMsg','Cadastro de usuários indisponível neste equipamento.',true)
  }
- let editing=''
+ let editing='',accessOnly=false,choices=[]
+ const scoped=!!config.viewer_scopes
+ function permissions(){
+  const area=$('viewerScope')
+  area.replaceChildren()
+  area.hidden=!scoped||(!!editing&&!accessOnly)
+  if(area.hidden)return
+  addNode(area,'b','Emissoras permitidas')
+  const refs=editing?config.viewer_scopes[editing]:[]
+  choices=stationRefs().map(r=>[r,choice(area,refText(r)+(config.rows[r[0]-1].enabled?'':' · Inativa'),refs===null||granted(refs||[],r))])
+ }
+ refreshAccess=permissions
  function reveal(show){
   secret.type=show?'text':'password'
   txt('reveal',show?'Ocultar':'Mostrar')
   $('reveal').setAttribute('aria-pressed',String(show))
  }
- function edit(user=''){
+ function edit(user='',access=false){
   editing=user
+  accessOnly=access
+  $('passwordField').hidden=secret.disabled=access
+  permissions()
   name.value=user
   name.readOnly=!!user
   secret.value=''
   reveal(false)
   txt('passwordLabel',user?'Nova senha':'Senha')
-  txt('saveViewer',user?'Salvar nova senha':'Cadastrar usuário')
+  txt('saveViewer',access?'Salvar emissoras':user?'Salvar nova senha':'Cadastrar usuário')
   $('cancelReset').hidden=!user
   report('accessMsg','')
  }
@@ -578,6 +754,13 @@ function initAccess(names){
    row.className='account'
    label.textContent=user
    row.append(label)
+   if(scoped){
+    const refs=config.viewer_scopes[user]
+    addNode(label,'small',refs===null?'Acesso geral · conta antiga':(refs||[]).map(refText).join(' / '))
+    const grants=addNode(row,'button','Emissoras')
+    grants.type='button'
+    grants.onclick=()=>{edit(user,true);choices[0]?.[1].focus()}
+   }
    for(const action of ['reset','remove']){
     const b=document.createElement('button')
     b.type='button'
@@ -600,9 +783,11 @@ function initAccess(names){
   report('accessMsg','Salvando…')
   try{
    const result=await request('/viewers',body)
+   if(body.scope)config.viewer_scopes={...config.viewer_scopes,[body.name]:body.scope}
+   if(scoped&&body.action==='remove')delete config.viewer_scopes[body.name]
    render(result.viewers)
    if(body.action!=='remove'||editing===body.name)edit()
-   const action={create:'Acesso criado',reset:'Senha alterada',remove:'Acesso excluído'}[body.action]
+   const action={access:'Emissoras salvas',create:'Acesso criado',reset:'Senha alterada',remove:'Acesso excluído'}[body.action]
    report('accessMsg',action+' · '+body.name)
   }catch(err){report('accessMsg',err.message,true)}
   finally{fields.disabled=false}
@@ -611,8 +796,15 @@ function initAccess(names){
  $('cancelReset').onclick=()=>{edit();name.focus()}
  $('accessForm').onsubmit=e=>{
   e.preventDefault()
-  return save({action:editing?'reset':'create',name:editing||name.value.trim(),password:secret.value})
+  const body={action:accessOnly?'access':editing?'reset':'create',name:editing||name.value.trim()}
+  if(!accessOnly)body.password=secret.value
+  if(scoped&&(accessOnly||!editing)){
+   body.scope=choices.filter(([,box])=>box.checked).map(([r])=>r)
+   if(!body.scope.length)return report('accessMsg','Escolha ao menos uma emissora.',true)
+  }
+  return save(body)
  }
+ permissions()
  render(names)
 }
 let nextHdmiRead=0,hdmiState,hdmiDirty=false,hdmiSaving=false
@@ -775,7 +967,7 @@ function setupRecordings(rules){
 }
 async function init(){
  const data=await request('/settings')
- config=data;fillRadio();setupBots(data);initAccess(data.viewers)
+ config=data;fillRadio();setupBots(data);initAccess(data.viewers);setupPanels()
  if(data.recordings){setupRecordings(data.recordings);txt('clipWarning',data.recording_warning||'')}
  $('config').hidden=false
  $('radioForm').oninput=()=>{dirtyRF=true;txt('rfMsg','Alterações pendentes')}
@@ -810,6 +1002,7 @@ async function init(){
     for(const n of linked)summary.push('Bot '+n+' · '+(remove.includes(n)?'desvincular':'manter'))
    })
    if(summary.length&&dirtyClips)throw Error('Salve ou desfaça os ajustes de gravação antes de trocar a emissora.')
+   if(summary.length&&config.panels)summary.push('A nova emissora exige nova autorização para painéis e contas restritas. Confira as alterações pendentes nessas seções antes de continuar.')
    if(summary.length&&config.recordings)summary.push('A gravação dos canais com troca de emissora será desativada.')
    if(summary.length&&(dirtyBot||($('botFields').disabled&&bots.length)))throw Error('Salve primeiro as alterações do bot.')
    if(summary.length)summary.push('As ocorrências abertas serão encerradas sem registrar normalização.')
@@ -820,6 +1013,7 @@ async function init(){
    ;(res.rows||rows).forEach((r,i)=>Object.assign(config.rows[i],r))
    if(res.recordings)setupRecordings(res.recordings)
    if(res.bots?.length){bots=res.bots;fillBot(bots[botIndex])}
+   if(res.panels){++panelEpoch;config.panels=res.panels;setupPanels();refreshAccess()}
    fillRadio();stationLabels();report('rfMsg',res.retuned.length?'Configuração salva. Canais alterados · '+res.retuned.join(' e ')+'.':'Ajustes salvos.')
   }catch(err){report('rfMsg',err.message,true)}finally{
    if($('tuning').disabled&&bots.length)$('botFields').disabled=false
@@ -848,6 +1042,7 @@ async function init(){
      routes,daily_enabled:$('enabled').checked&&$('dailyEnabled').checked,
      daily_time:$('dailyTime').value||bot.daily_time||'08:00'}))
    config.rows.forEach((_,i)=>showSwap(i))
+   if(config.panels){panelOptions(panelSelection());showPanels(config.panels)}
    report('botMsg',bot.daily_enabled?'Relatório diário salvo para as '+bot.daily_time+'.':bot.enabled?'Bot '+(botIndex+1)+' configurado.':'Envio desativado.')
   }catch(err){report('botMsg',err.message,true)}finally{$('botFields').disabled=false}
  }
@@ -931,6 +1126,7 @@ async function poll(){
    $('releaseLink').hidden=$('releaseNotice').hidden=!tag
    if(!config)await init()
    diagnostics(s)
+   pollPanels()
    if(Date.now()>=nextCardRead)readCard()
    $('hdmiStatus').hidden=!s.box
    if(s.box&&Date.now()>=nextHdmiRead){
@@ -949,6 +1145,7 @@ async function poll(){
   txt('mode','Sem conexão');$('mode').className='badge bad'
   disableActions()
   $('hdmiStatus').hidden=true;nextHdmiRead=0
+  if(settings&&config?.panels){++panelEpoch;nextPanelRead=0;txt('pairCount','Sem atualização de status');$('pairedList').replaceChildren()}
   if(settings&&config)diagnostics({rows:config.rows,channels:config.rows.map(()=>({error:'Sem conexão'}))})
   txt('fatal','Dados indisponíveis. Tentando reconectar… '+e.message)
   delay=3000

@@ -270,6 +270,33 @@ async function adminTest(path){
   assert(!ui.tgType2audio.checked&&!ui.tgType4rf.checked)
   assert.equal(ui.owner.value,'789')
   assert(!ui.tgStation1.checked&&ui.tgStation2.checked&&!ui.tgStation3.checked&&ui.tgStation4.checked)
+  vm.runInNewContext("config.viewer_scopes={plantao:null};config.panels={available:true,pending:1,devices:[]};bots[3].routes={alerts:['private']};setupPanels();initAccess(['plantao'])",ctx)
+  assert.equal(ui.remotePanels.hidden,false)
+  assert.equal(ui.panelChoices.children.length,4)
+  ui.pairCode.value='abc123de'
+  ui.pairName.value='Opec'
+  const first=ui.panelChoices.children[1]
+  first.children[0].children[0].checked=true
+  first.children[0].children[0].onchange()
+  const options=first.children[1].children
+  options[options.length-1].children[0].checked=true
+  const scope=[JSON.parse(JSON.stringify(vm.runInNewContext('stationRefs()[1]',ctx)))]
+  const d={id:'panel',status:'online',name:'Opec',scope,alerts:{2:[4]},stats:{cpu:7,ip:'192.168.1.40'}}
+  replies['/settings/panels']={available:true,pending:0,devices:[d]}
+  await ui.remoteForm.onsubmit({preventDefault(){}})
+  assert.deepEqual(calls.at(-1),['/settings/panels',{action:'pair',code:'ABC123DE',name:'Opec',scope,alerts:{2:[4]}}])
+  ui.pairedList.children[0].children[1].onclick()
+  assert.equal(ui.pairCode.disabled,true)
+  ui.pairName.value='Comercial'
+  await ui.remoteForm.onsubmit({preventDefault(){}})
+  assert.deepEqual(calls.at(-1)[1],{action:'edit',id:'panel',name:'Comercial',scope,alerts:{2:[4]}})
+  ui.viewerList.children[0].children[1].onclick()
+  assert.equal(ui.viewerPassword.disabled,true)
+  for(const i of [1,3,4])ui.viewerScope.children[i].children[0].checked=false
+  replies['/viewers']={viewers:['plantao']}
+  await submit()
+  assert.deepEqual(calls.at(-1)[1],{action:'access',name:'plantao',scope})
+  assert.equal(ui.viewerPassword.disabled,false)
  }else{
   assert(!reads.includes('/settings/storage'))
   assert.equal(ui.cardCapacity.textContent,'')
