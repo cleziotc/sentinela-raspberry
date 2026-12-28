@@ -35,6 +35,72 @@ def db(power):
     return round(10 * math.log10(max(float(power), 1e-12)), 1)
 
 
+# 1024 amostras a 1,024 MS/s. Integração equivalente a 1 kHz por bin.
+_DIAG_N = 1024
+_HANN = np.hanning(_DIAG_N).astype('f')
+_BINS = np.fft.fftfreq(_DIAG_N, 1/FS)
+_GUARD = ((abs(_BINS) > 18000) & (abs(_BINS) < 420000)
+          & (abs(_BINS - RATE) > 120000))
+_NOISE_SCALE = float(_DIAG_N * np.sum(_HANN**2) * -math.log(.75))
+
+
+def spectral_floor(iq):
+    """Quartil inferior das potências fora do canal, normalizado para ruído branco."""
+    blocks = iq.reshape(-1, _DIAG_N)[::32]
+    spectrum = np.fft.fft(blocks * _HANN, axis=1)[:, _GUARD]
+    power = (abs(spectrum)**2).ravel()
+    q = power.size//4
+    power.partition(q)
+    return db(power[q] / _NOISE_SCALE)
+
+
+class CarrierEstimate:
+    """Deslocamento relativo da portadora, sem realimentar a sintonia ou os alarmes."""
+    def __init__(self):
+        self.window = deque(maxlen=30)
+        self.samples = []
+        self.last = None
+        self.current = dict(status='waiting', seconds=0)
+
+    def suspend(self, status):
+        self.window.clear()
+        self.samples.clear()
+        self.current = dict(status=status, seconds=0)
+
+    def observe(self, m, preset, tick, low):
+        hz = m.get('offset_hz')
+        floor = m.get('floor')
+        # A referência do piso é 1 kHz. Aproximar a potência de ruído em 200 kHz.
+        if low:
+            self.suspend('low')
+        elif (hz is None or floor is None or not math.isfinite(hz) or abs(hz)>25000
+              or m['rf']-floor < 35 or m.get('fading',1) > .34):
+            self.suspend('weak')
+        else:
+            self.samples.append(hz)
+            if len(self.samples)==round(1/STEP):
+                self.window.append(sum(self.samples)/len(self.samples))
+                self.samples.clear()
+                self.current = dict(status='waiting', seconds=len(self.window))
+                if len(self.window)==self.window.maxlen:
+                    mean = sum(self.window)/len(self.window)
+                    scatter = math.sqrt(sum((x-mean)**2 for x in self.window)/len(self.window))
+                    if scatter>180:
+                        self.current = dict(status='unstable',seconds=30)
+                    else:
+                        self.current = dict(status='stable' if scatter<=50 else 'moderate',
+                                            seconds=30, hz=round(mean,1),
+                                            ppm=round(mean/preset['mhz'],3), spread=round(scatter,1))
+                        self.last = (tick, self.current['ppm'])
+        return self.current
+
+    def snapshot(self, tick, floor):
+        out = dict(self.current, floor=floor)
+        if 'ppm' not in out and self.last and 0<=tick-self.last[0]<=300:
+            out.update(previous_ppm=self.last[1], age=round(tick-self.last[0]))
+        return out
+
+
 def inspect(raw, audio=None):
     if len(raw) != 2 * BLOCK:
         raise ValueError("Bloco I/Q incompleto")
@@ -47,7 +113,9 @@ def inspect(raw, audio=None):
         audio.offer(mixed, base)
     z = base[40:-40]
     mpx = np.angle(z[1:] * z[:-1].conj()) * (RATE / (2*np.pi*75000))
-    mpx -= mpx.mean()
+    # Antes de remover a componente contínua do discriminador de FM.
+    center = mpx.mean()
+    mpx -= center
     a = signal.sosfilt(BAND, mpx)
     a = signal.lfilter([1-POLE], [1, -POLE], a)[4096:]
     # Densidade integrada por bin de 5 Hz. Referência de amplitude de 75 kHz.
@@ -57,7 +125,10 @@ def inspect(raw, audio=None):
     floor = np.median(np.r_[p[10700:10850], p[11950:12100]]) / math.log(2)
     # Manter o sinal da diferença até a integração temporal (inclusive se negativa).
     rds = float(p[10920:11881].sum() - 961 * floor)
-    return dict(rf=db(np.mean(abs(z)**2)), audio=db(np.mean(a*a)),
+    envelope = abs(z)
+    fading = float(envelope.std() / max(float(envelope.mean()),1e-12))
+    return dict(rf=db(np.mean(envelope**2)), offset_hz=float(center)*75000,
+                floor=spectral_floor(iq) if clip<.1 else None, fading=fading, audio=db(np.mean(a*a)),
                 pilot=db(pilot), rds=db(rds), rds_power=rds, rds_floor=db(961*floor),
                 clip=round(100 * float(clip), 4))
 

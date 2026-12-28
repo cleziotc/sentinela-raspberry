@@ -1,10 +1,12 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.3.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.3.1**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
-**Novo na v0.3.0** — Em **Configurações**, gerencie os painéis remotos, os bots de aviso de desconexão e as permissões de cada usuário por emissora. Revise as contas antigas, que mantêm acesso geral até a primeira seleção. Consulte o [guia de painéis e acessos](docs/paineis.md). A imagem para o Raspberry Pi 2 é uma etapa separada.
+**Novo na v0.3.1** — Toque no valor em ppm ao lado da frequência para ver o diagnóstico de recepção. Em **Dados analíticos**, compare RF, desvio estimado e piso local. Consulte o [guia das medições](docs/historico.md). A sintonia permanece manual.
+
+**Painéis e permissões** — Em **Configurações**, gerencie os painéis remotos, os bots de aviso de desconexão e as permissões de cada usuário por emissora. Revise as contas antigas, que mantêm acesso geral até a primeira seleção. Consulte o [guia de painéis e acessos](docs/paineis.md). A imagem para o Raspberry Pi 2 é uma etapa separada.
 
 | Canal | Sugestão inicial | Porta USB |
 | --- | --- | --- |
@@ -36,7 +38,7 @@ Em **Configurações → Gravações de ocorrências**, o administrador pode hab
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.3.0 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.3.1 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

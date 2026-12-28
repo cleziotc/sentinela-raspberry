@@ -242,6 +242,7 @@ class Channel:
         self.error = None
         self.incidents = Incidents()
         self.trace = deque(maxlen=260)
+        self.carrier = radio.CarrierEstimate()
         self.active = {}
         self.reset()
 
@@ -251,12 +252,14 @@ class Channel:
         self.good = dict.fromkeys(LABELS, 0)
         self.silent = 0
         self.onsets = {}
+        self.first_diagnostic = {}
         for row in self.incidents.rows.values():
             row['pending'] = None
 
     def reset_timer(self, key):
         self.below[key] = self.good[key] = 0
         self.onsets.pop(key,None)
+        self.first_diagnostic.pop(key,None)
         if key in self.active:
             self.incidents.rows[key]['pending'] = None
         if key=='audio':
@@ -273,9 +276,29 @@ class Channel:
         trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
         if self.history:
             detail = text
+            diagnostic = self.carrier.snapshot(now,self.m.get('floor') if self.m else None)
+            if kind=='alert' and not update:
+                initial = self.first_diagnostic.pop(key,None)
+                if initial:
+                    diagnostic['onset'] = initial
+                    if 'ppm' in initial:
+                        detail += ('\nNo início · Desvio estimado '+f"{initial['ppm']:+.2f}".replace('.',',')+' ppm')
+                    elif 'previous_ppm' in initial:
+                        detail += ('\nÚltimo desvio válido '+f"{initial['previous_ppm']:+.2f}".replace('.',',')
+                                   +' ppm · '+(f"{initial['age']} s antes do início" if initial['age'] else 'imediatamente antes da queda'))
+            if diagnostic['floor'] is not None or 'previous_ppm' in diagnostic or 'ppm' in diagnostic:
+                if 'ppm' in diagnostic:
+                    reading = f"Desvio estimado {diagnostic['ppm']:+.2f} ppm"
+                elif 'previous_ppm' in diagnostic and 'previous_ppm' not in diagnostic.get('onset',{}):
+                    reading = f"Último desvio válido {diagnostic['previous_ppm']:+.2f} ppm há {diagnostic['age']} s"
+                else:
+                    reading = 'Desvio indisponível'
+                if diagnostic['floor'] is not None:
+                    reading += f" · Piso {diagnostic['floor']:.1f} dBFS/1 kHz"
+                detail += '\nNa confirmação · '+reading.replace('.',',')
             if trigger and not update:
                 detail += '\nAlerta em ' + trigger
-            evidence = dict(captured=epoch,incident=row['event_id'][:10].upper(),
+            evidence = dict(captured=epoch,diagnostic=diagnostic,incident=row['event_id'][:10].upper(),
                             onset=row['epoch'],trigger=row['trigger'],limit=self.p['limits'].get(key),
                             marker=round(max(0,epoch-when),2),trace=trace)
             if self.audio.recorder:
@@ -354,6 +377,7 @@ class Channel:
             self.history.append(self.slot,self.p)  # Tentativa de aquisição sem amostras.
         self.trace.append((time.monotonic(),{'sdr':0}))
         self.reset()
+        self.carrier.suspend('unavailable')
         self.m = None
         self.at = stamp()
         if self.error != text:
@@ -389,6 +413,8 @@ class Channel:
         tick, epoch = time.monotonic(), time.time()
         block = (tick-radio.STEP, epoch-radio.STEP)
         self.trace.append((block[0],levels))
+        suspend = m['rf'] < self.p['limits']['rf'] or 'rf' in self.active
+        diag = self.carrier.observe(m,self.p,tick,suspend)
         if self.error:
             self.incidents.finish('sdr')
             self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
@@ -396,10 +422,9 @@ class Channel:
         self.m = m
         self.at = stamp()
         if self.history:
-            suspend = m['rf'] < self.p['limits']['rf'] or 'rf' in self.active
             self.history.append(self.slot, self.p, values=[
                 None if suspend and k not in ('rf','clip') else m.get(k)
-                for k in appliance.METRICS])
+                for k in appliance.METRICS]+[diag.get('ppm'),m.get('floor')])
         for k in ('rf', 'audio', 'pilot', 'rds'):
             if k != 'rf' and (m['rf'] < self.p['limits']['rf'] or 'rf' in self.active):
                 self.reset_timer(k)
@@ -416,6 +441,7 @@ class Channel:
                     row['pending'] = block
             elif low and not self.below[k]:
                 self.onsets[k] = block
+                self.first_diagnostic[k] = self.carrier.snapshot(tick,m.get('floor'))
             self.below[k] = self.below[k]+radio.STEP if low else 0
             self.good[k] = self.good[k]+radio.STEP if good else 0
             if k == 'audio':
@@ -435,7 +461,8 @@ class Channel:
                 self.event(k, 'alert', f'ALERTA · {SILENCE} por {seconds} s\n{reading}', update=True)
 
     def state(self):
-        return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below)
+        return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below,
+                    carrier=self.carrier.current)
 
 
 def station_keys(rows):
@@ -1269,6 +1296,7 @@ class Monitor:
                     c.active.clear()
                     c.incidents.rows.clear()
                     c.trace.clear()
+                    c.carrier = radio.CarrierEstimate()
                     c.reset()
                 if retune:
                     c.generation += 1
@@ -2005,7 +2033,11 @@ class LogPDF(Canvas):
                 timing = ''
             detail = re.sub(r'^(ALERTA|NORMALIZADO|Receptor) · ','',detail)
             detail = re.sub(r'(-?\d+)\.(\d+) (dB[Fr])',r'\1,\2 \3',detail)
-            lines = list(self.wrap('   ·   '.join(detail.splitlines()),505,9))
+            # Separar a medição da confirmação evita quebrar a unidade do piso espectral.
+            head, mark, confirmed = detail.partition('\nNa confirmação · ')
+            lines = list(self.wrap('   ·   '.join(head.splitlines()),505,9))
+            if mark:
+                lines.extend(self.wrap('Na confirmação · '+confirmed,505,9))
             if timing:
                 lines.extend(self.wrap(timing,505,9))
             height = 204+12*max(0,len(lines)-1)

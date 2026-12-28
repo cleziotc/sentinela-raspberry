@@ -31,6 +31,7 @@ async function test(pathname,viewer=false){
    incidents:['active','recent','resolved'].map((state,i)=>({key:['audio','pilot','rf'][i],state,label:'L+R',since:'12:00:10',seconds:130}))}))}
  const common={stations:[[1,1,'<b>FM',88.3],[2,2,'Jovem Pan',91.1]],live:true}
  const data={...common,start:1800000000,end:1800003540,step:1,station:1,
+  diagnostics:[['ppm',3,-1,1.2,3],['floor',3,-70,-65,-60]],range:[-1,3],
   rows:[[3,...Array(7).fill([-31,-29,-21]).flat()]],system:[['cpu',1,1,2,3],['ram',1,31,33.5,34],['card',1,15,15,15]],heat:[['cpu',3,61500,63000,1800000180]]}
  const file='1-'+'b'.repeat(32)+'-both-partial.mp3'
  const logs={...common,count:1,recordings:[[file]],rows:[[1800000180,1,'audio','recovery','<img>',15]]}
@@ -72,7 +73,25 @@ async function test(pathname,viewer=false){
    await nodes.save.onclick()
    assert.deepEqual(calls,['/state'])
   }
+  const previousFetch=ctx.fetch
   await testAudio(ctx,nodes,state)
+  ctx.fetch=previousFetch
+  const c={m:{floor:-70},carrier:{status:'stable',hz:176.6,ppm:2,spread:15}}
+  ctx.paintCarrier(c,0)
+  nodes.ppm0.current=c
+  assert.equal(nodes.ppm0.textContent,'+2,00 ppm')
+  await nodes.ppm0.onclick()
+  await new Promise(done=>setImmediate(done))
+  assert.equal(nodes.freqPanel0.hidden,false)
+  assert.equal(nodes.dfmeasured0.textContent,'88,300177 MHz')
+  assert.equal(nodes.dffloor0.textContent,'-70,0 dBFS/1 kHz')
+  assert.equal(nodes.dflowest0.textContent,'-1,00 ppm')
+  assert.equal(nodes.dfhighest0.textContent,'+3,00 ppm')
+  ctx.paintCarrier({m:{},carrier:{status:'low'}},0)
+  assert.equal(nodes.ppm0.textContent,'— ppm')
+  assert.equal(nodes.dfquality0.textContent,'RF baixa')
+  nodes.ppm0.onclick()
+  assert.equal(nodes.freqPanel0.hidden,true)
  }else{
   assert.equal(nodes.play0,undefined)
   assert.equal(nodes.monitor.hidden,true)
@@ -158,10 +177,14 @@ async function test(pathname,viewer=false){
     assert.match(nodes.records.html,/Duração · 00:00:15/)
    }
   }else{
-   assert.equal(nodes.signalPlots.children.length,7)
+   assert.equal(nodes.signalPlots.children.length,9)
+   assert.match(nodes.signalPlots.children[1].html,/Desvio estimado/)
+   assert.match(nodes.signalPlots.children[2].html,/Piso espectral/)
    assert.equal(nodes.heatPlots.children.length,4)
    nodes.exportData.onclick()
    assert.equal(clicked,'sentinela-analiticos.csv')
+   assert.match(await blob.text(),/Desvio estimado.*1,2/)
+   assert.match(await blob.text(),/Piso espectral.*-70/)
    assert.match(await blob.text(),/Uso da RAM.*33,5/)
    assert.match(await blob.text(),/"61,5";"";"63,0"/)
   }

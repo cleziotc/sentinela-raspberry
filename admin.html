@@ -381,12 +381,13 @@ function fillRadio(){
  </div>
  <label class="switch">Ganho automático (AGC)<input role="switch" type="checkbox" id="agc${i}"></label>
  <div class="fields"><label>Ganho manual (dB)<select id="gain${i}"></select></label>
- <label>Correção (ppm)<input type="number" required step="1" min="-100" max="100" id="ppm${i}"></label>
+ <label>Correção manual (ppm)<input type="number" required step="1" min="-100" max="100" id="ppm${i}"></label>
  <label class="full">Janela de RDS<select id="window${i}"></select></label></div>
  <div class="stats" id="stats${i}">
  <div><small>RF</small><b id="rf${i}">—</b></div><div><small>Amostras saturadas</small><b id="clip${i}">—</b></div>
  <div><small>RDS por bloco</small><b id="raw${i}">—</b></div><div><small>RDS no monitor</small><b id="avg${i}">—</b></div>
- <div><small>Piso estimado</small><b id="floor${i}">—</b></div><div><small>Ganho configurado</small><b id="mode${i}">—</b></div></div>
+ <div><small>Piso estimado de RDS</small><b id="floor${i}">—</b></div><div><small>Piso local · 1 kHz</small><b id="noise${i}">—</b></div>
+ <div><small>Desvio estimado · 30 s</small><b id="offset${i}">—</b></div><div><small>Ganho configurado</small><b id="mode${i}">—</b></div></div>
  <p class="hint" id="reading${i}"></p></div></article>`).join('')
  config.rows.forEach((r,i)=>{
   txt('station'+i,r.name)
@@ -1063,6 +1064,8 @@ function diagnostics(s){
   const m=c.m||{},r=s.rows[i]
   txt('station'+i,r.name)
   txt('rf'+i,Number.isFinite(m.rf)?num(m.rf)+' dBFS':'—')
+  txt('noise'+i,Number.isFinite(m.floor)?num(m.floor)+' dBFS':'—')
+  txt('offset'+i,Number.isFinite(c.carrier?.ppm)?num(c.carrier.ppm.toFixed(2))+' ppm':'—')
   txt('clip'+i,Number.isFinite(m.clip)?num(m.clip)+'%':'—')
   txt('raw'+i,db(m.rds_raw));txt('avg'+i,db(m.rds));txt('floor'+i,db(m.rds_floor))
   txt('mode'+i,r.agc?'AGC':num(r.gain)+' dB')

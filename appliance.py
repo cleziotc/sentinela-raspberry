@@ -522,6 +522,7 @@ class Appliance:
 # A aquisição apenas enfileira dados. Um gravador separado agrupa os blocos
 # recebidos e faz uma transação por lote, inclusive sem clientes conectados.
 DAYS = 90
+DIAGNOSTICS = ('ppm','floor')
 SYSTEM_METRICS = ('cpu', 'ram', 'card')
 METRICS = ('rf', 'audio', 'pilot', 'rds', 'rds_raw', 'rds_floor', 'clip')
 CLASSES = ('alert', 'fault', 'recovery', 'ended')
@@ -596,7 +597,7 @@ class History:
                 return
         key = (int(ts)//60, slot, name, mhz)
         if key not in self.pending:
-            fields = METRICS if slot else SYSTEM_METRICS
+            fields = METRICS+DIAGNOSTICS if slot else SYSTEM_METRICS
             self.pending[key] = [[None, None, 0., 0] for _ in fields]
         for stat, value in zip(self.pending[key], values):
             if value is not None:
@@ -655,6 +656,10 @@ class History:
             if not self.initialized:
                 db.execute('PRAGMA journal_mode=WAL')
                 db.executescript('''
+                    CREATE TABLE IF NOT EXISTS diagnostic_readings(
+                        station INTEGER,minute INTEGER,metric TEXT,low REAL,high REAL,total REAL,n INTEGER,
+                        PRIMARY KEY(station,minute,metric)) WITHOUT ROWID;
+                    CREATE INDEX IF NOT EXISTS by_diagnostic_minute ON diagnostic_readings(minute);
                     CREATE TABLE IF NOT EXISTS system_readings(
                         minute INTEGER, metric TEXT, low REAL, high REAL, total REAL, n INTEGER,
                         PRIMARY KEY(minute,metric)) WITHOUT ROWID;
@@ -692,7 +697,13 @@ class History:
                         high=max(high,excluded.high),total=total+excluded.total,n=n+excluded.n''',
                         [(minute,k,*stat) for k,stat in zip(SYSTEM_METRICS,stats) if stat[3]])
                 else:
-                    db.execute(sql,(minute,station(slot,name,mhz),*(v for stat in stats for v in stat)))
+                    sid = station(slot,name,mhz)
+                    db.execute(sql,(minute,sid,*(v for stat in stats[:len(METRICS)] for v in stat)))
+                    # Tabela separada preserva o formato usado pelas versões anteriores.
+                    db.executemany('''INSERT INTO diagnostic_readings VALUES(?,?,?,?,?,?,?)
+                        ON CONFLICT(station,minute,metric) DO UPDATE SET low=min(low,excluded.low),
+                        high=max(high,excluded.high),total=total+excluded.total,n=n+excluded.n''',
+                        [(sid,minute,k,*stat) for k,stat in zip(DIAGNOSTICS,stats[len(METRICS):]) if stat[3]])
             for (identity,first),last in self.spans.items():
                 db.execute('''INSERT INTO coverage VALUES(?,?,?) ON CONFLICT(station,first)
                               DO UPDATE SET last=max(last,excluded.last)''',
@@ -708,6 +719,7 @@ class History:
             if prune:
                 db.execute('DELETE FROM system_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
+                db.execute('DELETE FROM diagnostic_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM events WHERE ts<=?',(now-DAYS*86400,))
                 db.execute('DELETE FROM coverage WHERE last<=?',(now-DAYS*86400,))
                 db.execute('''DELETE FROM stations WHERE NOT EXISTS
@@ -858,14 +870,24 @@ class History:
         step = {1:1,6:1,24:1,168:10,720:30,2160:90}[hours]
         data = dict(start=start*60, end=end*60, step=step, error=self.error, dropped=self.dropped)
         with contextlib.closing(sqlite3.connect(self.path,timeout=2)) as db:
-            if route == '/api/logs':
-                db.execute('BEGIN')  # Mesma leitura para total, contagem e página.
+            db.execute('BEGIN')  # Mesma leitura para séries, diagnósticos, contagem e página.
             stations = db.execute('SELECT id,slot,name,mhz FROM stations ORDER BY slot,id DESC').fetchall()
             if scope is not None:
                 stations = [r for r in stations if list(r[1:]) in scope]
                 if sid and not any(r[0]==sid for r in stations):
                     raise PermissionError()
             data['stations'] = stations
+            if route=='/api/series' and params.get('summary')=='1':
+                # Consulta pequena sob demanda, sempre limitada às identidades visíveis.
+                slot = int(params.get('slot','0'))
+                ref = next((r for r in stations if r[1]==slot and r[2]==params.get('name')
+                            and r[3]==float(params.get('mhz','0'))),None)
+                if not ref:
+                    return dict(range=[None,None])
+                extrema = db.execute('''SELECT min(low),max(high) FROM diagnostic_readings
+                        WHERE station=? AND metric='ppm' AND minute BETWEEN ? AND ?''',
+                        (ref[0],end-1439,end)).fetchone()
+                return dict(range=extrema)
             if route == '/api/logs':
                 where, args = ['ts>?','ts<=?'], [now-hours*3600,now]
                 if scope is not None:
@@ -916,6 +938,10 @@ class History:
             data['rows'] = db.execute(f'''SELECT (minute-?)/? AS bucket,{fields}
                 FROM readings WHERE station=? AND minute BETWEEN ? AND ?
                 GROUP BY bucket ORDER BY bucket''',(start,step,sid,start,end)).fetchall()
+            data['diagnostics'] = db.execute('''SELECT metric,(minute-?)/? AS bucket,
+                    min(low),round(sum(total)/sum(n),4),max(high)
+                    FROM diagnostic_readings WHERE station=? AND minute BETWEEN ? AND ?
+                    GROUP BY metric,bucket ORDER BY metric,bucket''',(start,step,sid,start,end)).fetchall()
             data['system'] = db.execute('''SELECT metric,(minute-?)/? AS bucket,
                     min(low),round(sum(total)/sum(n),2),max(high)
                     FROM system_readings WHERE minute BETWEEN ? AND ?

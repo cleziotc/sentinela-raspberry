@@ -52,6 +52,21 @@ class LogPDFTest(unittest.TestCase):
             self.skipTest('Poppler opcional na bancada')
         return subprocess.check_output(['pdftotext','-layout','-','-'],input=pdf).decode()
 
+    def test_diagnostic_at_trigger(self):
+        c=self.app.channels[0]
+        reading=dict(rf=-24,clip=0,offset_hz=88.3,audio=-12,pilot=-24,rds=-39,floor=-70,fading=.05)
+        for _ in range(124):
+            c.update(reading.copy())
+        for _ in range(12):
+            c.update(dict(reading,rf=-47))
+        while not self.history.queue.empty():
+            self.history.collect(self.history.queue.get_nowait())
+        self.history.flush(self.now)
+        text=self.extract(self.download())
+        self.assertIn('Último desvio válido +1,00 ppm',text)
+        self.assertIn('Piso -70,0',text)
+        self.assertIn('Disparo',text)
+
     def test_session_viewer_and_local_output(self):
         self.assertEqual(call(self.addr,'/api/logs.pdf')[0],401)
         self.assertEqual(call(self.addr,'/viewers',self.headers,

@@ -108,6 +108,19 @@ main nav a{padding:11px 0 12px}
 .head .tuning{flex-wrap:nowrap}
 .tuning .station{display:flex;gap:9px;align-items:center;min-width:0}
 .tuning .freq{white-space:nowrap}
+.tuneValues{display:flex;align-items:center;gap:9px;flex:none}
+.ppm{font:600 13px ui-monospace,monospace;white-space:nowrap;border-radius:7px;border:1px solid #344c62;background:#0b1929;padding:6px 8px}
+.ppm[aria-expanded=true]{border-color:var(--color)}
+.freqPanel{padding:13px 14px;margin-top:12px;background:#0c1827;border:1px solid #2a4058;border-radius:11px}
+.freqPanel dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.freqPanel dt{color:var(--muted);font-size:12px}
+.freqPanel dd{margin:1px 0 0;font-size:14px;font-variant-numeric:tabular-nums;font-weight:650}
+.freqPanel small{display:block;border-top:1px solid #293b50;padding-top:9px}
+@media(max-width:510px),(min-width:821px) and (max-width:970px){.tuneValues{flex-direction:column-reverse;align-items:flex-end;gap:3px}.ppm{font-size:12px;padding:4px 6px}}
+.chart.paired{grid-column:1/-1;padding:13px 16px}
+.chart.paired canvas{height:116px}
+.chart.paired .stats{margin:3px 0 7px}
+.chart.paired .empty{padding:20px 4px}
 .listen{display:grid;place-items:center;flex:none;padding:0;width:36px;height:36px;color:var(--color);border:1px solid currentColor;background:#102133;border-radius:50%}
 .listen:hover:enabled,.listen[data-on=true]{color:#0d1c2c;background:var(--color);border-color:var(--color)}
 .listen:disabled{opacity:.4}
@@ -214,7 +227,7 @@ html[data-viewer=on] #setupLink a{display:none}
  </div>
  <div id="charts" hidden>
   <div class="row"><h2 id="seriesTitle"></h2><small id="resolution"></small></div>
-  <p class="hint">A linha indica a média e a faixa mostra os extremos. Toque ou passe o mouse no gráfico para consultar um intervalo.</p>
+  <p class="hint">Compare RF, desvio e piso no mesmo instante tocando em qualquer um dos três primeiros gráficos. A linha indica a média e a faixa mostra os extremos. O piso inclui possíveis interferências fora do canal. O desvio é relativo à frequência nominal.</p>
   <div class="grid" id="signalPlots"></div>
   <div class="row heatTitle"><h2>Histórico do Raspberry Pi</h2><small>Dados do equipamento · todas as emissoras</small></div>
   <section id="temps" aria-label="Temperaturas do sistema"></section>
@@ -447,6 +460,53 @@ function setupAudio(i){
   if(player?.i===i&&player.gain)player.gain.gain.setTargetAtTime(level/100,player.ctx.currentTime,.015)
  }
 }
+const fixedPt=(v,d=2)=>v.toFixed(d).replace('.',',')
+const signPt=(v,d=2)=>(v>0&&Number(v.toFixed(d))>0?'+':'')+fixedPt(Number(v.toFixed(d)),d)
+function ppmText(d){
+ return Number.isFinite(d?.ppm)?signPt(d.ppm)+' ppm':'— ppm'
+}
+function freqPanel(i){
+ const fields=[['measured','Frequência estimada'],['delta','Desvio médio · 30 s'],['correction','Correção manual'],['scatter','Dispersão · 30 s'],['lowest','Mínimo · 24 h'],['highest','Máximo · 24 h'],['floor','Piso local estimado'],['quality','Confiança estimada']]
+ return `<div class="freqPanel" hidden id="freqPanel${i}">
+ <b>Diagnóstico de frequência</b><dl>${fields.map(([k,title])=>`<div><dt>${title}</dt><dd id="df${k}${i}">—</dd></div>`).join('')}</dl>
+ <small>Desvio da portadora recebida em relação à frequência nominal. Inclui efeitos do transmissor, da recepção e do receptor. As cores indicam magnitude, sem acionar alarmes. Até 2 ppm em verde, acima de 2 em amarelo e acima de 5 em vermelho.</small>
+ </div>`
+}
+async function readRange(i){
+ const box=$('freqPanel'+i),r=rows[i]
+ if(box.hidden||Date.now()<(box.nextRead||0))return
+ box.nextRead=Date.now()+60000
+ const query=new URLSearchParams({summary:'1',slot:r.slot||i+1,name:r.name,mhz:r.mhz})
+ let range
+ try{
+  const res=await (globalThis.fmFetch||fetch)('/api/series?'+query,{cache:'no-store',signal:AbortSignal.timeout(6000)})
+  if(res.ok)range=(await res.json()).range
+ }catch{}
+ if($('freqPanel'+i)!==box)return
+ ;['lowest','highest'].forEach((k,j)=>{
+  const v=range?.[j]
+  $('df'+k+i).textContent=!range?'Sem consulta':Number.isFinite(v)?signPt(v)+' ppm':'Sem dados'
+ })
+}
+function paintCarrier(c,i){
+ const d=c.m&&!c.error?c.carrier:null
+ const btn=$('ppm'+i),v=d?.ppm,valid=Number.isFinite(v)
+ const status={low:'RF baixa',weak:'Sinal insuficiente',unstable:'Sinal instável',stable:'Alta',moderate:'Moderada',waiting:'Coletando · '+(d?.seconds||0)+'/30 s'}[d?.status]||'Sem leitura'
+ const text=ppmText(d)
+ if(btn.textContent!==text)btn.textContent=text
+ btn.title='Desvio estimado · '+status+' · Ver diagnóstico'
+ btn.className='ppm '+(!valid?'muted':Math.abs(v)>5?'bad':Math.abs(v)>2?'warn':'ok')
+ if($('freqPanel'+i).hidden)return
+ const put=(k,t)=>{$('df'+k+i).textContent=t}
+ put('quality',status)
+ put('measured',valid?fixedPt(rows[i].mhz+d.hz/1e6,6)+' MHz':'—')
+ put('delta',valid?signPt(d.hz,1)+' Hz':'—')
+ put('scatter',valid?fixedPt(d.spread,1)+' Hz':'—')
+ put('correction',signPt(rows[i].ppm||0,0)+' ppm')
+ put('floor',Number.isFinite(c.m?.floor)?fixedPt(c.m.floor,1)+' dBFS/1 kHz':'—')
+ if(connected)readRange(i)
+}
+
 function build(){
  stopListening()
  const n=rows.filter(r=>r.enabled!==false).length
@@ -455,7 +515,8 @@ function build(){
  $('cards').className='grid'+(n===1?' single':'')
  $('cards').innerHTML=rows.map((r,i)=>`<section class="card" ${r.enabled===false?'hidden':''} style="--color:${hues[(r.slot||i+1)-1]}">
  <div class="head"><div class="row"><span class="label">Canal 0${r.slot||i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
- <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div>
+ <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><div class="tuneValues">${api?`<button type="button" class="ppm muted" id="ppm${i}" aria-controls="freqPanel${i}" aria-expanded="false" aria-label="Diagnóstico de frequência · ${escapeHTML(r.name)}">— ppm</button>`:''}<span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div></div>
+ ${api?freqPanel(i):''}
  ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
  ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `<div class="metric">
  <div class="row"><b>${n}</b><span class="notice" id="${s}note"></span><span class="value" id="${s}value">—</span></div>
@@ -466,6 +527,15 @@ function build(){
  if(!readOnly)rows.forEach((r,i)=>keys.forEach(k=>{
   for(let suffix of ['limit','time'])$(i+k+suffix).oninput=()=>{mark(i,k);dirty=true;info('Alterações pendentes. Salve para aplicar.','warn')}
  }))
+ if(api)rows.forEach((_,i)=>{
+  const btn=$('ppm'+i),panel=$('freqPanel'+i)
+  panel.hidden=true
+  btn.onclick=()=>{
+   panel.hidden=!panel.hidden
+   btn.setAttribute('aria-expanded',String(!panel.hidden))
+   if(!panel.hidden&&btn.current)paintCarrier(btn.current,i)
+  }
+ })
  if(canListen)rows.forEach((_,i)=>setupAudio(i))
  fillInputs();built=true
 }
@@ -499,7 +569,11 @@ function show(cs){
    $('play'+i).disabled=unavailable
    if(unavailable&&player?.i===i)stopListening()
   }
-  if(api)stack(i,c.incidents||[])
+  if(api){
+   stack(i,c.incidents||[])
+   $('ppm'+i).current=c
+   paintCarrier(c,i)
+  }
   let state=$('state'+i)
   state.textContent=c.error?'Falha no receptor':!c.m?'Aguardando':alarm?'Alerta':pending?'Em contagem':'Normal'
   state.className='badge '+(c.error||alarm?'bad':pending||!c.m?'warn':'ok')
@@ -665,6 +739,7 @@ function hdLayout(data){
   s+=T(25,34,'CANAL 0'+(i+1)+'   ·   '+(r.agc?'AGC':pretty(r.gain)+' dB FIXO'),17,dim,700,'start',1.35)
   const title=Array.from(r.name)
   s+=T(24,79,title.length>21?title.slice(0,20).join('')+'…':r.name,title.length>14?24:37,white,700,'start',-.9)
+  s+=id('ppm'+i,M(675,36,'— ppm',20,dim,600,'end'))
   s+=M(884,78,pretty(r.mhz)+' MHz',34,color,700,'end')
   const status=count?count+' ALERTA'+(count>1?'S':''):!c.m?'INICIANDO':Object.values(c.below).some(Boolean)?'CONTAGEM':'NORMAL'
   const state=count?red:status==='NORMAL'?mint:'#ffc364'
@@ -704,6 +779,7 @@ function hdLayout(data){
   let s=R(0,0,cw,428,panel,16,border,1.5)+path('M16 1H892',col,3)
   s+=T(24,36,'CANAL 0'+(i+1)+'  ·  '+(r.agc?'AGC':pretty(r.gain)+' dB FIXO'),17,dim,700)
   s+=T(24,78,r.name.length>25?r.name.slice(0,24)+'…':r.name,r.name.length>18?24:34,white,700)
+  s+=id('ppm'+i,M(674,32,'— ppm',18,dim,600,'end'))
   s+=M(674,69,pretty(r.mhz)+' MHz',30,col,700,'end')+pill(704,32,182,state,bad?red:warn?GOLD_UI:mint,bad?'#441e2c':warn?'#402f1b':'#103a35')
   keys.forEach((k,j)=>{
    const y=96+j*62,code=i+k,hue=c.active[k]?red:col
@@ -778,6 +854,7 @@ function startHDMI(){
   channels.forEach((c,i)=>{
    if(rows[i].enabled===false)return
    const r=rows[i]
+   set('ppm'+i,ppmText(c.m&&!c.error?c.carrier:null))
    for(const k of keys){
     const code=i+k,muted=k!=='rf'&&(c.below.rf||c.active.rf)
     const value=muted||!c.m?null:c.m[k],unit=specs[k][3]
@@ -814,9 +891,10 @@ const metrics=[['rf','Sinal de RF','dBFS'],['audio','Áudio L+R','dBr'],['pilot'
 const dateFmt=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
 const localDate=t=>dateFmt.format(t*1000)
 const decimal=x=>Number.isFinite(x)?x.toFixed(4).replace(/0{0,3}$/,'').replace('.',','):'—'
-function graph(container,name,unit,points,data,color,thermal=false){
+const diagnostics=[['ppm','Desvio estimado da portadora','ppm','#80baff'],['floor','Piso espectral local estimado','dBFS/1 kHz','#ffbf63']]
+function graph(container,name,unit,points,data,color,thermal=false,linked=null){
  const card=document.createElement('article')
- card.className='chart'
+ card.className=linked?'chart paired':'chart'
  const valid=points.filter(p=>p[1]!=null)
  card.innerHTML='<div class="row"><h3>'+escapeHTML(name)+'</h3><small>'+unit+'</small></div>'
  container.append(card)
@@ -825,7 +903,7 @@ function graph(container,name,unit,points,data,color,thermal=false){
   card.append(empty);return
  }
  const low=Math.min(...valid.map(p=>p[1])), high=Math.max(...valid.map(p=>p[3]))
- const digits=unit==='%'&&container===$('signalPlots')?4:1
+ const digits=unit==='ppm'?2:unit==='%'&&container===$('signalPlots')?4:1
  const fmt=x=>x.toFixed(digits).replace('.',',')
  const total=(data.end-data.start+60)/(60*data.step)
  const last=valid[valid.length-1]
@@ -834,11 +912,11 @@ function graph(container,name,unit,points,data,color,thermal=false){
  card.innerHTML+='<p class="stats">Mín. '+fmt(low)+' &nbsp; · &nbsp; Máx. '+fmt(high)+' &nbsp; · &nbsp; '+valid.length+'/'+total+' intervalos</p><canvas role="img" aria-label="'+escapeHTML(name)+'"></canvas><small class="readout"></small>'
  const canvas=card.querySelector('canvas'),readout=card.querySelector('.readout')
  const ctx=canvas.getContext('2d'),lookup=new Map(valid.map(p=>[p[0],p]))
- const pad=Math.max(digits===4 ? .001 : 1,(high-low)*.12)
+ const pad=Math.max(digits===4 ? .001 : digits===2 ? .10 : 1,(high-low)*.12)
  const usage=unit==='%'&&digits===1
  const min=usage?Math.max(0,low-pad):low-pad,max=usage?Math.min(100,high+pad):high+pad
  const label=t=>total*data.step<=1440?heatClock(t):localDate(t).slice(0,5)
- const margin=unit==='%'?62:48
+ const margin=linked||unit==='%'?62:48
  function draw(cursor){
   const width=canvas.clientWidth, height=canvas.clientHeight, ratio=Math.min(devicePixelRatio||1,2)
   if(width<=margin+12)return
@@ -863,12 +941,17 @@ function graph(container,name,unit,points,data,color,thermal=false){
    else {ctx.moveTo(x(i),y(v));ctx.fillRect(x(i)-1.5,y(v)-1.5,3,3)}
   }
   ctx.stroke()
-  const cur=cursor===undefined?last[0]:Math.min(total-1,Math.max(0,Math.round((cursor-margin)*(total-1)/(width-margin-10))))
+  const cur=cursor===undefined?(linked?total-1:last[0]):Math.min(total-1,Math.max(0,Math.round(cursor*(total-1))))
   if(cursor!==undefined){ctx.fillStyle='#f5ffffa6';ctx.fillRect(x(cur),8,1,height-30)}
   readout.textContent=lookup.has(cur)?details(lookup.get(cur)):localDate(when(cur)).slice(0,-3)+' · Sem dados'
  }
- canvas.onpointermove=canvas.onpointerdown=e=>draw(e.offsetX)
- canvas.onpointerleave=()=>draw()
+ const group=linked||[]
+ group.push(draw)
+ canvas.onpointermove=canvas.onpointerdown=e=>{
+  const pos=(e.offsetX-margin)/Math.max(1,canvas.clientWidth-margin-10)
+  group.forEach(fn=>fn(pos))
+ }
+ canvas.onpointerleave=()=>group.forEach(fn=>fn())
  draw()
 }
 function chartPage(data,station){
@@ -877,7 +960,13 @@ function chartPage(data,station){
  $('seriesTitle').textContent=station?.[2]||'Recepção'
  $('resolution').textContent='Intervalos de '+data.step+' min · horário de Brasília'
  const color=hues[(station?.[1]||1)-1]
- metrics.forEach(([key,name,unit],j)=>graph(area,name,unit,data.rows.map(r=>[r[0],...r.slice(1+3*j,4+3*j)]),data,color))
+ const linked=[],diag=data.diagnostics||[]
+ graph(area,metrics[0][1],'dBFS',data.rows.map(r=>r.slice(0,4)),data,'#60e5bb',false,linked)
+ for(const [key,name,unit,col] of diagnostics)
+  graph(area,name,unit,diag.filter(r=>r[0]===key).map(r=>r.slice(1)),data,col,false,linked)
+ metrics.forEach(([key,name,unit],j)=>{
+  if(j)graph(area,name,unit,data.rows.map(r=>[r[0],...r.slice(1+3*j,4+3*j)]),data,color)
+ })
  const sensors=new Map()
  for(const [id,i,lo,hi] of data.heat){
   if(!sensors.has(id))sensors.set(id,[])
@@ -900,6 +989,10 @@ function chartPage(data,station){
    const [lo,avg,hi]=vals.slice(j*3,j*3+3)
    if(lo!=null)csv.push([localDate(data.start+i*data.step*60),data.step,station[1],station[2],pretty(station[3]),n,u,decimal(lo),decimal(avg),decimal(hi),''])
   })
+  for(const [k,i,lo,avg,hi] of diag){
+   const metric=diagnostics.find(d=>d[0]===k)
+   if(station&&metric)csv.push([localDate(data.start+i*data.step*60),data.step,station[1],station[2],pretty(station[3]),metric[1],metric[2],decimal(lo),decimal(avg),decimal(hi),''])
+  }
   for(const [id,i,lo,hi,peak] of data.heat)csv.push([localDate(data.start+i*data.step*60),data.step,'','','',id,'°C',decimal(lo/1000),'',decimal(hi/1000),localDate(peak)])
   for(const [key,i,lo,avg,hi] of system)csv.push([localDate(data.start+i*data.step*60),data.step,'','','',names[key],'%',decimal(lo),decimal(avg),decimal(hi),''])
   const field=v=>{

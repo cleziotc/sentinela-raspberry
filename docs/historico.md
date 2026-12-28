@@ -13,6 +13,17 @@ A cada bloco de 250 ms, o serviço registra os níveis usados pelo painel. O gra
 
 Os gráficos preservam os extremos de cada intervalo. Toque ou mova o ponteiro para ler os valores. As lacunas indicam intervalos inteiros sem amostras válidas. Um ponto pode representar um intervalo parcial. O arquivo CSV usa ponto e vírgula e horário de Brasília. Os gráficos térmicos mostram a máxima e a faixa de variação. O CSV informa o horário do pico. As barras mantêm o pico móvel de 24 horas. A TV continua mostrando os sensores disponíveis.
 
+## Desvio de frequência e piso espectral
+
+No monitor, toque no indicador **ppm** ao lado da frequência. Ele compara a frequência média recebida com a nominal após a correção manual já configurada. Um desvio positivo de 103,1 Hz em 103,1 MHz corresponde a +1 ppm. A frequência exibida é uma estimativa e as casas decimais não garantem exatidão. O número inclui a referência do receptor, o transmissor e efeitos de recepção. Para calibrar o receptor, use uma referência conhecida.
+
+- São usados quatro blocos de 250 ms por segundo. O cálculo aproveita a média do discriminador FM antes da remoção da componente contínua. A indicação se renova a cada segundo, depois de 30 segundos válidos.
+- No navegador, até 2 ppm em módulo aparecem em verde. Acima de 2 ppm, em amarelo. Acima de 5 ppm, em vermelho. São referências visuais sem vínculo com os alarmes. O ajuste de sintonia continua manual.
+- A indicação é suspensa com RF baixa, falha USB, saturação ou qualidade insuficiente. O cálculo recomeça após uma interrupção ou mudança de sintonia. A confiança é heurística. Descartamos blocos com deslocamento superior a 25 kHz, variação relativa da envoltória acima de 34% ou menos de 35 dB entre RF integrada e piso por kHz. Uma dispersão das médias de um segundo de até 50 Hz recebe indicação alta, até 180 Hz moderada e acima disso a estimativa fica oculta enquanto a janela estiver instável.
+- O piso local usa oito espectros de 1024 amostras por bloco com janela Hann, espaçamento de 1 kHz e quartil inferior das potências normalizado para ruído branco. Excluímos o centro do receptor, as bordas e a faixa de 120 kHz de cada lado do centro da emissora. Outras portadoras, interferência e ganho influenciam o resultado. A unidade é dBFS por 1 kHz, distinta do piso do RDS em dBr.
+- Os três primeiros gráficos de **Dados analíticos** compartilham o cursor. O histórico traz mínimos, médias e máximos por intervalo. A faixa de 24 horas no diagnóstico usa os valores já gravados. Lacunas correspondem à falta de amostras válidas, inclusive antes da instalação da v0.3.1.
+- Quando disponível, o registro de alerta guarda o desvio no início e na confirmação. Se a estimativa for suspensa, o último valor válido é identificado como anterior, com idade de até cinco minutos. Uma queda de RF por si só não identifica a causa. Verifique a escuta, o piso e a estabilidade da recepção.
+
 ## Histórico do Raspberry Pi
 
 As curvas de temperatura da CPU, uso de CPU, RAM e microSD seguem a janela escolhida e independem da emissora. A temperatura mostra o pico de cada intervalo. As porcentagens mostram a média ponderada pelo número de leituras válidas e a faixa entre mínimo e máximo. CPU e RAM são amostradas a cada dois segundos, temperatura a cada dez e microSD a cada minuto. Os dados de uso são consolidados por minuto e mantidos por até 90 dias. A coleta dessas novas séries começa na instalação da v0.1.2. Os gráficos mantêm as lacunas anteriores e o histórico térmico existente.
