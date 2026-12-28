@@ -75,6 +75,13 @@ main nav a{padding:11px 0 12px}
 .chart .readout{display:block;min-height:18px;margin-top:7px;font-variant-numeric:tabular-nums}
 .chart .empty,.emptyLog{padding:55px 5px;text-align:center;color:var(--muted)}
 .heatTitle{margin:26px 0 12px}
+#pdfTools{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:-5px 0 20px}
+#pdfTools[hidden]{display:none}
+#pdfTools select{background:#101d2c;color:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:inherit}
+#pdfTools button{display:flex;align-items:center;gap:8px}
+#pdfTools svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.9;fill:none}
+#pdfInfo{margin:0;overflow-wrap:anywhere;flex:1 1 240px}
+@media(max-width:520px){#pdfTools{gap:8px}#pdfTools select,#pdfTools button{font-size:13px;padding:10px 9px}}
 .logTotals{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px}
 #failureTime{display:inline-flex;align-items:center;gap:8px;border:1px solid #2e4c57;background:#10252e;border-radius:8px;padding:6px 10px;font-size:13px;color:#bad5de}
 #failureTime svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
@@ -182,7 +189,7 @@ html[data-viewer=on] #setupLink a{display:none}
    <option value="">Todas as ações</option>
    <optgroup label="Sessões"><option>Login</option><option>Logout</option><option>Expiração</option><option>Encerramento</option><option>Acesso</option><option>Escuta</option></optgroup>
    <optgroup label="Páginas"><option>Monitor</option><option>Dados analíticos</option><option>Logs</option></optgroup>
-   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Teste do bot</option></optgroup>
+   <optgroup label="Administração"><option>Configurações</option><option>Receptores</option><option>Limites</option><option>Usuários</option><option>Telegram</option><option>Exportação PDF</option><option>Teste do bot</option></optgroup>
    <optgroup label="Sistema"><option>Atualizações</option><option>Verificação</option><option>Instalação</option><option>Reversão</option><option>Serviço</option><option>HDMI</option></optgroup>
   </select></label>
   <label id="resultField" hidden>Resultado<select id="result"><option value="">Todos</option><option>Sucesso</option><option>Falha</option><option>Negado</option><option>Solicitado</option></select></label>
@@ -190,6 +197,11 @@ html[data-viewer=on] #setupLink a{display:none}
   <button id="exportData" class="cta" disabled>Baixar CSV</button>
  </div>
  <p id="archiveStatus" role="status"></p>
+ <div id="pdfTools" hidden>
+  <select id="pdfScope" aria-label="Conteúdo do relatório PDF"><option value="filtered">Filtros atuais</option><option value="all">Tudo · 90 dias</option></select>
+  <button id="exportPDF" class="cta" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Exportar PDF</button>
+  <p id="pdfInfo" class="hint" role="status">Inclui todas as páginas da aba selecionada e os gráficos disponíveis para os eventos de RF.</p>
+ </div>
  <div id="charts" hidden>
   <div class="row"><h2 id="seriesTitle"></h2><small id="resolution"></small></div>
   <p class="hint">A linha indica a média e a faixa mostra os extremos. Toque ou passe o mouse no gráfico para consultar um intervalo.</p>
@@ -952,12 +964,41 @@ function archivePage(isLog){
  $(isLog?'logsLink':'chartsLink').setAttribute('aria-current','page')
  const station=$('station')
  let seq=0,page=0,timeout,resize,redraw,audit=false
+ const pdf=$('exportPDF'),info=$('pdfInfo')
+ $('pdfTools').hidden=!isLog
+ pdf.onclick=async()=>{
+  const all=$('pdfScope').value==='all',admin=audit
+  const params=new URLSearchParams({hours:all?'2160':$('hours').value||'24',order:$('order').value||'desc'})
+  if(!all)for(const k of (admin?['actor','action','result']:['station','metric','kind'])){
+   if($(k).value)params.set(k,$(k).value)
+  }
+  pdf.disabled=true
+  info.textContent='Gerando o relatório de todas as páginas…'
+  info.className='hint'
+  try{
+   const route=admin?'/api/audit.pdf?':'/api/logs.pdf?'
+   const res=await (globalThis.fmFetch||fetch)(route+params,{cache:'no-store'})
+   if(res.status===429)throw Error('Outro PDF está sendo gerado. Tente novamente em instantes.')
+   if(!res.ok||res.headers.get('Content-Type')!=='application/pdf')throw Error('O relatório não pôde ser gerado. Confira os filtros e tente novamente.')
+   const link=document.createElement('a')
+   link.href=URL.createObjectURL(await res.blob())
+   link.download=res.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1]||'sentinela.pdf'
+   link.click()
+   setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+   info.textContent='PDF gerado · '+link.download
+  }catch(e){
+   info.className='bad'
+   info.textContent=e.message||'Falha no download. Tente novamente.'
+  }finally{pdf.disabled=false}
+ }
  if(isLog&&!readOnly&&$('account')){
   const original=$('subtitle').textContent
   $('logTabs').hidden=false
   function selectTab(next){
    if(next===audit)return
    audit=next
+   $('pdfScope').value='filtered'
+   if(!pdf.disabled)info.textContent=audit?'Inclui todas as páginas da auditoria. Uso administrativo.':'Inclui todas as páginas e os gráficos disponíveis.'
    page=0
    $('radioTab').setAttribute('aria-pressed',String(!audit))
    $('auditTab').setAttribute('aria-pressed',String(audit))
@@ -1012,7 +1053,18 @@ function archivePage(isLog){
   }
   if(id===seq)timeout=setTimeout(load,isLog?15000:60000)
  }
- for(const el of document.querySelectorAll('.filters select'))el.onchange=()=>{page=0;if(isLog)failureSummary(null);load()}
+ for(const el of document.querySelectorAll('.filters select'))el.onchange=()=>{
+  page=0
+  if(isLog){
+   failureSummary(null)
+   $('pdfScope').value='filtered'
+   if(!pdf.disabled)info.textContent='O PDF inclui todas as páginas da consulta.'
+  }
+  load()
+ }
+ $('pdfScope').onchange=()=>{
+  if(!pdf.disabled)info.textContent=$('pdfScope').value==='all'?'Inclui os últimos 90 dias desta aba, sem os filtros da tela.':'O PDF inclui todas as páginas da consulta.'
+ }
  $('reloadData').onclick=load
  $('prev').onclick=()=>{page--;load()}
  $('next').onclick=()=>{page++;load()}

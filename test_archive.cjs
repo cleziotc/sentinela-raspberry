@@ -102,10 +102,30 @@ async function test(pathname,viewer=false){
    logs.failure_time={seconds:0}
    await nodes.reloadData.onclick()
    assert.equal(nodes.failureDuration.textContent,'00:00:00')
+   const previous=ctx.fetch
+   let pdfUrl
+   ctx.fetch=async url=>{pdfUrl=url;return {ok:true,headers:{get:k=>k==='Content-Type'?'application/pdf':'attachment; filename="sentinela.pdf"'},blob:async()=>new Blob(['%PDF-'])}}
+   nodes.metric.value='audio'
+   nodes.kind.value='alert'
+   nodes.order.value='asc'
+   nodes.hours.value='168'
+   await nodes.exportPDF.onclick()
+   assert.equal(pdfUrl,'/api/logs.pdf?hours=168&order=asc&station=1&metric=audio&kind=alert')
+   assert.equal(clicked,'sentinela.pdf')
+   nodes.pdfScope.value='all'
+   await nodes.exportPDF.onclick()
+   assert.equal(pdfUrl,'/api/logs.pdf?hours=2160&order=asc')
+   assert.equal(nodes.station.value,'1')
+   const pdfFetch=ctx.fetch
+   ctx.fetch=previous
    if(viewer)assert.equal(nodes.auditTab.onclick,undefined)
    else{
     nodes.action.value='Limites'
     await nodes.auditTab.onclick()
+    ctx.fetch=pdfFetch
+    await nodes.exportPDF.onclick()
+    assert.equal(pdfUrl,'/api/audit.pdf?hours=168&order=asc&action=Limites')
+    ctx.fetch=previous
     assert.equal(nodes.failureTime.hidden,true)
     assert.match(calls.at(-1),/api\/audit.*action=Limites/)
     assert.equal(nodes.radioLegend.hidden,true)
@@ -225,7 +245,7 @@ function verifyChrome(){
      const strip=document.querySelector('#systemStrip')
      const metricsOK=strip.offsetWidth>0&&strip.textContent.includes('60,0 °C')&&strip.textContent.includes('100,0%')&&strip.textContent.includes('38,6%')&&strip.textContent.includes('37,5%')
      const ok=route==='/'?metricsOK&&q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
-       route==='/logs'?q('#records .logrow')===1&&q('#station option')===3&&
+       route==='/logs'?document.getElementById('exportPDF').offsetWidth>0&&document.getElementById('pdfScope').offsetWidth>0&&q('#records .logrow')===1&&q('#station option')===3&&
         (!${viewer}||document.getElementById('logTabs').hidden)&&
         (auditTest?document.getElementById('records').textContent.includes('Expiração')&&document.getElementById('failureTime').hidden:
          document.getElementById('failureTime').offsetWidth>0&&document.getElementById('failureDuration').textContent==='00:01:27'):

@@ -1,6 +1,6 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.1.10**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.2.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
@@ -22,7 +22,7 @@ O painel tem medidores de RF, áudio L+R, piloto estéreo e energia na faixa do 
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.1.10 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.2.0 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service
@@ -44,6 +44,8 @@ O identificador salvo combina o caminho do controlador no Linux com a sequência
 Trocar os dongles de lugar mantém a sintonia em cada porta. Etiquete também os cabos de antena. Inserir um hub ou mudar de controlador altera o caminho. Se o sistema deixar de reconhecer o caminho após uma mudança de hardware ou kernel, confira a associação no painel.
 
 ## Operação
+
+Em **Logs**, escolha **Filtros atuais** ou **Tudo · 90 dias** e clique em **Exportar PDF**. O relatório inclui todas as páginas da aba selecionada. O administrador também pode exportar a auditoria. Veja [como interpretar as curvas e os tempos](docs/historico.md#relatório-em-pdf).
 
 Em **Logs → Eventos de RF**, selecione uma emissora para ver **Tempo em falha** ao lado da contagem. Escolha um parâmetro para consultar apenas as falhas dele. Com todos os parâmetros, os intervalos simultâneos contam uma única vez.
 

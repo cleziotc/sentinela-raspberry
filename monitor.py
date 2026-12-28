@@ -15,6 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 import os
+import math
+import shutil
+import zlib
 from pathlib import Path
 import re
 import sqlite3
@@ -267,11 +270,15 @@ class Channel:
         when = row['returned'] if recovered else epoch if update else row['epoch']
         at = stamp(when)
         trigger = stamp(row['trigger']) if row['timed'] else None
+        trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
         if self.history:
             detail = text
             if trigger and not update:
                 detail += '\nAlerta em ' + trigger
-            self.history.append(self.slot, self.p, event=(key,kind,detail,seconds), timestamp=when)
+            evidence = dict(captured=epoch,incident=row['event_id'][:10].upper(),
+                            onset=row['epoch'],trigger=row['trigger'],limit=self.p['limits'].get(key),
+                            marker=round(max(0,epoch-when),2),trace=trace)
+            self.history.append(self.slot, self.p, event=(key,kind,detail,seconds,evidence), timestamp=when)
         title = station_title(self.p)
         state = '✅ NORMALIZADO' if recovered else '🔴 ALERTA'
         lines = [f'{state}  ·  FM Sentinela', f'📻 {title}', '',
@@ -290,7 +297,6 @@ class Channel:
         elif update:
             lines.append('Atualização  '+at)
         # Só níveis numéricos entram na fila, sem áudio ou amostras I/Q.
-        trace = [[round(now-ts,2), levels.get(key)] for ts,levels in self.trace if 0<=now-ts<=60]
         graphic = dict(type='event', slot=self.slot, event_id=row['event_id'],
                        title=title, key=key, at=stamp(epoch), recovered=recovered,
                        label=row['label'], value=value, limit=limit, trace=trace,
@@ -1095,7 +1101,7 @@ def tg_api(token, method, **data):
 # O sistema HDMI já fornece Cairo. Carregamento tardio mantém o monitor e os
 # avisos em texto operantes em instalações sem a biblioteca gráfica.
 class Canvas:
-    def __init__(self, height):
+    def __init__(self, height, pdf_path=None):
         from ctypes import CDLL, c_void_p as P, c_int as I, c_double as D, c_char_p as S
         lib = CDLL('libcairo.so.2')
         def bind(name,result,*args):
@@ -1119,7 +1125,15 @@ class Canvas:
         bind('text_extents',None,P,S,P)
         bind('show_text',None,P,S)
         self.extents = (D*6)()
-        self.surface = self.image_surface_create(0,1000,height)
+        if pdf_path is None:
+            self.surface = self.image_surface_create(0,1000,height)
+        else:
+            bind('pdf_surface_create',P,S,D,D)
+            bind('surface_finish',None,P)
+            bind('surface_status',I,P)
+            bind('status',I,P)
+            bind('show_page',None,P)
+            self.surface = self.pdf_surface_create(os.fsencode(pdf_path),595.28,841.89)
         self.ctx = self.create(self.surface)
 
     def close(self):
@@ -1164,6 +1178,339 @@ class Canvas:
 
 MINT, BLUE, RED, GOLD = '63efc0','8dcaff','ff7285','ffce76'
 MUTED, EDGE, BG, CARD = 'acc1d8','2b415b','091322','122338'
+
+
+# O atualizador recebe este módulo também em instalações anteriores à v0.2.0.
+PDF_KINDS = dict(alert='Alerta',fault='Falha do receptor',recovery='Normalização',ended='Fim do monitoramento')
+PDF_METRICS = dict(rf='Sinal de RF',audio='Áudio L+R',pilot='Piloto 19 kHz',rds='RDS 57 kHz',sdr='Receptor')
+INK, SUB, TEAL, CRIMSON, HAIR = '10263d','496177','007869','bb354b','d8e3eb'
+
+
+def pdf_date(ts, fmt='%d/%m/%Y %H:%M:%S'):
+    return dt.datetime.fromtimestamp(ts,BRASILIA).strftime(fmt)
+
+
+def pdf_series(db, sid, key, ts, detail, blob, now):
+    """Prefere a captura original. O legado só possui estatística por minuto."""
+    if blob:
+        try:
+            raw = json.loads(zlib.decompress(blob))
+            capture = float(raw['captured'])
+            limit = None if key=='sdr' else float(raw['limit'])
+            points = [(60-age,v,v,v) for age,v in raw['trace']
+                      if 0<=age<=60 and v is not None and math.isfinite(v)]
+            if points and math.isfinite(capture) and (limit is None or math.isfinite(limit)):
+                return dict(fine=True,points=points,limit=limit,at=capture,mark=60-raw['marker'],
+                            incident=raw.get('incident'),onset=raw.get('onset'),trigger=raw.get('trigger'))
+        except (ValueError,KeyError,TypeError,zlib.error,OverflowError):
+            pass
+    if key not in appliance.METRICS[:4]:
+        return None
+    minute = ts//60
+    points = db.execute(f'''SELECT minute-?,{key}_lo,{key}_total/{key}_n,{key}_hi
+        FROM readings WHERE station=? AND minute BETWEEN ? AND ? AND {key}_n>0 ORDER BY minute''',
+        (minute-5,sid,minute-5,min(minute+5,now//60))).fetchall()
+    if not points:
+        return None
+    match = re.search(r'limite\s+(-?\d+(?:[.,]\d+)?)\s*dB',detail,re.I)
+    return dict(fine=False,points=points,limit=float(match[1].replace(',','.')) if match else None,
+                at=minute*60,mark=5)
+
+
+class LogPDF(Canvas):
+    """A4 vetorial. Linhas lidas por cursor, sem acumular o relatório na RAM."""
+    def __init__(self,path,params,now,audit,live):
+        super().__init__(0,path)
+        self.params,self.now,self.audit,self.live = params,now,audit,live
+        self.page_no = 0
+        self.active = {}
+        self.title = 'Auditoria do painel' if audit else 'Monitoramento de FM'
+        self.period = pdf_date(now-3600*int(params.get('hours',24)))+'   a   '+pdf_date(now)
+        self.ref = secrets.token_hex(5).upper()
+
+    def put(self,x,y,s,pt=10,ink=INK,bold=False,right=False,width=520):
+        self.text(x,y,str(s).replace('\0',' '),pt,ink,bold,right,width)
+
+    def wrap(self,s,width,pt=9):
+        self.select_font_face(self.ctx,b'DejaVu Sans',0,0)
+        self.set_font_size(self.ctx,pt)
+        for paragraph in str(s).replace('\0',' ').splitlines():
+            line = ''
+            for word in paragraph.split():
+                test = (line+' '+word).strip()
+                self.text_extents(self.ctx,test.encode(),self.extents)
+                if self.extents[4]<=width:
+                    line = test
+                    continue
+                if line:
+                    yield line
+                line = ''
+                for char in word:
+                    self.text_extents(self.ctx,(line+char).encode(),self.extents)
+                    if self.extents[4]>width:
+                        yield line
+                        line = ''
+                    line += char
+            if line:
+                yield line
+
+    def page(self,section):
+        if self.page_no:
+            self.show_page(self.ctx)
+        self.page_no += 1
+        self.rect(0,0,596,50,INK)
+        for n,h in enumerate((9,18,26,14,7)):
+            self.rect(32+n*5,25-h/2,3,h,'61eac4')
+        self.put(66,30,'FM Sentinela',14,'ffffff',True)
+        self.put(563,29,section.upper(),9,'9ef3da',True,True)
+        self.put(32,71,self.period,9,SUB,True)
+        self.put(563,71,'Brasília  •  UTC−03' if self.live else 'SIMULAÇÃO  •  Brasília',9,
+                 SUB if self.live else CRIMSON,True,True)
+        self.line(32,790,563,790,HAIR,.8)
+        self.put(32,809,f'FM Sentinela   /   v{appliance.VERSION}   /   {self.ref}',8,SUB,True)
+        self.put(293,809,'Emitido em '+pdf_date(self.now),8,SUB)
+        self.put(563,809,f'Pág. {self.page_no:02}',8,TEAL,True,True)
+
+    def station(self,sid):
+        _,slot,name,mhz = self.stations[sid]
+        return f'{slot:02}   /   {name}   ·   {number(mhz)} MHz'
+
+    def summary(self,db,data,sql,args,order):
+        self.stations = {s[0]:s for s in data.get('stations',())}
+        self.page('Relatório de auditoria' if self.audit else 'Relatório de transmissão')
+        self.put(32,109,self.title,23,INK,True)
+        p = self.params
+        sort = 'Mais recentes' if order=='DESC' else 'Mais antigos'
+        if self.audit:
+            heading = 'Conta   /   '+(p.get('actor') or 'Todas as contas')
+            subtitle = (p.get('action') or 'Todas as ações')+'   ·   '+(p.get('result') or 'Todos os resultados')
+            category,group = 'result','action'
+        else:
+            sid = int(p.get('station',0))
+            if sid and sid not in self.stations:
+                raise ValueError()
+            heading = self.station(sid) if sid else 'Todas as emissoras'
+            subtitle = PDF_METRICS.get(p.get('metric'),'Todos os parâmetros')+'   ·   '+PDF_KINDS.get(p.get('kind'),'Todas as classificações')
+            category,group = 'kind','metric'
+        self.put(33,134,heading,12,TEAL,True)
+        self.put(33,153,subtitle+'   ·   '+sort,9.5,SUB)
+        counts = dict(db.execute('SELECT '+category+',count(*)'+sql+' GROUP BY '+category,args))
+        if self.audit:
+            results = [('Sucesso','Sucessos'),('Falha','Falhas'),('Negado','Negados'),('Solicitado','Solicitações')]
+        else:
+            results = [('alert','Alertas'),('fault','Falhas de SDR'),('recovery','Normalizações'),('ended','Encerramentos')]
+        for j,(key,label) in enumerate([(None,'Registros')]+results):
+            x = 32+j*108
+            self.rect(x,172,99,62,INK if not j else 'eef4f7')
+            self.put(x+9,191,label,8,'aff5e0' if not j else SUB,True,width=82)
+            self.put(x+9,219,data['count'] if not j else counts.get(key,0),19,
+                     'ffffff' if not j else INK,True,width=82)
+        total = data.get('failure_time')
+        if total:
+            self.rect(32,248,531,53,'e3f6ef')
+            self.put(44,269,'Tempo em falha'+('  ·  parcial' if total['partial'] else ''),11,TEAL,True)
+            self.put(550,270,duration(total['seconds']),16,TEAL,True,True)
+            self.put(44,288,'Sobreposições contadas uma vez. A classificação só filtra a lista.'+
+                     (' Inclui falha em curso.' if total['active'] else ''),8,SUB)
+        else:
+            first,last = db.execute('SELECT min(ts),max(ts)'+sql,args).fetchone()
+            if first is None:
+                self.put(33,275,'Nenhum registro corresponde aos filtros neste período.',11,TEAL,True)
+            else:
+                for j,(label,ts) in enumerate([('Primeiro registro',first),('Último registro',last)]):
+                    self.put(33+270*j,262,label,9,SUB)
+                    self.put(33+270*j,284,pdf_date(ts),12,INK,True)
+        self.put(32,334,'Ações mais registradas' if self.audit else 'Registros por parâmetro',14,INK,True)
+        self.put(562,334,'TEMPO EM FALHA' if total else 'QUANTIDADE',8,SUB,True,True)
+        if total:
+            self.put(455,334,'REGISTROS',8,SUB,True,True)
+        groups = list(db.execute('SELECT '+group+',count(*)'+sql+' GROUP BY '+group+' ORDER BY 2 DESC,1 LIMIT 6',args))
+        if not self.audit:
+            by_key = dict(groups)
+            groups = [(label,by_key.get(k,0)) for k,label in PDF_METRICS.items() if not p.get('metric') or p['metric']==k]
+        maximum = max([1]+[count for _,count in groups])
+        for index,(name,count) in enumerate(groups):
+            y = 363+index*24
+            self.put(33,y,name,9,INK,True,width=146)
+            w = 203 if total else 319
+            self.rect(188,y-8,w,8,'e9eff4')
+            self.rect(188,y-8,w*count/maximum,8,TEAL)
+            self.put(455 if total else 562,y,count,10,INK,True,True)
+            if total:
+                key = next(k for k,v in PDF_METRICS.items() if v==name)
+                info = data['times'][key]
+                self.put(562,y,duration(info['seconds'])+(' *' if info['partial'] else ''),10,TEAL,True,True)
+        y = 363+len(groups)*24+28
+        if self.audit:
+            people = db.execute('SELECT count(distinct actor)'+sql,args).fetchone()[0]
+            self.put(32,y,'Contas distintas no recorte',12,INK,True)
+            self.put(562,y,people,12,TEAL,True,True)
+        else:
+            self.put(32,y,'Emissoras no recorte',13,INK,True)
+            self.put(562,y,'REGISTROS',8,SUB,True,True)
+            if not groups or not data['count']:
+                self.put(32,y+24,'Sem eventos registrados.',9,SUB)
+            for sid,count in db.execute('SELECT station,count(*)'+sql+' GROUP BY station ORDER BY 2 DESC,1',args):
+                if y>615:
+                    self.page('Emissoras  /  Registros por sintonia')
+                    y = 90
+                y += 22
+                self.line(32,y+7,563,y+7,HAIR,.65)
+                self.put(33,y,self.station(sid),9.5,INK,width=455)
+                self.put(562,y,count,10,TEAL,True,True)
+        notes = (['A auditoria inclui as ações, contas, endereços e referências de sessão registrados pelo painel.',
+                  'Documento de acesso administrativo. Compartilhe apenas com pessoas autorizadas.'] if self.audit else [
+                  'Cada linha do log é um registro. Alerta e normalização da mesma falha contam separadamente.',
+                  'A duração inclui o tempo de disparo. Encerrar o monitoramento não confirma retorno do sinal.',
+                  'Curvas de 60 s mostram as leituras disponíveis. No histórico por minuto, as barras indicam mínimo e',
+                  'máximo e a linha mostra a média. Lacunas indicam ausência de dados. O RDS mede energia em 57 kHz.'])
+        self.rect(32,655,531,121,'f0f5f8')
+        self.put(44,672,'COMO LER ESTE RELATÓRIO',8.5,SUB,True)
+        if not self.audit:
+            notes.append('A linha vermelha marca o evento ou seu minuto. O tracejado indica o limite registrado na época.')
+            if total:
+                notes.append('Os tempos por parâmetro podem se sobrepor. O asterisco indica duração parcial.')
+        for n,line in enumerate(notes):
+            self.put(44,688+n*13,line,8.5,SUB,width=506)
+        if data.get('error') or data.get('dropped'):
+            self.put(44,767,'Histórico parcial. Verifique a gravação e os registros perdidos no painel.',8.5,CRIMSON,True)
+
+    def plot(self,y,key,series):
+        self.rect(33,y,529,112,'f3f7fa')
+        if not series:
+            self.put(48,y+48,'Sem curva disponível para este registro',11,SUB,True)
+            self.put(48,y+69,'O histórico não contém medições válidas deste parâmetro na janela do evento.',9,SUB)
+            return
+        pts,limit,fine = series['points'],series['limit'],series['fine']
+        low,high = min(p[1] for p in pts),max(p[3] for p in pts)
+        if key=='sdr':
+            lo,hi = 0,1
+            summary = 'Disponibilidade da leitura'
+        else:
+            lo,hi = min(low,limit) if limit is not None else low,max(high,limit) if limit is not None else high
+            pad = max(1,(hi-lo)*.12)
+            lo,hi = lo-pad,hi+pad
+            summary = f'Mín. {number(low)}   Máx. {number(high)}'
+            if limit is not None:
+                summary += f'   Limite {number(limit)}'
+            summary += ' '+unit(key)
+        at = series['at']
+        source = ('Captura de 60 s  ·  '+pdf_date(at,'%d/%m %H:%M:%S') if fine else 'Histórico por minuto  ·  média e extremos')
+        self.put(44,y+16,source,8.3,SUB,True,width=223)
+        self.put(551,y+16,summary,8.3,TEAL,True,True,278)
+        X = lambda v: 83+451*v/(60 if fine else 10)
+        Y = lambda v: y+87-56*(v-lo)/(hi-lo)
+        for value in ([hi,lo] if key=='sdr' else [hi,(hi+lo)/2,lo]):
+            self.line(83,Y(value),534,Y(value),HAIR,.65)
+            label = ('OK' if value else 'Falha') if key=='sdr' else number(value)
+            self.put(76,Y(value)+2.5,label,7.4,SUB,right=True,width=39)
+        if limit is not None:
+            for x in range(83,530,7):
+                self.line(x,Y(limit),x+4,Y(limit),'bb791e',.95)
+        mark = series['mark']
+        if 0<=mark<=(60 if fine else 10):
+            self.line(X(mark),y+25,X(mark),y+91,'b34856',.85)
+        prev = None
+        # Traçar a curva em um só caminho vetorial, preservando lacunas.
+        self.color(TEAL)
+        self.set_line_width(self.ctx,1.25)
+        for t,a,b,c in pts:
+            if prev and 0<t-prev[0]<=(.6 if fine else 1):
+                self.line_to(self.ctx,X(t),Y(b))
+            else:
+                self.move_to(self.ctx,X(t),Y(b))
+            prev = t,b
+        self.stroke(self.ctx)
+        prev = None
+        for t,a,b,c in pts:
+            x,yy = X(t),Y(b)
+            if not fine:
+                self.rect(x-2.2,Y(c),4.4,max(.9,Y(a)-Y(c)),'8ccfc4')
+            if not fine or not prev or t-prev[0]>.6 or key=='sdr':
+                self.rect(x-1.4,yy-1.4,2.8,2.8,TEAL)
+            prev = t,b
+        for i in range(6):
+            tick = at-60+i*12 if fine else at-300+i*120
+            self.put(83+i*90.2-(17 if fine else 11),y+104,pdf_date(tick,'%H:%M:%S' if fine else '%H:%M'),7.5,SUB)
+
+    def events(self,db,sql,args,order):
+        y = 800
+        for n,(ident,ts,sid,key,kind,detail,seconds,blob) in enumerate(db.execute(
+                'SELECT id,ts,station,metric,kind,detail,duration,evidence'+sql+f' ORDER BY ts {order},id {order}',args),1):
+            series = pdf_series(db,sid,key,ts,detail,blob,self.now)
+            if series and series.get('incident'):
+                detail = detail.split('\nAlerta em ')[0]
+                timing = 'Ocorrência '+series['incident']+'   /   Início '+pdf_date(series['onset'])
+                if series.get('trigger'):
+                    timing += '   /   Disparo '+pdf_date(series['trigger'],'%d/%m %H:%M:%S')
+            else:
+                timing = ''
+            detail = re.sub(r'^(ALERTA|NORMALIZADO|Receptor) · ','',detail)
+            detail = re.sub(r'(-?\d+)\.(\d+) (dB[Fr])',r'\1,\2 \3',detail)
+            lines = list(self.wrap('   ·   '.join(detail.splitlines()),505,9))
+            if timing:
+                lines.extend(self.wrap(timing,505,9))
+            height = 204+12*max(0,len(lines)-1)
+            if y+height>780:
+                self.page('Eventos de RF  /  Detalhamento')
+                y = 90
+            accent = TEAL if kind=='recovery' else SUB if kind=='ended' else CRIMSON
+            self.rect(32,y,531,27,INK)
+            self.rect(32,y,4,27,accent)
+            caption = f'{n:03}    '+self.station(sid)
+            self.select_font_face(self.ctx,b'DejaVu Sans',0,1)
+            self.set_font_size(self.ctx,9.5)
+            self.text_extents(self.ctx,caption.encode(),self.extents)
+            self.put(44,y+18,caption,9.5*min(1,348/max(1,self.extents[4])),'ffffff',True,width=351)
+            when = ('Retorno  ' if kind=='recovery' else 'Fim  ' if kind=='ended' else '')+pdf_date(ts)
+            self.put(551,y+18,when,8.5,'d9edfa',True,True,148)
+            self.put(44,y+46,PDF_KINDS[kind]+'   /   '+PDF_METRICS[key],11,accent,True)
+            right = f'Registro #{ident}'
+            if kind in ('recovery','ended'):
+                right = 'Duração  '+(duration(seconds) if seconds is not None and seconds>=0 else 'indisponível')+'    ·    '+right
+            elif series and series.get('incident') in self.active:
+                right = 'Em curso  '+duration(self.active[series['incident']])+'    ·    '+right
+            self.put(551,y+46,right,8.6,SUB,True,True,234)
+            for j,line in enumerate(lines):
+                self.put(44,y+63+j*12,line,9)
+            self.plot(y+height-128,key,series)
+            y += height+15
+
+    def audit_rows(self,db,sql,args,order):
+        y = 800
+        for n,(ident,ts,actor,ip,action,result,detail,ref) in enumerate(db.execute(
+                'SELECT id,ts,actor,ip,action,result,detail,ref'+sql+f' ORDER BY ts {order},id {order}',args),1):
+            meta = f'Conta  {actor}    /    IP  {ip or "—"}    /    Sessão  {ref or "—"}    /    #{ident}'
+            lines = list(self.wrap(meta,506))+list(self.wrap(detail,506))
+            continued = False
+            while lines:
+                if y+min(50+12*len(lines),180)>778:
+                    self.page('Auditoria  /  Detalhamento')
+                    y = 90
+                self.rect(32,y,531,25,'eaf2f6')
+                self.put(42,y+17,f'{n:03}    {pdf_date(ts)}    /    {action}'+('  ·  continuação' if continued else ''),
+                         9,INK,True,width=401)
+                self.put(551,y+17,result,9,TEAL if result=='Sucesso' else CRIMSON,True,True,104)
+                y += 41
+                take = int((778-y)//12)
+                for line in lines[:take]:
+                    self.put(42,y,line,9,SUB)
+                    y += 12
+                lines = lines[take:]
+                continued = True
+                y += 12
+
+    def draw(self,db,data,sql,args,order):
+        self.summary(db,data,sql,args,order)
+        if self.audit:
+            self.audit_rows(db,sql,args,order)
+        else:
+            self.events(db,sql,args,order)
+        self.show_page(self.ctx)
+        self.surface_finish(self.surface)
+        if self.status(self.ctx) or self.surface_status(self.surface):
+            raise OSError('Não foi possível concluir o PDF.')
+        return data['count']
 
 
 def render(g):
@@ -2136,6 +2483,7 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None,
 
 
 AUDIT_ROUTES = {
+    '/api/logs.pdf':'Exportação PDF', '/api/audit.pdf':'Exportação PDF',
     '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
     '/settings/hdmi':'HDMI', '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
     '/telegram':'Telegram', '/telegram/test':'Teste do bot', '/update/check':'Verificação',
@@ -2218,6 +2566,8 @@ def handler(monitor, password, box=None, display=False):
         admin += b'</body></html>'
         login = templates.partition(b'</template>')[0]
         account = templates.partition(b'<template id="account">')[2].partition(b'</template>')[0]
+
+    export_lock = threading.BoundedSemaphore(1)
 
     class Panel(BaseHTTPRequestHandler):
         session_store = sessions
@@ -2362,6 +2712,66 @@ def handler(monitor, password, box=None, display=False):
                 audio.unsubscribe(listener)
                 self.record('Escuta', f'Fim · Canal {index+1:02}')
 
+        def export_pdf(self,query,audit):
+            store = monitor.audit if audit else monitor.history
+            action = 'Auditoria' if audit else 'Eventos de RF'
+            if not store or (audit and (not sessions or self.viewer)):
+                return self.reply(403,b'{}')
+            try:
+                params = dict(parse_qsl(query,max_num_fields=8))
+                keys = {'actor','action','result'} if audit else {'station','metric','kind'}
+                if (params.keys()-keys-{'order','hours'} or params.get('order','desc') not in ('asc','desc')
+                        or int(params.get('hours','24')) not in appliance.PERIODS
+                        or any(len(v)>160 for v in params.values())):
+                    raise ValueError()
+            except (ValueError,OverflowError):
+                return self.reply(400,b'{}')
+            if not export_lock.acquire(blocking=False):
+                return self.reply(429,b'{}')
+            try:
+                with tempfile.TemporaryDirectory(prefix='fm-pdf-') as tmp:
+                    path = Path(tmp)/'report.pdf'
+                    with monitor.lock:
+                        now,_,active = monitor.incident_snapshot()
+                        tick = time.monotonic()
+                        current = {r['event_id'][:10].upper():elapsed(r,tick) for c in monitor.channels
+                                   for r in c.incidents.rows.values() if r['end'] is None}
+                    with contextlib.closing(LogPDF(path,params,now,audit,monitor.live)) as pdf:
+                        if audit:
+                            # A auditoria não usa WAL. Liberar o diário antes de desenhar.
+                            snapshot = appliance.Audit(Path(tmp)/'audit.db')
+                            with store.connection() as src, snapshot.connection() as dst:
+                                src.backup(dst)
+                            snapshot.dropped = store.dropped
+                            count = snapshot.read(params,now,report=pdf.draw)
+                        else:
+                            pdf.active = current
+                            count = store.read('/api/logs',params,now,active,report=pdf.draw)
+                    if sessions and not sessions.get(self.sid):
+                        return self.reply(401,b'{}')
+                    name = 'sentinela-'+('auditoria' if audit else 'eventos')+pdf_date(now,'-%Y%m%d-%H%M%S.pdf')
+                    self.record('Exportação PDF',f'{action} · {pdf.ref} · {count} registros · {pdf.period}')
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/pdf')
+                    self.send_header('Content-Disposition',f'attachment; filename="{name}"')
+                    self.send_header('Content-Length',str(path.stat().st_size))
+                    self.send_header('Cache-Control','private, no-store')
+                    self.send_header('X-Content-Type-Options','nosniff')
+                    self.send_header('X-Frame-Options','DENY')
+                    if self.session:
+                        self.send_header('X-FM-Remaining',str(self.remaining()))
+                    self.end_headers()
+                    with path.open('rb') as stream:
+                        with contextlib.suppress(OSError):
+                            shutil.copyfileobj(stream,self.wfile,65536)
+            except (ValueError,OverflowError):
+                return self.reply(400,b'{}')
+            except (OSError,sqlite3.Error,AttributeError):
+                self.record('Exportação PDF',action,'Falha')
+                return self.reply(503,b'{}')
+            finally:
+                export_lock.release()
+
         def do_GET(self):
             if sessions and self.path.partition('?')[0] == '/login':
                 if sessions.get(self.token()):
@@ -2371,8 +2781,10 @@ def handler(monitor, password, box=None, display=False):
                 return
             route, _, query = self.path.partition('?')
             if self.viewer and route not in ('/', '/state', '/analiticos', '/logs', '/thermal',
-                                             '/api/series', '/api/logs', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
+                                             '/api/series', '/api/logs', '/api/logs.pdf', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
+            if not display and route in ('/api/logs.pdf','/api/audit.pdf'):
+                return self.export_pdf(query,route=='/api/audit.pdf')
             if sessions and not self.viewer and route == '/api/audit' and monitor.audit:
                 try:
                     params = dict(parse_qsl(query, max_num_fields=8))

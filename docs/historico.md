@@ -69,3 +69,19 @@ Cada linha identifica data, hora, conta, IP observado pelo servidor, ação, res
 - **Atualizações** registra a solicitação de verificar, instalar ou reverter uma versão. Consulte o resultado final em **Atualizações**. A inicialização do serviço registra a versão em execução.
 
 O histórico começa na primeira inicialização. O arquivo local `/var/lib/monitor-rf/local.audit.sqlite` é separado do histórico das emissoras. A limpeza ocorre ao iniciar e a cada minuto de execução, com janela de 90 dias. Em caso de falha de gravação, o serviço emite um aviso e mantém a aquisição. A aba indica perdas detectadas desde a inicialização quando a consulta está disponível. O diário cobre operações pelo painel. Edições diretas via SSH e operações externas ao aplicativo ficam fora do escopo.
+
+## Relatório em PDF
+
+Em **Logs → Eventos de RF**, selecione os filtros e clique em **Exportar PDF**. O arquivo A4 é gerado no Raspberry Pi e baixado pelo navegador. A consulta usa o horário de Brasília no momento da exportação. Uma ocorrência recebida após a última atualização da tela pode aparecer no arquivo.
+
+- **Filtros atuais** mantém a emissora, a janela, o parâmetro, a classificação e a ordem. Inclui todas as páginas da lista.
+- **Tudo · 90 dias** considera todo o histórico disponível da aba nos últimos 90 dias, mantendo a ordem. Alterar um filtro volta a selecionar **Filtros atuais**.
+- **Auditoria** exige conta administradora. A exportação usa conta, ação, resultado, período e ordem. Inclui IP, referência de sessão e detalhes registrados. O próprio pedido de PDF entra na auditoria com o código do documento depois da consulta.
+
+A primeira página identifica o período, a seleção, as contagens e a distribuição dos registros. Com uma emissora selecionada, o cálculo do tempo em falha segue as mesmas regras da tela. A classificação afeta apenas as linhas e as respectivas contagens. O total por emissora une os intervalos sobrepostos, mesmo quando o detalhamento de dois parâmetros contém o mesmo trecho. A duração de cada recuperação pode incluir tempo anterior ao início do recorte.
+
+A partir da v0.2.0, cada alerta e normalização armazena a curva disponível dos 60 segundos anteriores à captura, com o limite da época, sem áudio ou amostras I/Q. O instante de captura pode ser posterior ao início ou ao retorno por causa dos temporizadores. O código da ocorrência relaciona a abertura e a recuperação. A linha vermelha marca o instante do evento quando ele cabe na janela. O tracejado indica o limite. As evidências são compactadas e expiram com o registro.
+
+Para eventos anteriores, o PDF usa os minutos vizinhos da mesma emissora e frequência, até cinco antes e cinco depois, quando disponíveis. As barras indicam extremos e a linha indica a média. A marca vertical representa o minuto do evento. Esses dados não recuperam a forma exata de quedas breves. Quando não há dados suficientes, o documento informa a ausência de curva. A falta de leitura do receptor não demonstra uma interrupção da transmissão.
+
+O serviço gera um documento por vez e remove os arquivos temporários após o envio. A duração da exportação e o tamanho do arquivo dependem do volume de eventos. O serviço já utiliza Cairo e as fontes DejaVu presentes na instalação do Raspberry Pi.

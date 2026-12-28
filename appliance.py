@@ -1,6 +1,7 @@
 """Saída HDMI local e serviço da Ethernet, independentes da aquisição."""
 import contextlib
 import heapq
+import zlib
 import queue
 from http.server import ThreadingHTTPServer
 import ipaddress
@@ -608,7 +609,10 @@ class History:
     def upgrade_events(db):
         # Os registros da 0.4.0/1 não continham duração. Procure o disparo na
         # base integral, antes de aplicar filtros, paginação ou recorte de 24 h.
-        if 'duration' not in {row[1] for row in db.execute('PRAGMA table_info(events)')}:
+        fields = {r[1] for r in db.execute('PRAGMA table_info(events)')}
+        if 'evidence' not in fields:
+            db.execute('ALTER TABLE events ADD COLUMN evidence BLOB')
+        if 'duration' not in fields:
             db.execute('ALTER TABLE events ADD COLUMN duration INTEGER')
         if not db.execute("SELECT 1 FROM events WHERE kind='recovery' AND duration IS NULL LIMIT 1").fetchone():
             return
@@ -684,8 +688,12 @@ class History:
                               DO UPDATE SET last=max(last,excluded.last)''',
                            (station(*identity),first,last))
             for ts,slot,name,mhz,metric,kind,detail,*extra in self.events:
-                db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration) VALUES(?,?,?,?,?,?)',
-                           (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None))
+                # Compactar na thread de histórico, fora da aquisição de RF.
+                evidence = None
+                if len(extra)>1 and extra[1]:
+                    evidence = zlib.compress(json.dumps(extra[1],separators=(',',':')).encode(),3)
+                db.execute('INSERT INTO events(ts,station,metric,kind,detail,duration,evidence) VALUES(?,?,?,?,?,?,?)',
+                           (ts,station(slot,name,mhz),metric,kind,detail,extra[0] if extra else None,evidence))
             if prune:
                 db.execute('DELETE FROM system_readings WHERE minute<=?',(now//60-DAYS*1440,))
                 db.execute('DELETE FROM readings WHERE minute<=?',(now//60-DAYS*1440,))
@@ -823,7 +831,7 @@ class History:
             edge = min(edge,begin)
         return dict(seconds=total, partial=partial, active=bool(active))
 
-    def read(self, route, params, now, ongoing=()):
+    def read(self, route, params, now, ongoing=(), report=None):
         hours = int(params.get('hours','24'))
         sid = int(params.get('station','0'))
         if hours not in PERIODS or not 0 <= sid <= 2**53:
@@ -861,7 +869,13 @@ class History:
                     if self.dropped or self.error:
                         total['partial'] = True
                     data['failure_time'] = total
+                    if report:
+                        data['times'] = {k:self.failure_time(db,station,k,now-hours*3600,now,ongoing)
+                                         for k in METRICS[:4]+('sdr',) if not params.get('metric') or k==params['metric']}
                 data['count'] = db.execute('SELECT count(*)'+sql,args).fetchone()[0]
+                if report:
+                    # Mesmo recorte e mesma transação da tela, sem paginação em memória.
+                    return report(db,data,sql,args,order)
                 data['rows'] = db.execute('SELECT ts,station,metric,kind,detail,duration'+sql+
                     f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?',args+[page*50]).fetchall()
                 return data
@@ -944,7 +958,7 @@ class Audit:
             except sqlite3.Error:
                 print('Falha na manutenção da auditoria.', flush=True)
 
-    def read(self, params, now):
+    def read(self, params, now, report=None):
         hours = int(params.get('hours', 24))
         page = int(params.get('page', 0))
         order = params.get('order', 'desc')
@@ -961,6 +975,8 @@ class Audit:
                 'SELECT DISTINCT actor FROM audit WHERE ts>? ORDER BY actor COLLATE NOCASE',
                 (now-DAYS*86400,))]
             count = db.execute('SELECT COUNT(*) FROM audit WHERE '+where, args).fetchone()[0]
+            if report:
+                return report(db,dict(count=count,dropped=self.dropped),' FROM audit WHERE '+where,args,order)
             rows = [dict(r) for r in db.execute(
                 'SELECT ts,actor,ip,action,result,detail,ref FROM audit WHERE '+where+
                 f' ORDER BY ts {order},id {order} LIMIT 50 OFFSET ?', args+[page*50])]
