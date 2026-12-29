@@ -112,7 +112,7 @@ class Web(unittest.TestCase):
         self.h={**login(self.addr,'admin'),'X-FM-Panel':'1'}
         self.data=json.loads(call(self.addr,'/api/modulation?slot=1',self.h)[2])
         self.edit=dict(slot=1,identity=self.data['identity'],before=self.data['settings'],
-                       settings=dict(limit=110,us=50,trim=1.5,hold=5))
+                       settings=dict(limit=110,us=50,trim=1.5,hold=5,power_limit=7.5))
 
     def test_page_and_scope(self):
         page=call(self.addr,'/modulacao',self.h)[2]
@@ -128,6 +128,19 @@ class Web(unittest.TestCase):
         self.assertTrue(data['read_only'])
         self.assertNotIn(self.rows[0]['name'],str(data))
         self.assertEqual(call(self.addr,'/settings/modulation',h,self.edit)[0],403)
+
+    def test_upgrade_legacy_file(self):
+        old=dict(limit=103,us=50,trim=-.5,hold=1)
+        path=self.cfg.with_suffix('.modulation.json')
+        path.write_text(json.dumps({self.data['identity']:old}))
+        app=monitor.Monitor(self.rows,lambda _:None,True,self.cfg)
+        before=app.modulation_view(1)['settings']
+        self.assertEqual(before,dict(old,power_limit=8))
+        self.assertEqual(json.loads(path.read_text())[self.data['identity']],old)
+        app.set_mod(dict(self.edit,before=before,settings=dict(before,power_limit=-1.5)))
+        self.assertEqual(json.loads(path.read_text())[self.data['identity']],old)
+        self.assertEqual(app.channels[0].audio.trim,-.5)
+        self.assertIn('analysis',app.modulation_view(1))
 
     def test_change_and_reload(self):
         def save(edit):

@@ -4,7 +4,7 @@ import math
 import numpy as np
 from scipy import fft, signal
 
-DEFAULT_MOD = dict(limit=100, us=75, hold=3, trim=0)
+DEFAULT_MOD = dict(limit=100, us=75, hold=3, trim=0, power_limit=8.0)
 MOD_RATE = 512000
 # Ramo mais largo que o da escuta para preservar as bandas laterais de FM.
 _MOD_FIR = signal.firwin(73, 165000, fs=1024000).astype('f')
@@ -26,6 +26,9 @@ _MOD_SCALE = 2 / (len(_MOD_WIN)*float(_MOD_WIN@_MOD_WIN))
 def mod_settings(data):
     if (not isinstance(data,dict) or data.keys()!=DEFAULT_MOD.keys()
             or type(data['limit']) is not int or not 90<=data['limit']<=110
+            or type(data['power_limit']) not in (int,float)
+            or not -4<=data['power_limit']<=12
+            or round(data['power_limit'],1)!=data['power_limit']
             or type(data['us']) is not int or data['us'] not in (50,75)
             or type(data['hold']) is not int or data['hold'] not in (1,3,5)
             or type(data['trim']) not in (int,float) or not -10<=data['trim']<=10
@@ -67,7 +70,20 @@ def _stat_peak(x):
     return 100*max(abs(low),abs(high))
 
 
-def modulation(mixed, path=None):
+def _mpx_block(samples, trim):
+    # Amplitude normalizada a 75 kHz, antes da deênfase. Contar cada
+    # polaridade pelo módulo, sem arredondar para janelas de pico.
+    amplitude = np.abs(samples)
+    amplitude *= 1+trim/100
+    energy = float(np.sum(np.square(amplitude),dtype=np.float64))
+    # Contadores compactos permitem trocar o limite sem reter áudio ou I/Q.
+    peak = float(amplitude.max())
+    counts = tuple(int(np.count_nonzero(amplitude > pct/100)) if peak >= pct/100 else 0
+                   for pct in range(90,111))
+    return len(samples), energy, counts, trim
+
+
+def modulation(mixed, path=None, trim=0):
     # Sobrepor 2 ms e excluir 1 ms de cada extremidade após a filtragem.
     # Assim cada intervalo interno é medido exatamente uma vez, com atraso de 1 ms.
     tail = path.tail if path is not None else None
@@ -114,6 +130,7 @@ def modulation(mixed, path=None):
     neg = np.minimum.reduceat(composite,edges)
     return dict(positive=100*float(pos.max()), negative=100*float(neg.min()),
                 robust=robust, transition=transition,
+                integral=_mpx_block(composite[first:],trim),
                 peaks=list(zip((75*pos).tolist(),(75*neg).tolist())),
                 injection=[pilot,rds,*streams])
 
@@ -128,14 +145,50 @@ class ModulationMeter:
     def __init__(self, settings=None):
         self.settings = mod_settings(DEFAULT_MOD if settings is None else settings)
         self.series = deque(maxlen=240)
+        self.power_history = deque(maxlen=240)
         self.clear()
 
     def clear(self, reason='Aguardando sinal'):
         self.current = dict(quality=reason)
+        self.integrals = deque(maxlen=240)
+        self.power = None
         self.frames = deque(maxlen=3)
         self.hold = deque(maxlen=self.settings['hold']*4)
         self.quality_window = deque(maxlen=12)
         self.quality_reason = ''
+
+    def _integrate(self, raw, tick):
+        block = raw.get('integral')
+        self.power = None
+        if not block or block[3]!=self.settings['trim']:
+            # Descartar um bloco ainda em trânsito com a calibração antiga.
+            self.integrals.clear()
+            return
+        n,energy,counts,_ = block
+        if n != _MOD_N:
+            # Sobreposição reiniciada. Não misturar amostras antes e depois.
+            self.integrals.clear()
+        self.integrals.append((n,energy,counts))
+        if len(self.integrals)==240 and self.integrals[0][0]==_MOD_N:
+            # ITU-R BS.412 e SM.1268. Referência senoidal de ±19 kHz.
+            # Janela deslizante exata de 60 s, somada em potência linear.
+            ratio = 2*(75/19)**2*math.fsum(b[1] for b in self.integrals)/(60*MOD_RATE)
+            if ratio>0:
+                self.power = round(10*math.log10(ratio),4)
+                self.power_history.append((tick,self.power))
+
+    def analysis(self, now):
+        history = [[round(now-t,3),p] for t,p in self.power_history if 0<=now-t<60]
+        n = sum(b[0] for b in self.integrals)
+        times = []
+        for limit in dict.fromkeys((100,self.settings['limit'])):
+            counts = [b[2][limit-90] for b in self.integrals]
+            total = sum(counts)
+            times.append(dict(limit=limit,seconds=total/MOD_RATE,
+                              percent=100*total/n if n else None,
+                              # Um marcador por bloco com ao menos uma ultrapassagem.
+                              marks=''.join('1' if v else '0' for v in counts)))
+        return dict(power=self.power,history=history,seconds=n/MOD_RATE,times=times)
 
     def _confidence(self, m):
         # Decisão por emissora, independente da retenção de picos e do navegador.
@@ -179,6 +232,7 @@ class ModulationMeter:
             total = round(max(pos,-neg),1)
             if self.series and tick-self.series[-1][0]>.6:
                 self.clear()
+            self._integrate(raw,tick)
             if 'fast' in m:
                 self.frames.append((round(tick*1000),m['fast']))
             self.hold.append((tick,total,round(raw['robust']*factor,1)))

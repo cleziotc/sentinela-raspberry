@@ -16,6 +16,20 @@ O navegador usa o relógio de saída do áudio para mostrar os valores do canal 
 
 Se a fila ficar atrasada, o navegador descarta áudio antigo e retoma a reprodução. Se o fluxo sincronizado for interrompido ou vier em formato inesperado, o navegador tenta uma vez o fluxo mono compatível. Nesse caso, o botão Estéreo fica desativado e os medidores voltam a acompanhar as leituras do servidor. Para tentar o estéreo novamente, clique em **Parar** e **Ouvir**.
 
+## Potência MPX
+
+O cartão azul usa o MPX completo após remover o centro estimado da portadora e antes da deênfase. A medição inclui o piloto, o canal de diferença estéreo e as subportadoras dentro da banda do receptor. A referência de 0 dBr é uma senoide que provoca desvio de pico de ±19 kHz. É o desvio produzido pela senoide, independentemente da frequência do tom. A intensidade sonora percebida exige outra medição.
+
+Para cada uma das N amostras válidas em 60 segundos, o cálculo usa o desvio instantâneo corrigido em Hz. A potência relativa é `10 log10(2 × soma(desvio²) / (N × 19000²))`. A janela móvel de 30.720.000 amostras avança 250 ms de cada vez. O sistema guarda somas e contagens em RAM e dispensa guardar o MPX bruto. A referência segue [ITU-R BS.412-9](https://www.itu.int/rec/R-REC-BS.412-9-199812-I/en) e [ITU-R SM.1268-5](https://www.itu.int/rec/R-REC-SM.1268-5-201908-I/en). O limite inicial de +8,0 dBr é uma escolha operacional do painel. Ele não é um limite normativo.
+
+Na partida e após uma lacuna, aguarde 60 segundos contínuos de dados válidos, mais o alinhamento do primeiro bloco. Enquanto isso, o cartão mostra o progresso. A escala do VU vai de −4 a +12 dBr e o número pode extrapolar a escala. O gráfico exibe o histórico das leituras integradas nos últimos 60 segundos. A média desse histórico é calculada em potência linear. Um intervalo sem leitura fica em branco.
+
+## Tempo acima dos limites
+
+As linhas mostram a duração acumulada e a fração do tempo válido com o módulo do desvio estritamente acima de 75 kHz e do limite escolhido. A 110%, o segundo limiar é 82,5 kHz. Se o limite for 100%, aparece apenas uma linha. Os intervalos se sobrepõem e as durações não devem ser somadas.
+
+Cada marca mostra um bloco de 250 ms com pelo menos uma ultrapassagem. A contagem usa as amostras individuais das duas polaridades. A indicação **Parcial** usa somente o trecho válido já adquirido desde a partida ou a última interrupção. A potência e os contadores acompanham a aquisição, incluindo durante a escuta. Uma alteração do limite recalcula os tempos da janela atual. Uma nova sintonia ou correção de amplitude reinicia a integração. Esses indicadores não enviam alertas.
+
 ## Pico estatístico
 
 Em **Modulação**, o número central continua mostrando o pico amostrado no intervalo de leitura. O traço branco retém o máximo por 1, 3 ou 5 segundos, conforme o ajuste da emissora. A leitura azul **Pico estatístico** usa essa mesma retenção. Compare-a com o traço branco. Ela pode superar o número central quando um pico anterior ainda está retido.
@@ -49,14 +63,15 @@ Quando os centros consecutivos diferem em mais de 450 Hz, o milissegundo recuper
 
 ## Ajustes e validação
 
-O administrador usa **Limite** ou o atalho por canal em **Configurações**. Os ajustes são associados ao canal, nome, frequência e porta USB no arquivo local.modulation.json. Uma combinação nova começa nos padrões. Os ajustes ficam registrados na auditoria.
+O administrador usa **Limites** ou o atalho por canal em **Configurações**. Os ajustes são associados ao canal, nome, frequência e porta USB nos arquivos `local.modulation.json` e `local.mpx.json`. Uma combinação nova começa nos padrões. Os ajustes ficam registrados na auditoria.
 
 | Ajuste | Padrão | Efeito |
 | --- | --- | --- |
 | Limite | 100% | De 90 a 110%, em passos de 1%. Apenas indicação visual, sem aviso de modulação no Telegram. |
+| Limite MPX | +8,0 dBr | De −4,0 a +12,0 dBr, em passos de 0,1 dB. Referência visual local. |
 | Retenção | 3 s | 1, 3 ou 5 segundos. |
 | Deênfase | 75 µs | 50 ou 75 µs. Afeta a escuta, as gravações e o nível de áudio L+R. Confira o limite de silêncio ao mudar. |
-| Correção | 0% | De −10 a +10% sobre picos e injeções. Independente da correção de sintonia em ppm. |
+| Correção | 0% | De −10 a +10% sobre a amplitude usada em picos, potência, durações e injeções. Independente da correção de sintonia em ppm. |
 
 1. Verifique o nível de RF, a saturação e as interrupções em cada receptor com todos os canais em uso.
 2. Com gerador de referência, aplique modulação senoidal de 1 kHz e confira desvios de 37,5, 75 e 82,5 kHz. Os valores nominais são 50%, 100% e 110%. Só ajuste a correção se houver diferença proporcional e repetível, usando 100 × (referência / leitura − 1).

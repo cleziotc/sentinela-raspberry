@@ -6,15 +6,15 @@
 <title>Modulação · FM Sentinela</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--mint:#50e5bd;--fg:#bacadd;--edge:#26374a;--pad:1.875vw;--gap:1.04vw}
-body{margin:0;background:#080e18;color:#f3f7ff;font:clamp(14px,1vw,23px) system-ui,sans-serif}
+:root{color-scheme:dark;--mint:#50e5bd;--fg:#bacadd;--edge:#26374a;--pad:1.25vw;--gap:.83333vw}
+body{margin:0;background:#080e18;color:#f3f7ff;font:clamp(14px,0.9375vw,23px) "Inter",system-ui,sans-serif}
 [hidden]{display:none!important}
 header,.brand,nav,.toolbar,.station,button,.audioBar,.audioBar label,#list{display:flex;align-items:center;gap:.85em}
-header{background:#0d1725;border-bottom:1px solid var(--edge);padding:0 var(--pad);white-space:nowrap;flex-wrap:wrap;min-height:4.27vw;gap:1.2em}
+header{background:#0d1725;border-bottom:1px solid var(--edge);padding:0 var(--pad);white-space:nowrap;flex-wrap:wrap;min-height:3.75vw;gap:1.2em}
 .brand{font-weight:750;letter-spacing:-.035em;font-size:1.43em;gap:.5em;padding-right:1em;border-right:1px solid var(--edge)}
 .brand svg{background:#113739;border:1px solid #225653;border-radius:27%;padding:.25em;width:1.65em;height:1.65em;color:var(--mint)}
 nav{margin-right:auto;gap:1.5em}
-nav a{color:var(--fg);text-decoration:none;line-height:4.1em;border-bottom:3px solid transparent}
+nav a{color:var(--fg);text-decoration:none;line-height:3.8em;border-bottom:3px solid transparent}
 a:hover,nav a[aria-current]{border-color:var(--mint);color:var(--mint)}
 nav a[aria-current]{font-weight:700}
 #mode{font-size:.79em;font-weight:750;color:#ffca67}
@@ -22,7 +22,7 @@ nav a[aria-current]{font-weight:700}
 #deemph{color:#78bafd;border:1px solid #27415a;background:#122336;font-weight:650;border-radius:.5em;font-size:.91em;padding:.34em 1em}
 time{font:1.28em monospace}
 main{padding:0 var(--pad) var(--pad)}
-.toolbar{min-height:5.3vw;padding:.8em 0;flex-wrap:wrap}
+.toolbar{min-height:4.58vw;padding:.7em 0;flex-wrap:wrap}
 .station{position:relative;min-width:0}
 #number{padding:.3em .58em;border:1px solid #225653;background:#103537;color:var(--mint);border-radius:.48em;font-weight:bold}
 #name{font-size:1.7em;letter-spacing:-.035em;max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -38,14 +38,16 @@ button:hover:enabled{border-color:var(--mint)}
 .listen rect,.listen[data-on=true] path{display:none}.listen[data-on=true] rect{display:block}
 .audioBar{color:var(--fg);justify-content:center;flex-wrap:wrap;padding:0 0 1em}
 input[type=range]{accent-color:var(--mint);padding:0}
-#list{margin-left:auto;background:#0e1928;border:1px solid var(--edge);border-radius:.72em;padding:.26em;gap:.2em;flex:0 1 49.5%}
+#list{margin-left:auto;background:#0e1928;border:1px solid var(--edge);border-radius:.72em;padding:.26em;gap:.2em;flex:0 1 51%}
 #list button{min-width:0;flex:1;background:transparent;border-color:transparent;color:var(--fg);padding:.53em}
 #list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #list button:before{content:'';background:var(--color);width:.5em;height:.5em;border-radius:50%;flex:none;box-shadow:0 0 9px var(--color)}
 #list button[aria-pressed=true],#list button:hover{color:var(--color);background:color-mix(in srgb,var(--color) 15%,#0e1928);border-color:#315054}
 .top,.bottom{display:grid;gap:var(--gap);align-items:center}
-.top{grid-template-columns:1226fr 602fr}
-.bottom{grid-template-columns:684fr 522fr 602fr;margin-top:var(--gap)}
+.top{grid-template-columns:732fr 540fr 568fr}
+#times{margin-top:var(--gap)}
+@media(min-width:1401px){.bottom canvas{height:14.896vw}}
+.bottom{grid-template-columns:688fr 544fr 608fr;margin-top:var(--gap)}
 canvas{display:block;width:100%;min-width:0}
 #graphBox{position:relative;min-width:0}
 #expand{position:absolute;right:1.6%;top:3.5%;background:transparent;padding:.55em;border-color:transparent;color:var(--fg)}
@@ -63,19 +65,28 @@ dialog footer{justify-content:flex-end}
 .warn,#notice,#error{color:#ffca67}
 #notice{padding:1em 0;text-align:center}
 @media(max-width:1500px){header,nav{gap:.94em}#account .identity{display:none!important}}
+@media(max-width:1400px){
+ #times,#graphBox{grid-column:1/-1}
+ #times{margin-top:0}
+ #dial{grid-column:1}
+ #power{grid-column:2}
+ #confidence{grid-column:1}
+ #meter{grid-column:1}
+ #injection{grid-column:2}
+ #cards{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);align-items:center}
+ .top,.bottom{display:contents}
+ #list{flex-basis:48%}
+}
 @media(max-width:1190px){
  header{padding-top:10px}nav{order:5;width:100%;overflow:auto;gap:1.6em}nav a{line-height:2.9}
  .brand{margin-right:auto}.toolbar{gap:.6em}#list{flex-basis:100%}
- .top{grid-template-columns:1fr 1fr}.bottom{grid-template-columns:1fr 1fr}
- #graphBox{grid-column:1/-1}#dial{grid-column:1}#meter{grid-column:2}
- #cards{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);align-items:center}
- .top,.bottom{display:contents}
+
 }
 @media(max-width:750px){
  :root{--pad:10px;--gap:10px}
  header{gap:.6em}.brand{font-size:1.18em;border:0;padding:0}time{display:none}
  #mode{order:4}#deemph{order:3}nav{gap:1.15em}#account{margin-left:auto}
- #cards{display:flex;flex-direction:column}#graphBox{width:100%}
+ #cards{display:flex;flex-direction:column} #settings{margin-left:auto}#graphBox{width:100%}
  .station{width:100%;margin-bottom:.3em}#name{font-size:1.42em}
  #list{flex-wrap:wrap}#list button{flex-basis:45%}
  #expand{top:2%;right:1%}
@@ -108,9 +119,11 @@ dialog footer{justify-content:flex-end}
 <div id="volume"></div>
 <div id="cards">
 <div class="top">
-<div id="graphBox"><canvas id="graph" width="1226" height="526" role="img"></canvas>
+<div id="graphBox"><canvas id="graph" width="732" height="474" role="img"></canvas>
 <button id="expand" aria-label="Ampliar ou reduzir histórico" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg></button></div>
-<canvas id="dial" width="602" height="526" role="img"></canvas></div>
+<canvas id="dial" width="602" height="526" role="img"></canvas>
+<canvas id="power" width="568" height="474" role="img" title="Potência do MPX completo antes da deênfase. Média em potência linear. A linha pontilhada indica o limite visual."></canvas></div>
+<canvas id="times" width="1872" height="104" role="img" title="Cada marca indica um bloco de 250 ms com ultrapassagem. O tempo é calculado amostra por amostra, sobre o trecho válido."></canvas>
 <div class="bottom">
 <canvas id="meter" width="684" height="314" role="img"></canvas>
 <canvas id="injection" width="522" height="314" role="img" title="Energia estimada nas bandas. A presença de dados válidos não é verificada."></canvas>
@@ -122,12 +135,13 @@ dialog footer{justify-content:flex-end}
 <dialog id="edit">
 <form id="form">
 <h2 id="editName"></h2>
-<p>100% corresponde a um desvio de 75 kHz. O limite é visual e não dispara notificações.</p>
+<p>100% corresponde a um desvio de 75 kHz. Os limites são visuais e não disparam notificações.</p>
 <label>Limite normal (%)<input type="number" id="limit" min="90" max="110" required></label>
+<label>Limite MPX (dBr)<input type="number" id="power_limit" min="-4" max="12" step="0.1" required></label>
 <label>Deênfase do áudio<select id="us"><option value="50">50 µs</option><option value="75">75 µs</option></select></label>
 <label>Retenção do pico<select id="hold"><option value="1">1 s</option><option value="3">3 s</option><option value="5">5 s</option></select></label>
 <label>Correção de amplitude (%)<input type="number" id="trim" min="-10" max="10" step=".1" required></label>
-<p>Ajuste a correção somente com referência conhecida. Ela altera a modulação e as injeções estimadas e reinicia o gráfico deste canal. A deênfase afeta o áudio, inclusive a medição de L+R.</p>
+<p>Ajuste a correção somente com referência conhecida. Ela altera os picos, a potência MPX e as injeções, e reinicia a medição deste canal. A deênfase afeta o áudio, inclusive a medição de L+R.</p>
 <div role="alert" id="error"></div>
 <footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="save">Salvar ajustes</button></footer>
 </form>
@@ -192,19 +206,104 @@ function trace(series,get,x,y,w,h,lo,hi,col,area){
  finish()
  if(area&&point&&point.age<.6)dot(point.x,point.y,col,5)
 }
+function statistics(w,values,cols,unit,sign=false){
+ line(24,389,w-24,389)
+ ;['Mínima','Média','Máxima'].forEach((label,i)=>{
+  const x=(i+.5)*w/3
+  if(i)line(w*i/3,406,w*i/3,455)
+  center(label,x,412,16,fg)
+  const s=value(values[i],unit,sign)
+  center(s,x,445,s.length>9?20:24,cols[i],1)
+ })
+}
+function powerMeter({analysis,settings}){
+ const limit=settings.power_limit??8,p=analysis?.power
+ const history=analysis?.history||[],elapsed=analysis?.seconds||0
+ const has=valid(p),col=p>limit?coral:blue
+ const progress=has?'60 segundos':!elapsed?'Sem medição':elapsed>=60?'Sem potência':Math.floor(elapsed)+' / 60 s'
+ const label='Limite '+value(limit,' dBr',true)
+ start('power','Potência MPX '+value(p,' dBr',true)+'. '+label+'. Integração '+progress)
+ title(23,38,'wave','Potência MPX',blue)
+ tag(364,38,180,35,label,p>limit?coral:gold,16,true)
+ const s=value(p,'',true),size=s.length>5?47:58
+ txt(s,26,106,size,has?col:dim,1)
+ txt('dBr',37+c.measureText(s).width,116,24,fg,1)
+ right('Integração',540,93,16,dim)
+ right(progress,540,119,20,white,1)
+ const x=28,w=512,scale=v=>x+w*(v+4)/16
+ for(let j=0;j<80;j++){
+  const d=-4+j*.2
+  const color=d<limit-1?blue:d<limit?gold:coral
+  rect(x+w*j/80,154,4.7,22,has&&d<p?color:color+'45',.8)
+ }
+ line(scale(limit),147,scale(limit),182,gold,2.8)
+ for(let j=-4;j<=12;j+=2)
+  txt(value(j,'',true,0),scale(j),195,15,j===limit?gold:dim,2,j===12?'right':j===-4?'left':'center')
+ const values=history.map(row=>row[1]).filter(valid)
+ const low=min(limit,...values),high=max(limit,...values)
+ const step=[.5,1,2,3,5,10,20,50,100].find(v=>high-low<=3*v)||100
+ const top=Math.ceil(high/step)*step
+ const base=top-4*step
+ for(let i=0;i<=4;i++){
+  const v=top-i*step,y=231+106*i/4
+  right(value(v,'',true,step<1?1:0),71,y,15,v===limit?gold:dim,2)
+  line(84,y,538,y,grid)
+  const pos=84+i*454/4
+  txt(i<4?'−'+(60-i*15)+' s':'Agora',pos,363,15,dim,2,i===0?'left':i===4?'right':'center')
+  line(pos,231,pos,337,grid,1,[4,6])
+ }
+ const y=231+(top-limit)*106/(top-base)
+ line(84,y,538,y,gold,1.3,[7,6])
+ trace(history,r=>r[1],84,231,454,106,base,top,blue,true)
+ if(!values.length)center(elapsed&&elapsed<60?'Integrando o MPX…':'Aguardando medição válida',311,284,18,fg)
+ // A média é calculada em potência linear, antes da conversão para dBr.
+ const mean=values.length?10*Math.log10(values.reduce((a,v)=>a+10**(v/10),0)/values.length):null
+ statistics(568,[values.length?min(...values):null,mean,values.length?max(...values):null],[fg,blue,white],' dBr',true)
+}
+function timeAbove({analysis,settings}){
+ const el=$('times'),seconds=analysis?.seconds||0
+ const rows=analysis?.times||[...new Set([100,settings.limit])].map(limit=>({limit}))
+ const narrow=el.clientWidth<950, w=narrow?680:1872,h=narrow?64+rows.length*88:104
+ if(el.width!==w||el.height!==h){el.width=w;el.height=h}
+ const coverage=seconds===60?'Últimos 60 segundos':seconds?'Parcial · '+f(Math.floor(seconds*10)/10)+' de 60 s':'Sem medição'
+ const labels=rows.map(({limit,seconds:t,percent})=>['Acima de '+limit+'%',
+  !seconds?'—':t>0&&t<.1?'< 0,1 s':value(t,' s'),
+  !seconds?'—':percent>0&&percent<.1?'< 0,1%':value(percent,'%')])
+ start('times','Tempo acima dos limites. '+coverage+'. '+labels.map(s=>s.join(' · ')).join('. '))
+ circ(39,37,10.3,null,mint,2);line(39,31,39,37,mint,2);line(39,37,44,40,mint,2)
+ line(35,22,43,22,mint,2);line(39,22,39,26,mint,2)
+ txt('Tempo acima dos limites',65,37,22,white,1)
+ if(narrow)right(coverage,653,37,17,dim)
+ else txt(coverage,65,70,17,dim)
+ rows.forEach(({marks=''},k)=>{
+  const left=narrow?28:380+k*744, span=narrow?624:1488/rows.length-68
+  const y=narrow?90+k*88:34, color=k||rows.length===1?coral:gold
+  if(!narrow)line(left-32,22,left-32,82)
+  const [label,duration,ratio]=labels[k]
+  txt(label,left,y,19,white,1)
+  right(duration,left+span-108,y,25,color,1)
+  right(ratio,left+span,y,18,fg,2)
+  line(left+span-91,y-11,left+span-91,y+10,'#344759')
+  rect(left,y+26,span,13,'#0a1420',5)
+  const dx=span/240,origin=left+span-dx*marks.length
+  if(marks.length)rect(origin,y+26,dx*marks.length,13,'#27384d',4)
+  for(let j=1;j<6;j++)line(left+span*j/6,y+23,left+span*j/6,y+42,'#0d1928',2)
+  for(let i=0;i<marks.length;i++)if(marks[i]==='1')rect(origin+i*dx,y+26,dx,13,color,.5)
+ })
+}
 function historyChart({series,settings}){
- const small=$('graphBox').clientWidth<690, w=small?680:1226,h=526
- if($('graph').width!==w)$('graph').width=w
+ const wide=$('graphBox').clientWidth>890, w=wide?1226:732,h=wide?526:474
+ if($('graph').width!==w){$('graph').width=w;$('graph').height=h}
  const all=series.map(r=>r[1]).filter(valid), count=all.length
  const low=count?min(...all):null,high=count?max(...all):null
  const mean=count?all.reduce((a,b)=>a+b,0)/count:null
  const limit=settings.limit
  start('graph','Modulação nos últimos 60 s. Mínima '+value(low,'%')+', média '+value(mean,'%')+', máxima '+value(high,'%'))
  title(26,42,'chart','Histórico de modulação')
- tag(w-278,42,185,36,'Últimos 60 s',fg,17)
- const x=small?85:96,y=104,d=w-x-55,g=275
+ tag(w-223,40,151,34,'Últimos 60 s',fg,16)
+ const x=wide?96:74,y=wide?104:92,d=w-x-(wide?55:30),g=wide?275:245
  const ceiling=max(120,Math.ceil((high+3)/10)*10)
- const step=max(10,Math.ceil((ceiling-max(0,(low??60)-5))/60)*10)
+ const step=max(10,Math.ceil((ceiling-max(0,min(limit,low??60)-5))/60)*10)
  const base=max(0,ceiling-6*step)
  const Y=v=>y+g*(ceiling-v)/(ceiling-base)
  for(let v=ceiling;v>=base;v-=step){
@@ -214,7 +313,7 @@ function historyChart({series,settings}){
  for(let j=0;j<=6;j++){
   const a=x+d*j/6
   line(a,y,a,y+g,grid,1,[4,6])
-  if(!small||j%2===0)txt(j===6?'Agora':'−'+(60-j*10)+' s',a,y+g+30,17,dim,2,j===0?'left':j===6?'right':'center')
+  txt(j===6?'Agora':'−'+(60-j*10)+' s',a,y+g+30,17,dim,2,j===0?'left':j===6?'right':'center')
  }
  line(x,Y(limit),x+d,Y(limit),gold,1.5,[8,6])
  right('Limite '+limit+'%',x+d-4,Y(limit)-20,17,gold,1)
@@ -223,14 +322,14 @@ function historyChart({series,settings}){
   const a=x+d*(1-series.find(r=>r[1]===high)[0]/60),b=Y(high)
   const labelX=clamp(a,x+63,x+d-63)
   dot(a,b,white,3.5)
-  if(a<x+d-160||abs(Y(limit)-b)>52)tag(labelX-62,b-24,124,30,value(high,'%'),fg,16)
+  if(a<x+d-160||abs(Y(limit)-b)>52)tag(labelX-52,max(77,b-24),104,30,value(high,'%'),white,16)
  }else center('Aguardando medição válida',x+d/2,y+g*.6,22,fg)
+ if(!wide){statistics(w,[low,mean,high],[blue,mint,white],'%');return}
  line(26,436,w-26,436)
  ;[['Mínima',low,blue],['Média',mean,mint],['Máxima',high,white]].forEach(([name,v,col],i)=>{
   const a=w*(i+.5)/3
   if(i)line(w*i/3,456,w*i/3,502)
-  if(small){center(name,a,458,18,fg);center(value(v,'%'),a,494,26,col,1)}
-  else{txt(name,a-120,482,19,fg);right(value(v,'%'),a+120,482,28,col,1)}
+  txt(name,a-120,482,19,fg);right(value(v,'%'),a+120,482,28,col,1)
  })
 }
 function gauge({settings:{limit,hold},current:{total,peak,positive,negative,robust},motion,held}){
@@ -380,6 +479,8 @@ function animateMeters(){
 }
 function draw(data){
  confidence(data)
+ powerMeter(data)
+ timeAbove(data)
  if(player?.side&&player.shown&&data.signal)return
  visibleSeries=data.series
  historyChart(data);injections(data)
@@ -463,7 +564,7 @@ function show(data){
  $('notice').hidden=true
  $('deemph').hidden=false
  $('deemph').textContent='Deênfase  ·  '+data.settings.us+' µs'
- $('limitText').textContent='Limite '+data.settings.limit+'%'
+ $('limitText').textContent='Limites'
  $('settings').disabled=!admin
  canListen=data.can_listen&&item.enabled
  $('play0').disabled=!canListen||!data.signal

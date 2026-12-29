@@ -14,6 +14,10 @@ A v0.3.2 preserva o monitor atual. O diagnóstico adicional fica recolhido junto
 
 A tela individual segue a prévia aprovada para esta etapa. A seleção de emissora, a escuta e o limite ficam acima do histórico de 60 segundos e do mostrador circular. A segunda linha reúne áudio e RF, injeções e confiança da leitura. Os gráficos respeitam as lacunas e o traço branco indica pico retido. No celular, os instrumentos aparecem em uma coluna.
 
+## Modulação na v0.4.6
+
+No painel Full HD, o histórico fica à esquerda, o instrumento circular ao centro e a potência MPX à direita, em azul. Logo abaixo, a faixa temporal de 60 segundos reúne o tempo acumulado e a porcentagem acima de cada limite. Quando o limite selecionado coincide com 100%, as duas linhas se unem. Os cartões de áudio e RF, injeção e confiança permanecem na parte inferior. A escuta e os limites continuam no topo, ao lado da emissora. Telas menores reorganizam os cartões.
+
 ## Atualizações a partir da v0.3.3
 
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.

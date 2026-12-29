@@ -50,6 +50,7 @@ except BrokenPipeError:
     assert counts==[41]*4, counts
     for channel in m.channels:
         assert len(channel.mod.series)==41 and channel.mod.current['total']>0
+        assert channel.mod.analysis(time.monotonic())['seconds'] > 10
         health = channel.acquisition.snapshot()
         assert health['blocks']==41 and health['gaps']==0 and health['cpu'] is not None, health
     print('Escuta simultânea OK · 41 blocos por canal')

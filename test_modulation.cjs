@@ -24,10 +24,14 @@ for(const [,id,w,h] of page.matchAll(/<canvas id="(\w+)" width="(\d+)" height="(
  node.width=+w;node.height=+h
  node.getContext=()=>canvas?(images[id]=canvas.createCanvas(node.width,node.height)).getContext('2d'):stub
 }
-nodes.graphBox.clientWidth=1226
+nodes.graphBox.clientWidth=732;nodes.times.clientWidth=1872
 const stations=[{slot:1,name:'Classic Pan',mhz:88.3,enabled:true},{slot:4,name:'107 FM',mhz:107.5,enabled:true}]
 const data={slot:1,stations,identity:'a',live:true,can_listen:true,gain:32.8,
- settings:{limit:110,us:75,trim:0,hold:3},current:{total:102.2,robust:103.1,peak:108.3,positive:76.6,negative:-76,quality:'Alta',injection:[9,3.2,2.4,2.3,2.1]},
+ settings:{limit:110,power_limit:8,us:75,trim:0,hold:3},current:{total:102.2,robust:103.1,peak:108.3,positive:76.6,negative:-76,quality:'Alta',injection:[9,3.2,2.4,2.3,2.1]},
+ analysis:{power:7.8,seconds:60,
+  history:Array.from({length:240},(_,i)=>[59.75-i/4,7.4-.3*Math.sin(i*.046)-.08*Math.cos(i*.2)]),
+  times:[{limit:100,seconds:12.4,percent:20.67,marks:'1000101100'.repeat(24)},
+         {limit:110,seconds:.8,percent:1.33,marks:'001'+'0'.repeat(36)+'1'}]},
  signal:{audio:-9.6,rf:-16.8,clip:0},carrier:{ppm:1.41},acquisition:{receiving:true,gaps:0},
  series:Array.from({length:240},(_,i)=>[59.75-i/4,i===90?null:95+Math.sin(i*1.74)*5+9*Math.sin(i*.4),[9,3.2,2.4,2.3,2.1].map(v=>v+Math.sin(i*.1)*.2)])}
 let posted
@@ -50,11 +54,21 @@ async function test(){
  assert.match(nodes.injection['aria-label'],/RDS2 · 3 2,1%/)
  assert.equal(nodes.play0.disabled,false)
  if(canvas){
-  const out=canvas.createCanvas(1848,860),g=out.getContext('2d')
-  g.fillStyle='#080e18';g.fillRect(0,0,1848,860)
-  for(const [id,x,y] of [['graph',0,0],['dial',1246,0],['meter',0,546],['injection',704,546],['confidence',1246,546]])g.drawImage(images[id],x,y)
+  const out=canvas.createCanvas(1872,896),g=out.getContext('2d')
+  g.fillStyle='#080e18';g.fillRect(0,0,1872,896)
+  for(const [id,x,y,w,h] of [['graph',0,0,732,474],['dial',748,0,540,474],['power',1304,0,568,474],
+   ['times',0,490,1872,104],['meter',0,610,688,286],['injection',704,610,544,286],['confidence',1264,610,608,286]])
+   g.drawImage(images[id],x,y,w,h)
   fs.writeFileSync(process.env.FM_TEST_CANVAS,out.toBuffer('image/png'))
  }
+ assert.match(nodes.power['aria-label'],/\+7,8 dBr.*\+8,0 dBr/)
+ assert.match(nodes.times['aria-label'],/100%.*12,4 s.*20,7%.*110%.*0,8 s/)
+ nodes.times.clientWidth=350
+ ctx.timeAbove({...data,analysis:null,settings:{limit:100}})
+ assert.match(nodes.times['aria-label'],/Sem medição/)
+ assert.equal(nodes.times.width,680)
+ ctx.powerMeter({...data,analysis:{seconds:42.25,power:null,history:[]}})
+ assert.match(nodes.power['aria-label'],/42 \/ 60 s/)
  ctx.confidence({...data,current:{quality:'Moderada',quality_detail:'Variação da amplitude de RF.'}})
  assert.match(nodes.confidence.title,/amplitude/)
  assert.match(nodes.confidence['aria-label'],/Moderada.*amplitude/)
@@ -88,17 +102,19 @@ async function test(){
  assert.match(nodes.meter['aria-label'],/28,0 dBFS/)
  assert.match(nodes.injection['aria-label'],/Piloto 9,0%/)
  nodes.settings.onclick()
- nodes.us.value='50'
+ nodes.us.value='50';nodes.power_limit.value='7.5'
  await nodes.form.onsubmit({preventDefault:noop})
  await turn()
  assert.equal(posted.settings.us,50)
  assert.equal(posted.before.us,75)
- data.read_only=true;data.signal=null;data.current={quality:'Sem leitura'};data.series=[]
+ assert.equal(posted.settings.power_limit,7.5)
+ assert.equal(posted.before.power_limit,8)
+ data.read_only=true;data.analysis=null;data.signal=null;data.current={quality:'Sem leitura'};data.series=[]
  nodes.graphBox.clientWidth=350
  nodes.list.children[1].onclick()
  await turn()
  assert.equal(nodes.name.textContent,'107 FM')
- assert.equal(nodes.graph.width,680)
+ assert.equal(nodes.graph.width,732)
  assert.equal(nodes.settings.disabled,true)
  assert.equal(nodes.play0.disabled,true)
  assert.doesNotMatch(nodes.dial['aria-label'],/102,2%/)
@@ -120,7 +136,7 @@ function browserCheck(){
   const mock='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(data)+')});'+
    'setTimeout(()=>{const el=id=>document.getElementById(id);el("settings").click();'+
    'document.body.dataset.ready=String(el("edit").open&&!el("content").hidden&&el("play0").disabled===false&&'+
-   'el("dial").getAttribute("aria-label").includes("102,2%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
+   'el("power").getAttribute("aria-label").includes("7,8 dBr")&&el("times").getAttribute("aria-label").includes("12,4 s")&&el("dial").getAttribute("aria-label").includes("102,2%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
   const doc=page.split('<script>')[0].replace('</header>',()=>account+'</header>')+mock+'<script>'+code+'</script></body></html>'
   fs.writeFileSync(file,doc)
   for(const size of ['1920,1080','520,840']){

@@ -142,7 +142,7 @@ def _vu(power, discarded):
     return np.round(10*np.log10(np.maximum(means,1e-12)),1).tolist()
 
 
-def inspect(raw, audio=None, path=None):
+def inspect(raw, audio=None, path=None, trim=0):
     iq, mixed, base, clip = _rf_input(raw)
     z = base[40:-40]
     mpx, offset = _demodulate(z)
@@ -161,7 +161,8 @@ def inspect(raw, audio=None, path=None):
         limit = audio.rf_limit if audio is not None else -85
         valid = (result['rf']>=limit and result['rf']-result['floor']>=35
                  and fading<=.34 and abs(offset)<=25000)
-        result['mpx'] = modulation(mixed,path if valid else None)
+        result['mpx'] = modulation(mixed,path if valid else None,
+                                   audio.trim if audio is not None else trim)
     if path is not None and not valid:
         path.reset()
     if result['mpx']:
@@ -355,6 +356,7 @@ class AudioFeed:
         self.listeners = set()
         self.us = 75
         self.rf_limit = -85
+        self.trim = 0
         self.serial = 0
         self.cpu_seconds = 0.0
         self.recorder = None

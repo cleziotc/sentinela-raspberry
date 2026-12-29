@@ -1218,13 +1218,26 @@ class Monitor:
 
         # Arquivo separado para manter o formato dos receptores nas reversões.
         self.mod_path = config.with_suffix('.modulation.json') if config else None
+        # Separado para que as três versões anteriores leiam os quatro
+        # parâmetros originais mesmo após um ajuste de potência.
+        self.power_path = config.with_suffix('.mpx.json') if config else None
         self.mod_configs = {}
         if self.mod_path and self.mod_path.exists():
             try:
                 records = json.loads(self.mod_path.read_text())
-                self.mod_configs = {k:radio.mod_settings(v) for k,v in records.items()}
+                self.mod_configs = {
+                    k:radio.mod_settings(dict(v,power_limit=radio.DEFAULT_MOD['power_limit']))
+                    for k,v in records.items() if isinstance(v,dict)}
             except (OSError, ValueError, AttributeError):
                 print('Ajustes de modulação inválidos. Usando padrões.', flush=True)
+        if self.power_path and self.power_path.exists():
+            try:
+                powers = json.loads(self.power_path.read_text())
+                for key,limit in powers.items():
+                    if key in self.mod_configs:
+                        self.mod_configs[key] = radio.mod_settings(dict(self.mod_configs[key],power_limit=limit))
+            except (OSError, ValueError, AttributeError):
+                print('Ajustes de potência MPX inválidos.',flush=True)
         for c in self.channels:
             self.load_mod(c)
 
@@ -1239,6 +1252,7 @@ class Monitor:
         settings = self.mod_configs.get(self.mod_key(c))
         c.mod = radio.ModulationMeter(settings)
         c.audio.us = c.mod.settings['us']
+        c.audio.trim = c.mod.settings['trim']
         c.audio.rf_limit = c.p['limits']['rf']
 
     def set_mod(self,data):
@@ -1255,7 +1269,10 @@ class Monitor:
             records = dict(self.mod_configs)
             records[self.mod_key(c)] = settings
             if self.mod_path:
-                write_json(self.mod_path,records)
+                legacy = {k:{f:v for f,v in entry.items() if f!='power_limit'}
+                          for k,entry in records.items()}
+                powers = {k:entry['power_limit'] for k,entry in records.items()}
+                save_settings([(self.power_path,powers),(self.mod_path,legacy)])
             self.mod_configs = records
             if settings['trim']!=c.mod.settings['trim']:
                 self.load_mod(c)
@@ -1264,7 +1281,7 @@ class Monitor:
                 c.mod.hold = deque(c.mod.hold,maxlen=settings['hold']*4)
                 c.audio.us = settings['us']
             return (f"Canal {slot:02} · {c.p['name']} · Limite {settings['limit']}% · "
-                    f"Deênfase {settings['us']} µs · Pico {settings['hold']} s · "
+                    f"Limite MPX {settings['power_limit']:+.1f} dBr · Deênfase {settings['us']} µs · Pico {settings['hold']} s · "
                     f"Correção {settings['trim']:+g}%")
 
     def modulation_view(self, slot, scope=None):
@@ -1283,9 +1300,9 @@ class Monitor:
                 data.update(slot=c.slot,identity=self.mod_key(c),gain=None if c.p['agc'] else c.p['gain'],
                             settings=c.mod.settings,current=c.mod.current,carrier=c.carrier.current,
                             signal=c.m, acquisition=c.acquisition.snapshot(),series=c.mod.window(now),
-                            frames=list(c.mod.frames))
+                            analysis=c.mod.analysis(now),frames=list(c.mod.frames))
                 if self.live and not data['acquisition']['receiving'] and not c.error:
-                    data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={},frames=[])
+                    data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={},analysis=None,frames=[])
             return data
 
     def usb_devices(self):
@@ -1630,8 +1647,14 @@ def daily_notice(now, stations, closed, ongoing, page=1, dropped=0, coverage=Non
 
 def worker(monitor, i):
     c = monitor.channels[i]
-    demo = None if monitor.live else radio.inspect(radio.synthetic())
+    demo = demo_trim = None
     while True:
+        if not monitor.live and demo_trim != c.audio.trim:
+            demo_trim = c.audio.trim
+            path = radio.ModulationPath()
+            raw = radio.synthetic()
+            radio.inspect(raw,path=path,trim=demo_trim)
+            demo = radio.inspect(raw,path=path,trim=demo_trim)
         with monitor.lock:
             preset, generation, audio = c.p, c.generation, c.audio
             acquisition = c.acquisition
