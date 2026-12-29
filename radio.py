@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import usb_radio
 from acquisition import Acquisition
+from rds import RDSDecoder
 from modulation import DEFAULT_MOD, ModulationMeter, ModulationPath, mod_settings, modulation, usable_mpx
 import os
 import queue
@@ -143,7 +144,7 @@ def _vu(power, discarded):
     return np.round(10*np.log10(np.maximum(means,1e-12)),1).tolist()
 
 
-def inspect(raw, audio=None, path=None, trim=0):
+def inspect(raw, audio=None, path=None, trim=0, decoder=None):
     iq, mixed, base, clip = _rf_input(raw)
     z = base[40:-40]
     mpx, offset = _demodulate(z)
@@ -170,6 +171,16 @@ def inspect(raw, audio=None, path=None, trim=0):
         peaks = result['mpx'].pop('peaks')
         result['fast'] = [[a,r,round(p,3),round(n,3)]
                           for a,r,(p,n) in zip(audio_vu,_vu(power,28),peaks)]
+    if decoder is not None:
+        # O CRC decide a validade dos dados, independentemente do limiar de injeção.
+        if clip<.1 and result['rf']>=(audio.rf_limit if audio is not None else -85):
+            try:
+                result['_broadcast'] = decoder.feed(mpx)
+            except Exception as exc:
+                decoder.reset()
+                print('RDS indisponível ·',type(exc).__name__,flush=True)
+        else:
+            decoder.reset()
     if audio is not None and clip < .001:
         audio.offer(mixed, base, result)
     return result
@@ -594,6 +605,7 @@ def stream(preset, audio=None, acquisition=None):
             for _ in range(2):
                 read_block(fd)
             path = ModulationPath()
+            decoder = RDSDecoder()
             origin = last = time.monotonic()
             blocks = 0
             while True:
@@ -606,8 +618,9 @@ def stream(preset, audio=None, acquisition=None):
                 now = time.monotonic()
                 if now-last>.6:
                     path.reset()
+                    decoder.reset()
                 last = now
-                metrics = inspect(raw, audio, path)
+                metrics = inspect(raw, audio, path, decoder=decoder)
                 if acquisition is not None:
                     acquisition.received(proc.pid, audio)
                 yield metrics

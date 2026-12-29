@@ -31,6 +31,7 @@ PROBE = b"""<script>
    else if(message==='OK'&&!location.hash)location.replace('/modulacao?test=1#multicanal')
    else if(message==='OK'&&location.hash==='#multicanal')location.replace('/modulacao?test=2#cascata-1')
    else if(message==='OK'&&location.hash==='#cascata-1')location.replace('/modulacao?test=3#estereo-1')
+   else if(message==='OK'&&location.hash==='#estereo-1')location.replace('/modulacao?test=4#rds-1')
   })
  }
  window.addEventListener('error',e=>report(e.message))
@@ -107,7 +108,7 @@ class BrowserAudio(unittest.TestCase):
                 '--no-first-run','--user-data-dir='+folder,'--autoplay-policy=no-user-gesture-required',
                 f'http://127.0.0.1:{server.server_port}/start'],stderr=subprocess.DEVNULL)
             try:
-                for page in ('Monitor','Modulação','Multicanal','Cascata','Estéreo'):
+                for page in ('Monitor','Modulação','Multicanal','Cascata','Estéreo','RDS'):
                     self.assertEqual(results.get(timeout=20),'OK',page)
                     print('Chrome OK · Escuta e LED · '+page,flush=True)
             finally:

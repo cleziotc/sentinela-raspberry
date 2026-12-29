@@ -177,6 +177,67 @@ dialog footer{justify-content:flex-end}
  #stereoChart div{position:static;align-self:center}
  #multi .views{flex-wrap:wrap;justify-content:center}
 }
+#content .toolbar{gap:.65em}
+#content .multiLink{padding:.52em .75em}
+#list{flex-basis:35%}
+@media(max-width:1460px){#list{flex-basis:100%}}
+#rdsBar,.serviceLine{display:flex;align-items:center;gap:1em;background:#0f1d2c;text-decoration:none;color:var(--fg);padding:.54em 1em;font-size:.94em}
+#rdsBar{border:1px solid var(--edge);border-radius:.7em;margin:0 0 var(--gap)}
+#rdsBar b,.serviceLine b{color:var(--mint);font-weight:700}
+#rdsBar strong,#rdsBar span,.serviceLine{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#rdsBar strong{white-space:pre;color:var(--mint);min-width:9ch}
+.serviceLine{border-top:1px solid var(--edge);font-size:clamp(12px,1.8cqw,22px);padding:.4em 1.25em;gap:.8em;line-height:1.35}
+.serviceLine span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#rdsBar:hover,.serviceLine:hover{border-color:var(--mint)}
+#rdsView{--rpad:1.55vw;color:var(--fg)}
+.rTop,#rdsView h2{display:flex;align-items:center;gap:.7em;flex-wrap:wrap}
+.rTop{margin:0 0 var(--gap);gap:.8em}
+#rdsView h2{font-size:1.32em;color:#f3f7ff;margin:0;font-weight:720;letter-spacing:-.02em}
+#rdsView svg{width:1.15em;height:1.15em;fill:none;stroke:var(--mint);stroke-width:2;stroke-linecap:round}
+#rLock{font-size:.96em;margin-left:1em}
+#rLock:before{display:inline-block;content:"";width:.48em;height:.48em;border-radius:50%;vertical-align:.12em;margin-right:.6em;background:currentColor;box-shadow:0 0 8px currentColor}
+#rPower{margin-left:auto;font-variant-numeric:tabular-nums}
+.rTop button{padding:.65em 1.45em;color:var(--fg)}
+.rTop [aria-pressed=true]{background:#0b282a;border-color:#246257;color:var(--mint)}
+.rCard{min-width:0;border-radius:1vw;border:1px solid var(--edge);background:linear-gradient(#122031,#0e1928);padding:var(--rpad)}
+#rHero{display:grid;grid-template-columns:10.3vw 13.2vw 1fr;gap:1.15em 1.8em;align-items:start;font-size:1em}
+#rHero b,#rHero strong{display:block;color:#f3f7ff;margin-top:.48em;font-size:1.19em;overflow-wrap:anywhere}
+#rHero .rBadge{grid-row:span 2;border:1px solid #235559;border-radius:.8em;background:#0a2931;align-self:stretch;color:var(--mint);display:flex;align-items:center;flex-direction:column;text-align:center;justify-content:center;padding:.8em;gap:.32em;min-width:0}
+#rHero .rBadge svg{width:3.1em;height:3.1em}
+#rHero .rBadge b{font-size:1.3em;line-height:1.12;margin-top:.25em;max-width:100%}
+#rFreq{font:1.05em monospace}
+#rShort{border-right:1px solid var(--edge)}
+#rHero #rPS{color:var(--mint);font:1.9em monospace;white-space:pre}
+#rHero #rRT{font:1.5em/1.28 monospace;white-space:pre-wrap}
+#rFormat{color:#78bafd;font:1em monospace;float:right}
+#rExtra{grid-column:2/-1;display:grid;grid-template-columns:1fr 1fr 1.35fr 1fr;gap:1em;border-top:1px solid var(--edge);padding-top:1.1em}
+.rColumns{display:grid;grid-template-columns:minmax(0,812fr) minmax(0,1016fr);margin-top:var(--gap);gap:var(--gap);align-items:start}
+#rdsView h2 small{font-size:.7em;margin-left:auto;color:#fb80ca;border:1px solid #55334e;padding:.4em .92em;background:#291f32;border-radius:.5em;letter-spacing:0}
+#rFields{display:grid;grid-template-columns:1fr 1fr;margin:1.1em 0 0}
+#rFields div{display:flex;align-items:center;border-top:1px solid var(--edge);min-height:3.2vw;padding:.5em 0;gap:.5em}
+#rFields dt{font-weight:600;min-width:4.3em}
+#rFields dd{margin:0;font-size:1.1em;color:white;font-weight:650;overflow-wrap:anywhere}
+#rFields .long{grid-column:1/-1}
+#rHistory h2 span{font-size:.69em;color:var(--fg);margin-left:auto;font-weight:400}
+#rGroups,#rEntries{margin-top:1em;max-height:max(34vh,17em);overflow:auto}
+#rHistory p{display:flex;align-items:center;gap:.9em;font-size:1.05em;border-top:1px solid var(--edge);margin:0;padding:.8em .15em;overflow-wrap:anywhere}
+#rHistory strong{color:var(--mint);min-width:2em}
+#rHistory b{font-family:monospace;font-size:.95em;white-space:nowrap;color:#84c4ff}
+#rHistory span{white-space:pre-wrap}
+#rHistory i{height:.6em;flex:1;border-radius:.25em}
+@media(max-width:1100px){
+ #rdsView{--rpad:18px}.rColumns{grid-template-columns:100%}#rQuality{max-width:820px;justify-self:center}
+ #rFields div{min-height:3em}#rHero{grid-template-columns:10em 1fr;gap:1em}.rBadge{display:none!important}
+ #rExtra{grid-column:1/-1;grid-template-columns:1fr 1fr}#rFormat{display:block;float:none}
+ #rPower{margin-right:auto;margin-left:0}#rLock{margin:0}#rHero #rRT{font-size:1.25em}
+}
+@media(max-width:650px){
+ #rdsView{--rpad:13px}.rCard{border-radius:12px}#rFields,#rHero{grid-template-columns:100%}
+ #rFields div{min-height:2.7em}#rHero #rShort{border:0}#rHero #rPS{display:inline;margin-left:1em;font-size:1.3em}
+ #rHistory p{flex-wrap:wrap}#rHistory p span{width:100%}#rHistory #rGroups p span{width:auto}
+ #rdsBar{display:grid;grid-template-columns:auto 1fr;gap:.45em .8em}.rTop button{padding:.6em .7em;flex:auto}
+ #content .toolbar{gap:6px}#content .multiLink{font-size:.87em;padding:.52em .65em}
+}
 </style>
 </head>
 <body>
@@ -191,7 +252,7 @@ dialog footer{justify-content:flex-end}
  <div class="toolbar">
   <h1 id="multiTitle"></h1><span id="online"></span>
   <div id="multiAudio"></div>
-  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a><a href="#cascata">Cascata</a><a href="#estereo">Estéreo</a></div>
+  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a><a href="#cascata">Cascata</a><a href="#estereo">Estéreo</a><a href="#rds">RDS</a></div>
  </div>
  <div id="multiGrid"></div>
 </section>
@@ -203,9 +264,41 @@ dialog footer{justify-content:flex-end}
 <a class="multiLink" href="#multicanal"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg>Multicanal</a>
 <a class="multiLink" id="cascadeLink" href="#cascata"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span id="cascadeLabel">Cascata</span></a>
 <a class="multiLink" id="stereoLink" href="#estereo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="12" r="7"/><circle cx="16" cy="12" r="7"/></svg><span id="stereoLabel">Estéreo</span></a>
+<a class="multiLink" id="rdsLink" href="#rds"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5Q-2 12 3 19M7 8Q4 12 7 16M17 8Q20 12 17 16M21 5Q26 12 21 19M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 14v8"/></svg><span id="rdsLabel">RDS</span></a>
 <div id="list" aria-label="Canais"></div>
 </div>
 <div id="volume"></div>
+<a id="rdsBar" href="#rds" hidden><b>PS</b><strong id="quickPS"></strong><b>RT</b><span id="quickRT"></span></a>
+<section id="rdsView" hidden>
+ <div class="rTop">
+  <h2><svg viewBox="0 0 24 24"><path d="M3 5Q-2 12 3 19M7 8Q4 12 7 16M17 8Q20 12 17 16M21 5Q26 12 21 19M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 14v8"/></svg>Decodificador RDS</h2>
+  <strong id="rLock"></strong><span id="rPower"></span>
+  <button id="rData" aria-pressed="true">Dados da emissora</button>
+  <button id="rPast" aria-pressed="false">Grupos e histórico</button>
+ </div>
+ <div id="rHero" class="rCard">
+  <div class="rBadge"><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-14v8m5-6v4"/></svg><b id="rName"></b><span id="rFreq"></span></div>
+  <div id="rShort">PS · Nome curto<strong id="rPS"></strong></div>
+  <div id="rFull"><div>RadioText · RT <span id="rFormat"></span></div><strong id="rRT"></strong></div>
+  <div id="rExtra">
+   <div>RT+　/　Artista<b id="rArtist"></b></div>
+   <div>RT+　/　Título<b id="rTitle"></b></div>
+   <div>Nome longo · LPS<b id="rLPS"></b></div>
+   <div>Texto recebido<b id="rProgress"></b></div>
+  </div>
+ </div>
+ <div id="rNow" class="rColumns">
+  <section class="rCard">
+   <h2><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Identificação e serviço<small>RDS　·　57 kHz</small></h2>
+   <dl id="rFields"></dl>
+  </section>
+  <canvas id="rQuality" width="1016" height="495" role="img" title="Gráfico de blocos válidos por intervalos de 5 segundos. A presença de energia nas subportadoras RDS2 não confirma dados."></canvas>
+ </div>
+ <div id="rHistory" class="rColumns" hidden>
+  <section class="rCard"><h2>Grupos válidos<span>Últimos 60 s</span></h2><div id="rGroups"></div></section>
+  <section class="rCard"><h2>Histórico de PS e RT<span>Últimas 40 mudanças</span></h2><div id="rEntries"></div></section>
+ </div>
+</section>
 <section id="stereoView" hidden>
  <canvas id="phase" width="803" height="860" role="img" title="Vertical para sinais em fase e horizontal para oposição. Os VUs indicam picos de L e R antes do volume."></canvas>
  <div id="stereoDetails">
@@ -251,7 +344,7 @@ dialog footer{justify-content:flex-end}
 <canvas id="times" width="1872" height="104" role="img" title="Cada marca indica um bloco de 250 ms com ultrapassagem. O tempo é calculado amostra por amostra, sobre o trecho válido."></canvas>
 <div class="bottom">
 <canvas id="meter" width="684" height="314" role="img"></canvas>
-<canvas id="injection" width="522" height="314" role="img" title="Energia estimada nas bandas. A presença de dados válidos não é verificada."></canvas>
+<canvas id="injection" width="522" height="314" role="img" title="Energia estimada nas bandas. Consulte a decodificação de 57 kHz na tela RDS."></canvas>
 <canvas id="confidence" width="602" height="314" role="img"></canvas>
 </div>
 </div>
@@ -550,7 +643,7 @@ function confidence({acquisition:a,current,signal,carrier,live}){
 }
 const api=(...args)=>(globalThis.fmFetch||fetch)(...args)
 let selected=null,signature='',pending=null,timer,request
-let slot=Number(location.hash.replace(/^#((?:cascata|estereo)-?)?/,'').split('-')[0])||0
+let slot=Number(location.hash.replace(/^#((?:cascata|estereo|rds)-?)?/,'').split('-')[0])||0
 let openSettings=location.hash==='#'+slot+'-ajustes'
 let visual={last:0,queue:[]},visibleSeries=null
 function cancelFrames(){
@@ -570,6 +663,7 @@ function drawInstant(sample,owner,now){
 }
 function followSound(i,sample,block,j){
  if(!selected)return
+ if(rdsPage){player.reading={at:outputTime(player.ctx)};return}
  if(stereoPage){
   if(player.rendered!==block){
    player.rendered=block
@@ -1108,13 +1202,103 @@ function chooseStereoPlot(history){
 $('seePhase').onclick=()=>chooseStereoPlot(true)
 $('seeMPX').onclick=()=>chooseStereoPlot(false)
 
+let rdsPage=location.hash.startsWith('#rds')
+const piText=pi=>pi?pi.toString(16).toUpperCase().padStart(4,'0'):'—'
+const programTypes=['Sem definição','Notícias','Atualidades','Informação','Esportes','Educação','Drama','Cultura','Ciência','Variedades','Pop','Rock','Música leve','Clássica leve','Clássica','Outra música','Tempo','Finanças','Infantil','Social','Religião','Participação','Viagens','Lazer','Jazz','Country','Nacional','Sucessos antigos','Folclore','Documentário','Teste','Alarme']
+function rdsQuality(data){
+ const el=$('rQuality'),narrow=el.clientWidth<600,w=narrow?600:1016
+ el.width=w;el.height=narrow?533:495
+ const d=data.broadcast,ok=d?.sync,inj=data.current.injection||[]
+ const pct=d?.blocks?value(100*(1-d.errors/d.blocks),'%',false,2):'—'
+ const status=ok?'Sincronizado':data.signal?'Buscando':'Sem sinal'
+ const total=d?.blocks?d.errors+' erros em '+d.blocks+' blocos':'Aguardando blocos'
+ start('rQuality','RDS · '+status+' · '+pct+' válidos · '+total+' · RDS2 somente níveis')
+ const cols=narrow?[20,151,248,347,445]:[32,201,393,544,790]
+ title(cols[0],43,'chart','Qualidade dos fluxos')
+ right('Últimos 60 s',w-26,43,18,fg)
+ const heads=narrow?['Fluxo','kHz','Injeção','Válidos','Estado']:['Fluxo','Subportadora','Injeção','Blocos válidos','Sincronismo']
+ heads.forEach((s,i)=>txt(s,cols[i],101,narrow?19:18,fg,1))
+ for(let j=0;j<4;j++){
+  const y=162+j*76,col=j?aqua:pink
+  line(cols[0],y-38,w-cols[0],y-38)
+  txt(j?'RDS2 · '+j:'RDS · 0',cols[0],y,20,col,1)
+  txt(['57','66,5','71,25','76'][j]+(narrow?'':' kHz'),cols[1],y,20,white)
+  txt(value(inj[j+1],'%'),cols[2],y,21,col,1)
+  txt(j?'—':pct,cols[3],y,narrow?17:19,fg,2)
+  if(!j&&!narrow){
+   for(const [i,v] of (d?.trend||[]).entries()){
+    const h=valid(v)?max(2,v*.28):2
+    rect(636+10*i,y+14-h,7,h,valid(v)?pink:edge,2)
+   }
+  }
+  const color=j?dim:ok?mint:gold
+  if(!narrow)dot(cols[4]+5,y,color,4)
+  txt(j?'Só nível':ok&&narrow?'Sinc.':status,cols[4]+(narrow?0:22),y,19,color,1)
+ }
+ line(cols[0],431,w-cols[0],431)
+ txt('Último grupo  ·  '+(d?.info?.last||'—'),cols[0],466,18,fg,1)
+ right(total,w-cols[0],466,19,valid(d?.errors)&&d.errors>0?gold:fg,1)
+ if(valid(d?.age))center('Recebido há '+value(d.age,' s',false,2),w/2,narrow?505:466,18,dim)
+}
+function serviceSummary(data){
+ const s=data.service||{}
+ $('rdsBar').hidden=rdsPage||!data.signal||!(s.ps||s.rt)
+ $('rdsBar').href='#rds-'+data.slot
+ $('quickPS').textContent=s.ps||'—'
+ $('quickRT').textContent=s.rt||'—'
+}
+function rdsHistory(d){
+ const groups=Object.entries(d?.groups||{}).sort((a,b)=>b[1]-a[1])
+ const n=groups.reduce((a,[k,v])=>a+v,0)
+ const names={'0A':'PS e AF','0B':'PS','1A':'Serviço','2A':'RadioText','2B':'RadioText','3A':'Aplicações','4A':'Data e hora','10A':'PTYN','14A':'EON','14B':'EON','15A':'Nome longo'}
+ $('rGroups').innerHTML=groups.map(([k,v])=>{
+  const pct=100*v/n
+  return '<p><strong>'+escapeHTML(k)+'</strong><span>'+(names[k]||'Grupo')+'</span><i style="background:linear-gradient(90deg,#73baff '+pct+'%,#223245 '+pct+'%)"></i><b>'+value(pct,'%')+'</b>'+v+'</p>'
+ }).join('')||'Aguardando grupos válidos'
+ const entries=(d?.history||[]).map(([stamp,pi,key,s])=>{
+  const at=new Date(stamp*1000).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})
+  return '<p><b>'+at+' · '+piText(pi)+'</b><strong>'+escapeHTML(key.toUpperCase())+'</strong><span>'+escapeHTML(s)+'</span></p>'
+ }).join('')||'Aguardando PS ou RadioText'
+ if($('rEntries').innerHTML!==entries)$('rEntries').innerHTML=entries
+}
+function showRDS(data,item){
+ const d=data.broadcast,s=d?.info||{},yes=v=>v==null?'—':v?'Sim':'Não'
+ $('rLock').textContent=d?.sync?'Sincronizado · 57 kHz':!data.signal?'Sem leitura':'Buscando sincronismo'
+ $('rLock').style.color=d?.sync?mint:gold
+ $('rPower').textContent='MPX · '+value(data.power,' dBr',true)
+ $('rName').textContent=item.name
+ $('rFreq').textContent=value(item.mhz,' MHz')
+ $('rPS').textContent=s.ps||'—'
+ $('rRT').textContent=s.rt||'—'
+ $('rFormat').textContent=s.format?s.format+'　/　'+(s.rt?.length||0)+' de '+(s.format==='2A'?64:32)+' caracteres':''
+ $('rProgress').textContent=s.rt?'Completo':s.segments?s.segments+' segmentos':'—'
+ $('rArtist').textContent=s.artist||'—'
+ $('rTitle').textContent=s.title||'—'
+ $('rLPS').textContent=s.lps||'—'
+ const fields=[['PI',piText(s.pi)],['ECC',s.ecc],['PTY',valid(s.pty)?s.pty+' · '+programTypes[s.pty]:null],['PTYN',s.ptyn],
+  ['TP',yes(s.tp)],['TA',yes(s.ta)],['M/S',s.music==null?null:s.music?'Música':'Fala'],['RT A/B',s.flag],
+  ['CT',s.ct],['AF',s.af?.length?s.af.map(v=>value(v)).join(' · ')+' MHz':s.af?'Sem alternativas':null]]
+ $('rFields').innerHTML=fields.map(([k,v])=>'<div class="'+(k==='CT'||k==='AF'?'long':'')+'"><dt>'+k+'</dt><dd>'+escapeHTML(v||'—')+'</dd></div>').join('')
+ if($('rHistory').hidden)rdsQuality(data)
+ else rdsHistory(d)
+}
+function changeRDS(past){
+ $('rNow').hidden=past
+ $('rHistory').hidden=!past
+ $('rData').setAttribute('aria-pressed',String(!past))
+ $('rPast').setAttribute('aria-pressed',String(past))
+ if(rdsPage&&selected)showRDS(selected,rows[0])
+}
+$('rData').onclick=()=>changeRDS(false)
+$('rPast').onclick=()=>changeRDS(true)
 let multi=location.hash==='#multicanal'
 window.addEventListener('hashchange',()=>{
  reset()
  multi=location.hash==='#multicanal'
  cascade=location.hash.startsWith('#cascata')
+ rdsPage=location.hash.startsWith('#rds')
  stereoPage=location.hash.startsWith('#estereo')
- slot=Number(location.hash.replace(/^#((?:cascata|estereo)-?)?/,'').split('-')[0])||0
+ slot=Number(location.hash.replace(/^#((?:cascata|estereo|rds)-?)?/,'').split('-')[0])||0
  openSettings=location.hash==='#'+slot+'-ajustes'
  refresh()
 })
@@ -1225,6 +1409,7 @@ function showMulti(data){
     <span>${String(r.slot).padStart(2,'0')}</span><b>${escapeHTML(r.name)}</b>${value(r.mhz,' MHz')}</a>
     ${listenButton(i)}<b class="watts" id="watts${i}"></b><b class="health" id="health${i}"></b></div>
     <canvas id="scope${i}" role="img" title="Espectro por banda de 200 Hz em dB relativos a um seno de 75 kHz de desvio. RDS e RDS2 em kHz, injeções estimadas."></canvas>
+    <a class="serviceLine" id="miniService${i}" href="#rds-${r.slot}" hidden><b id="miniPS${i}"></b><span id="miniRT${i}"></span></a>
    </article>`).join('')
   $('multiAudio').innerHTML=rows.map((_,i)=>listenPanel(i)).join('')
   rows.forEach((_,i)=>setupAudio(i))
@@ -1244,6 +1429,9 @@ function showMulti(data){
  $('mode').className=data.live&&count?'ok':''
  data.channels.forEach((r,i)=>{
   const power=$('watts'+i),status=$('health'+i),button=$('play'+i)
+  $('miniService'+i).hidden=!(r.signal&&(r.service?.rt||r.service?.ps))
+  $('miniPS'+i).textContent=r.service?.ps||'RDS'
+  $('miniRT'+i).textContent=r.service?.rt||'—'
   power.textContent='MPX  '+(valid(r.power)?value(r.power,' dBr',true):r.seconds>0?Math.floor(r.seconds)+' / 60 s':'—')
   power.style.color=r.power!=null&&r.power>r.settings.power_limit?gold:blue
   power.title='Potência MPX · 60 s · Limite '+value(r.settings.power_limit,' dBr',true)
@@ -1258,7 +1446,7 @@ function showMulti(data){
 function reset(){
  stopListening()
  clearSpectrum();clearStereo()
- $('analyzer').hidden=$('stereoView').hidden=true
+ $('rdsView').hidden=$('rdsBar').hidden=$('analyzer').hidden=$('stereoView').hidden=true
  cancelFrames();visibleSeries=null
  $('multi').hidden=true
  for(const id of ['multiGrid','multiAudio','listen','volume'])$(id).replaceChildren()
@@ -1271,7 +1459,7 @@ function change(number){
  if(number===slot)return
  reset()
  slot=number
- history.replaceState(null,'',(cascade?'#cascata-':stereoPage?'#estereo-':'#')+number)
+ history.replaceState(null,'',(rdsPage?'#rds-':cascade?'#cascata-':stereoPage?'#estereo-':'#')+number)
  refresh()
 }
 function show(data){
@@ -1325,7 +1513,11 @@ function show(data){
  $('stereoLabel').textContent=stereoPage?'Visão geral':'Estéreo'
  $('analyzer').hidden=!cascade
  $('stereoView').hidden=!stereoPage
- $('cards').hidden=cascade||stereoPage
+ $('rdsLink').href=(rdsPage?'#':'#rds-')+slot
+ $('rdsLabel').textContent=rdsPage?'Visão geral':'RDS'
+ $('rdsView').hidden=!rdsPage
+ $('cards').hidden=cascade||stereoPage||rdsPage
+ serviceSummary(data)
  $('notice').hidden=true
  $('deemph').hidden=false
  $('deemph').textContent='Deênfase  ·  '+data.settings.us+' µs'
@@ -1334,7 +1526,8 @@ function show(data){
  canListen=data.can_listen&&item.enabled
  $('play0').disabled=!canListen||!data.signal
  if($('play0').disabled)stopListening('Escuta interrompida.')
- if(stereoPage)showStereo(data)
+ if(rdsPage)showRDS(data,item)
+ else if(stereoPage)showStereo(data)
  else if(cascade)showSpectrum(data)
  else draw(data)
  if(openSettings){
@@ -1349,7 +1542,7 @@ async function refresh(){
  const controller=request=new AbortController()
  const timeout=setTimeout(()=>controller.abort(),4000)
  try{
-  const suffix=stereoPage?'&stereo='+stereoLast:cascade?'&after='+(water.at(-1)?.id||0):''
+  const suffix=rdsPage?'&rds=1':stereoPage?'&stereo='+stereoLast:cascade?'&after='+(water.at(-1)?.id||0):''
   const r=await api('/api/modulation?slot='+(multi?'multi':slot)+suffix,{cache:'no-store',signal:controller.signal})
   if(!r.ok)throw Error()
   const data=await r.json()

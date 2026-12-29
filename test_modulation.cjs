@@ -48,6 +48,9 @@ const phaseRow={serial:41,locked:true,us:75,rho:.85,balance:-1.2,mono:-.4,peaks:
  wave:Buffer.from(Array.from({length:200},(_,k)=>(k%2?1:-1)*(12+12*Math.cos(k*.3)+26*Math.abs(Math.sin(k*3))))).toString('base64')}
 const stereoData={...data,spectrum:multiData.channels[0].spectrum,power:7.5,
  stereo:{last:5000000,rows:Array.from({length:20},(_,i)=>({...phaseRow,id:(1+i)*250000,serial:i+22}))}}
+const service={last:'2A',ps:'CLASSICP',pi:0xb301,rt:'A'.repeat(64),format:'2A',flag:'A',pty:10,ta:false,tp:true,af:[90.1,97.5],ct:'29/12/2026 16:02 UTC−03:00',artist:'Artista',title:'Título',lps:'Classic Pan Joinville'}
+const rdsData={...data,power:7.6,service,broadcast:{info:service,sync:true,blocks:2351,errors:7,age:.02,
+ trend:[100,97,99,93,89,100,100,100,97,99,97,99],groups:{'0A':234,'2A':301},history:[[1790000000,0xb301,'rt','<b>FM</b>']]}}
 let posted
 const ctx={document:{getElementById:id=>nodes[id],createElement:()=>new Element()},console,
  window:{addEventListener:noop},history:{replaceState:noop},location:{hash:'#1'},Option:class{},Path2D:canvas?.Path2D||class{},
@@ -237,6 +240,32 @@ async function test(){
  assert.equal(nodes.play0.disabled,true)
  assert.equal(vm.runInNewContext('stereoRows.length',sc),0)
  assert.match(nodes.phase['aria-label'],/Sem leitura/)
+ const rd={...ctx,location:{hash:'#rds-1'},fetch:async url=>{
+  assert.equal(url,'/api/modulation?slot=1&rds=1')
+  return {ok:true,json:async()=>rdsData}
+ }}
+ nodes.rHistory.hidden=true
+ vm.runInNewContext(code,rd)
+ await turn()
+ assert.equal(nodes.rdsView.hidden,false)
+ assert.equal(nodes.rRT.textContent.length,64)
+ assert.equal(nodes.rPS.textContent,'CLASSICP')
+ assert.match(nodes.rQuality['aria-label'],/99,70%/)
+ assert.equal(nodes.play0.disabled,false)
+ if(canvas)fs.writeFileSync(process.env.FM_TEST_CANVAS+'.rds.png',images.rQuality.toBuffer('image/png'))
+ nodes.rPast.onclick()
+ assert.equal(nodes.rHistory.hidden,false)
+ nodes.rData.onclick()
+ rd.show({...rdsData,service:{},broadcast:{sync:false,info:{},blocks:0}})
+ assert.equal(nodes.rRT.textContent,'—')
+ assert.match(nodes.rLock.textContent,/Buscando/)
+ rd.show({...rdsData,slot:4,signal:null,service:{},broadcast:null})
+ assert.equal(nodes.play0.disabled,true)
+ assert.equal(nodes.rPS.textContent,'—')
+ assert.equal(nodes.rLock.textContent,'Sem leitura')
+ rd.serviceSummary({...rdsData,slot:4})
+ assert.equal(nodes.rdsBar.href,'#rds-4')
+ console.log('RDS OK · texto completo, sincronismo, perda de sinal e histórico')
  console.log('Estéreo OK · fase, balanço, soma mono, histórico e perda de sincronismo')
  console.log('Cascata OK · cursor, zoom, média linear, pico, congelamento e troca de emissora')
  console.log('Multicanal OK · falha isolada, escuta, tela estreita e escopo')
@@ -277,12 +306,18 @@ function browserCheck(){
    'el("stereoPlot").getAttribute("aria-label").includes("60 segundos")&&document.documentElement.scrollWidth<=innerWidth+1&&'+
    '(innerWidth<1800||el("stereoSubs").getBoundingClientRect().bottom<=1080))},350)</script>'
   fs.writeFileSync(dir+'/stereo.html',doc.replace(mock,()=>checkPhase))
-  for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water','stereo']){
-   const url='file://'+(multi==='stereo'?dir+'/stereo.html#estereo-1':multi==='water'?dir+'/water.html#cascata-1':multi?dir+'/multi.html#multicanal':file)
+  const checkRDS='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(rdsData).replaceAll('<','\\u003c')+')});'+
+   'setTimeout(()=>{const el=id=>document.getElementById(id);el("rPast").click();'+
+   'const safe=!el("rEntries").querySelector("img")&&el("rEntries").textContent.includes("<b>FM</b>");el("rData").click();'+
+   'document.body.dataset.ready=String(safe&&!el("rdsView").hidden&&!el("play0").disabled&&el("rRT").textContent.length===64&&'+
+   'el("rQuality").getAttribute("aria-label").includes("99,70%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
+  fs.writeFileSync(dir+'/rds.html',doc.replace(mock,()=>checkRDS))
+  for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water','stereo','rds']){
+   const url='file://'+(multi==='rds'?dir+'/rds.html#rds-1':multi==='stereo'?dir+'/stereo.html#estereo-1':multi==='water'?dir+'/water.html#cascata-1':multi?dir+'/multi.html#multicanal':file)
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=800','--dump-dom',url],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']})
    assert(out.includes('data-ready="true"'),url+' '+size+' '+out.match(/<body[^>]*>/)?.[0])
-   console.log('Chrome OK · '+(multi==='stereo'?'Estéreo':multi==='water'?'Cascata':multi?'Multicanal':'Modulação')+' · '+size)
+   console.log('Chrome OK · '+(multi==='rds'?'RDS':multi==='stereo'?'Estéreo':multi==='water'?'Cascata':multi?'Multicanal':'Modulação')+' · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

@@ -85,7 +85,7 @@ class AcquisitionTests(unittest.TestCase):
             root = Path(folder)
             (root/'scripts').mkdir()
             (root/'releases').mkdir()
-            for filename in updater.FILES | {'modulation.py','modulacao.html','restore.py','acquisition.py','scripts/package.sh','scripts/bundle.py'}:
+            for filename in updater.FILES | {'rds.py','modulation.py','modulacao.html','restore.py','acquisition.py','scripts/package.sh','scripts/bundle.py'}:
                 shutil.copy(filename,root/filename)
             subprocess.run(['bash','scripts/package.sh'],cwd=root,check=True)
             package, = (root/'dist').glob('*.tar.gz')
@@ -97,6 +97,7 @@ class AcquisitionTests(unittest.TestCase):
 sys.path.insert(0, '.')
 import radio, monitor
 assert radio.Acquisition.__module__ == 'radio'
+assert radio.RDSDecoder.__module__ == 'radio'
 assert radio.inspect(radio.synthetic())['rf'] > -20
 assert radio.ModulationMeter.__module__ == 'radio'
 assert radio.inspect(radio.synthetic())['mpx']['positive'] > 40

@@ -177,6 +177,32 @@ class Web(unittest.TestCase):
         self.assertNotIn(self.rows[0]['name'],str(stereo))
         self.assertIsNone(stereo['stereo'])
 
+    def test_rds_access_and_fault(self):
+        url='/api/modulation?slot=1&rds=1'
+        self.assertEqual(call(self.addr,url)[0],401)
+        c=self.app.channels[0]
+        c.acquisition.received(os.getpid(),c.audio)
+        broadcast=dict(info=dict(ps='CLASSIC',rt='Texto'),sync=True,history=['privado'])
+        c.update(dict(radio.inspect(radio.synthetic()),_broadcast=broadcast))
+        self.assertNotIn('_broadcast',c.m)
+        self.assertEqual(json.loads(call(self.addr,url,self.h)[2])['broadcast'],broadcast)
+        self.assertEqual(self.app.multichannel_view()['channels'][0]['service'],broadcast['info'])
+        self.assertNotIn('privado',str(self.app.modulation_view(1)))
+        self.assertEqual(call(self.addr,'/viewers',self.h,dict(action='create',name='restrito',
+                         password='7',scope=monitor.station_keys(self.rows)[1:]))[0],200)
+        h={**login(self.addr,'7','restrito'),'X-FM-Panel':'1'}
+        data=json.loads(call(self.addr,url,h)[2])
+        self.assertEqual(data['slot'],2)
+        self.assertNotIn('privado',str(data))
+        self.assertEqual(data['service'],{})
+        for suffix in ['','&after=0','&stereo=0']:
+            data=json.loads(call(self.addr,url.split('&')[0]+suffix,self.h)[2])
+            self.assertEqual(data['service'],broadcast['info'])
+            self.assertNotIn('history',data['service'])
+        c.fault('USB')
+        self.assertIsNone(json.loads(call(self.addr,url,self.h)[2])['broadcast'])
+        self.assertFalse(self.app.multichannel_view()['channels'][0]['service'])
+
     def test_stereo_access_and_fault(self):
         url='/api/modulation?slot=1&stereo='
         self.assertEqual(call(self.addr,url+'0')[0],401)

@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Apenas módulos internos com nomes distintos e dependências da biblioteca padrão.
 # O resultado é código Python comum, conferido pelo mesmo instalador de antes.
 MODULES = {'monitor.py': [('from restore import start_managed', 'restore.py')],
-           'radio.py': [('from acquisition import Acquisition', 'acquisition.py'),
+           'radio.py': [('from rds import RDSDecoder', 'rds.py'),
+                        ('from acquisition import Acquisition', 'acquisition.py'),
                         ('from modulation import DEFAULT_MOD, ModulationMeter, ModulationPath, mod_settings, modulation, usable_mpx', 'modulation.py')]}
 
 

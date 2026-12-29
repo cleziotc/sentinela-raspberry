@@ -2,6 +2,28 @@
 
 Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
 
+## Decodificador RDS
+
+Abra **Modulação → RDS** e selecione a emissora. A captura de cada canal ativo alimenta o decodificador mesmo com o navegador fechado. A deênfase e a seleção mono ou estéreo da escuta não afetam os dados. Clique no resumo de PS e RT nas demais telas de modulação para abrir o canal correspondente.
+
+### Dados da emissora
+
+- **PS** reúne os quatro segmentos do nome curto de até oito caracteres. O nome cadastrado no Sentinela permanece separado.
+- **RadioText** mostra até 64 caracteres no grupo 2A e até 32 em 2B. A montagem termina com o código de fim de texto ou os 16 segmentos. A mudança da indicação A/B ou do formato reinicia a montagem. Os acentos do alfabeto RDS são convertidos para exibição no navegador.
+- **RT+** mostra artista e título quando a aplicação é anunciada e as posições recebidas correspondem ao texto disponível. **LPS** mostra o nome longo em UTF-8 quando o grupo 15A é recebido.
+- **PI** identifica o serviço. O painel exibe o código estendido **ECC**, o tipo de programa **PTY** pela tabela RDS, o nome **PTYN**, a indicação música ou fala **M/S** e os sinalizadores de programa e anúncio de trânsito **TP** e **TA**.
+- **CT** apresenta a última data e hora transmitidas com o deslocamento local anunciado. O equipamento não ajusta seu relógio com esses dados. **AF** reúne a lista de frequências alternativas FM pelo método A do grupo 0A. O receptor permanece na frequência cadastrada.
+
+Um traço indica ausência de informação válida. Algumas emissoras transmitem apenas parte desses campos. A perda de sincronismo remove os dados correntes. A retomada exige novo grupo válido.
+
+### Qualidade e histórico
+
+Para sincronizar, o decodificador verifica a sequência dos quatro blocos de 26 bits e os respectivos códigos de verificação. Só aceita grupos completos. A porcentagem de blocos válidos considera os blocos avaliados com enquadramento nos últimos 60 segundos. As 12 barras representam intervalos de 5 segundos. Os períodos de busca sem enquadramento ficam fora dessa conta. Confira também o estado de sincronismo atual.
+
+Em **Grupos e histórico**, a distribuição considera os grupos completos dos últimos 60 segundos. O histórico em memória mantém as últimas 40 mudanças de PS e RT do receptor, com PI e horário de Brasília. Reconexão do receptor, perda de RF abaixo do limite, nova sintonia ou reinício podem zerar esse histórico. Os logs e a auditoria do equipamento continuam separados.
+
+A injeção de RDS e o alarme de nível continuam medindo a energia ao redor de 57 kHz. É possível medir energia sem receber grupos válidos. Para RDS2 em 66,5, 71,25 e 76 kHz, a v0.7.0 apresenta apenas as estimativas de injeção.
+
 ## Análise estéreo
 
 Abra **Modulação → Estéreo** e selecione a emissora. O analisador usa o áudio decodificado com a deênfase configurada de 50 ou 75 µs. Funciona sem iniciar a escuta. Durante a reprodução, alterne entre **Mono** e **Estéreo** para comparar o som. A seleção e o volume do navegador não alteram os cálculos.
@@ -45,7 +67,7 @@ O traço branco indica o pico retido de modulação. A potência MPX mostra o pr
 
 A tela reutiliza a FFT de cada bloco de 250 ms antes da deênfase. Soma as potências de linhas de 5 Hz em bandas de 200 Hz centradas de 0 a 80 kHz, com bandas parciais nas extremidades. A escala vertical vai de −90 a 0 dB. Um seno com desvio de pico de 75 kHz concentrado em uma banda corresponde a 0 dB. A referência de potência MPX em dBr é diferente. O traço compacto serve para comparação visual. Os indicadores numéricos de injeção usam suas próprias bandas de integração.
 
-As marcas identificam L+R, piloto de 19 kHz, L−R centrado em 38 kHz, RDS de 57 kHz e RDS2 em 66,5, 71,25 e 76 kHz. As porcentagens estimam injeção. A presença de energia não comprova decodificação. PS, RadioText e medidores L e R independentes ficam para etapas futuras.
+As marcas identificam L+R, piloto de 19 kHz, L−R centrado em 38 kHz, RDS de 57 kHz e RDS2 em 66,5, 71,25 e 76 kHz. As porcentagens estimam injeção. A presença de energia não comprova decodificação. Clique na faixa com PS e RadioText para abrir os dados decodificados em 57 kHz.
 
 ## Escuta e sincronismo
 

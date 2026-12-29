@@ -30,6 +30,10 @@ O painel principal segue a divisão 1280 × 550 do V3. À esquerda ficam os cont
 
 O goniômetro fica entre os VUs L e R, com a correlação de fase logo abaixo. A coluna da direita reúne as formas de onda, soma, diferença, balanço e perda em mono. O quadro inferior alterna entre espectro MPX e histórico de correlação, mantendo as injeções de piloto, RDS e RDS2 visíveis. Em telas estreitas os quadros ficam empilhados. A seleção de emissora e a escuta seguem o padrão da Cascata.
 
+## RDS na v0.7.0
+
+O nome curto e o RadioText ficam em destaque acima dos dados de serviço e da tabela de qualidade. A segunda aba mostra os grupos e o histórico de texto por emissora. O cabeçalho conserva a escuta e a seleção de canal. A linha de RDS em 57 kHz exibe sincronismo e blocos válidos. As três linhas de RDS2 indicam somente níveis até a próxima etapa.
+
 ## Atualizações a partir da v0.3.3
 
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.

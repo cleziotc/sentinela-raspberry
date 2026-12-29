@@ -248,6 +248,7 @@ class Channel:
         self.mod = radio.ModulationMeter()
         self.acquisition = radio.Acquisition(radio.FS, radio.BLOCK)
         self.rds = deque(maxlen=12)
+        self.broadcast = None
         self.m = None
         self.at = None
         self.error = None
@@ -384,6 +385,7 @@ class Channel:
 
     def fault(self, text):
         self.audio.stop()
+        self.broadcast = None
         if self.history:
             self.history.append(self.slot,self.p)  # Tentativa de aquisição sem amostras.
         self.trace.append((time.monotonic(),{'sdr':0}))
@@ -428,8 +430,9 @@ class Channel:
         suspend = m['rf'] < self.p['limits']['rf'] or 'rf' in self.active
         diag = self.carrier.observe(m,self.p,tick,suspend)
         self.mod.observe(m,tick,suspend)
-        if 'mpx' in m:
-            m = {k:v for k,v in m.items() if k not in ('mpx','fast')}
+        self.broadcast = None if suspend else m.get('_broadcast')
+        if 'mpx' in m or '_broadcast' in m:
+            m = {k:v for k,v in m.items() if k not in ('mpx','fast','_broadcast')}
         if self.error:
             self.incidents.finish('sdr')
             self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
@@ -1300,12 +1303,14 @@ class Monitor:
                     settings=c.mod.settings,current=current,
                     power=c.mod.power if valid else None,
                     seconds=c.mod.integrated_seconds if valid else 0,
+                    service={k:c.broadcast['info'][k] for k in ('ps','rt')
+                             if valid and c.broadcast and k in c.broadcast['info']},
                     ppm=c.carrier.current.get('ppm') if valid else None,
                     signal=dict(audio=c.m['audio'],rf=c.m['rf']) if valid else None,
                     spectrum=c.mod.spectrum if valid else None))
         return dict(channels=stations,live=self.live,version=appliance.VERSION)
 
-    def modulation_view(self, slot, scope=None, after=None, stereo=None):
+    def modulation_view(self, slot, scope=None, after=None, stereo=None, rds=False):
         with self.lock:
             stations, selected = [], None
             for c,key in zip(self.channels,station_keys(self.rows)):
@@ -1321,7 +1326,13 @@ class Monitor:
                 data.update(slot=c.slot,identity=self.mod_key(c),gain=None if c.p['agc'] else c.p['gain'],
                             settings=c.mod.settings,current=c.mod.current,carrier=c.carrier.current,
                             signal=c.m, acquisition=c.acquisition.snapshot())
-                if stereo is not None:
+                available = (c.p['enabled'] and c.m and not c.error and
+                             (not self.live or data['acquisition']['receiving']))
+                service = c.broadcast if available else None
+                data['service'] = service['info'] if service else {}
+                if rds:
+                    data.update(broadcast=service,power=c.mod.power if available else None)
+                elif stereo is not None:
                     valid = (c.p['enabled'] and c.m and not c.error and c.mod.spectrum
                              and (not self.live or data['acquisition']['receiving']))
                     data.update(stereo=c.audio.request_stereo(stereo) if valid else None,
@@ -1428,7 +1439,7 @@ class Monitor:
                     reason = ('Monitoramento encerrado por alteração de sintonia' if p['enabled']
                               else 'Monitoramento encerrado por desativação do canal')
                     c.end_monitoring(reason,epoch,tick)
-                    c.at = c.m = c.error = None
+                    c.at = c.m = c.error = c.broadcast = None
                     c.active.clear()
                     c.incidents.rows.clear()
                     c.trace.clear()
@@ -3564,7 +3575,7 @@ def handler(monitor, password, box=None, display=False):
                 except ValueError:
                     return self.reply(400,b'{}')
                 data = (monitor.multichannel_view(self.scope) if slot=='multi'
-                        else monitor.modulation_view(slot,self.scope,after,stereo))
+                        else monitor.modulation_view(slot,self.scope,after,stereo,params.get('rds')=='1'))
                 if self.viewer:
                     data.pop('identity',None)
                 data.update(read_only=bool(self.viewer),can_listen=can_listen,

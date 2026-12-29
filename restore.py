@@ -19,9 +19,9 @@ from urllib.request import build_opener, ProxyHandler
 # SHA-256 da concatenação dos oito digests binários na ordem abaixo.
 FILES = 'VERSION admin.html appliance.py monitor.py painel.html presets.json radio.py usb_radio.py'.split()
 COMPATIBLE = {
+    '0.6.0': '7bc190e29faf2dad88ab0c25eda2bd9594bd0bc3245ea61bc1346c4e226e9279',
     '0.5.0': '6c199cd3e78dbd90901f615ac7af5094ef8034bf08a06319ee5f12ccc2d80658',
     '0.4.7': 'd3a4d615d42317cbf7631e1c64d9a5957d925c2ceeaa27c4b4f58072f4f7c73b',
-    '0.4.6': 'b49dc86933f98d35bd7711e64eb88f10dd4abe705dcbf31550fb3c9ddab352fd',
 }
 DATABASES = ('local.history.sqlite', 'local.audit.sqlite')
 
