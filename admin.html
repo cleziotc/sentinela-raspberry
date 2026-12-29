@@ -1103,7 +1103,7 @@ function restoreOptions(u){
   const v=select.value
   $('rollback').disabled=select.disabled||!versions.includes(v)
   $('rollback').textContent=older&&v===u.base?'Voltar à instalada':'Restaurar versão'
-  txt('restoreWarning',!v||v===u.base?'':v==='0.4.1'?'Esta versão é anterior às correções de escuta e de legibilidade.':v==='0.4.0'?'Esta versão usa escuta mono e medidores sem sincronização com o áudio.':'Esta versão não inclui a tela de modulação.')
+  txt('restoreWarning',!v||v===u.base?'':v==='0.4.2'?'Esta versão usa a medição de modulação anterior, sem pico estatístico.':v==='0.4.1'?'Esta versão é anterior às correções de escuta e de legibilidade.':v==='0.4.0'?'Esta versão usa escuta mono e medidores sem sincronização com o áudio.':'Esta versão não inclui a tela de modulação.')
  }
  select.onchange=refresh
  refresh()

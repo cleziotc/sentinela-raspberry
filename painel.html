@@ -477,16 +477,29 @@ function outputTime(ctx){
   stamp.contextTime+Math.max(0,performance.now()-stamp.performanceTime)/1000)
  return ctx.currentTime-(ctx.outputLatency||0)
 }
+// Se o navegador saltar quadros, conservar os dois extremos das janelas omitidas.
+function includePeaks(previous,next){
+ if(!previous||!Number.isFinite(previous[2])||!Number.isFinite(next[2]))return next
+ return [next[0],next[1],Math.max(previous[2],next[2]),Math.min(previous[3],next[3])]
+}
 function advanceAudio(p){
  if(player!==p)return
  const now=outputTime(p.ctx)
- while(p.timeline.length&&now>=p.timeline[0].at+.25)p.timeline.shift()
+ let pending
+ while(p.timeline.length&&now>=p.timeline[0].at+.25){
+  const old=p.timeline.shift()
+  if(now<old.at+.5){
+   for(let i=old.cursor??0;i<10;i++)pending=includePeaks(pending,old.samples[i])
+  }
+ }
  const block=p.timeline[0]
  if(block&&now>=block.at&&(!p.ctx.state||p.ctx.state==='running')){
   const j=Math.min(9,Math.floor((now-block.at)*40))
   stereoLamp(p,block.mask&(1<<j))
-  if(p.shown!==block.samples[j]){
-   p.shown=block.samples[j]
+  if(j>=(block.cursor??0)){
+   for(let i=block.cursor??0;i<=j;i++)pending=includePeaks(pending,block.samples[i])
+   block.cursor=j+1
+   p.shown=pending
    if(typeof followSound==='function')followSound(p.i,p.shown,block,j)
   }
  }else{

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import usb_radio
 from acquisition import Acquisition
-from modulation import DEFAULT_MOD, ModulationMeter, mod_settings, modulation, usable_mpx
+from modulation import DEFAULT_MOD, ModulationMeter, ModulationPath, mod_settings, modulation, usable_mpx
 import os
 import queue
 import select
@@ -142,7 +142,7 @@ def _vu(power, discarded):
     return np.round(10*np.log10(np.maximum(means,1e-12)),1).tolist()
 
 
-def inspect(raw, audio=None):
+def inspect(raw, audio=None, path=None):
     iq, mixed, base, clip = _rf_input(raw)
     z = base[40:-40]
     mpx, offset = _demodulate(z)
@@ -152,9 +152,18 @@ def inspect(raw, audio=None):
     audio_vu = []
     result = dict(rf=db(np.mean(power)), offset_hz=offset,
                 floor=spectral_floor(iq) if clip<.1 else None, fading=fading,
-                mpx=modulation(mixed) if clip<.001 else None,
+                mpx=None,
                 audio=_audio_level(mpx, audio.us if audio else 75, audio_vu), clip=round(100*float(clip), 4),
                 **_multiplex_levels(mpx))
+    # Reiniciar a sobreposição antes de anexar blocos sem RF confiável.
+    valid = False
+    if clip<.001:
+        limit = audio.rf_limit if audio is not None else -85
+        valid = (result['rf']>=limit and result['rf']-result['floor']>=35
+                 and fading<=.34 and abs(offset)<=25000)
+        result['mpx'] = modulation(mixed,path if valid else None)
+    if path is not None and not valid:
+        path.reset()
     if result['mpx']:
         peaks = result['mpx'].pop('peaks')
         result['fast'] = [[a,r,round(p,3),round(n,3)]
@@ -264,8 +273,9 @@ class Stereo:
     def frame(self, mpx, mono, us, m, rf_limit):
         good = m['rf']>=rf_limit and usable_mpx(m)
         mask,side = self.side(mpx,us,good)
+        measured = good and not m['mpx'].get('transition')
         samples = [v for a,r,p,n in m['fast'] for v in
-                   (a,r,p if good else math.nan,n if good else math.nan)]
+                   (a,r,p if measured else math.nan,n if measured else math.nan)]
         injections = [v if good and v is not None else -1 for v in m['mpx']['injection']]
         return FRAME.pack(b'FM41',mask,m['serial'],*samples,*injections)+mono+side
 
@@ -502,7 +512,8 @@ def stream(preset, audio=None, acquisition=None):
             fd = proc.stdout.fileno()
             for _ in range(2):
                 read_block(fd)
-            origin = time.monotonic()
+            path = ModulationPath()
+            origin = last = time.monotonic()
             blocks = 0
             while True:
                 raw = read_block(fd)
@@ -511,7 +522,11 @@ def stream(preset, audio=None, acquisition=None):
                     error = TimeoutError('Atraso excessivo de aquisição')
                     error.discarded_samples = BLOCK
                     raise error
-                metrics = inspect(raw, audio)
+                now = time.monotonic()
+                if now-last>.6:
+                    path.reset()
+                last = now
+                metrics = inspect(raw, audio, path)
                 if acquisition is not None:
                     acquisition.received(proc.pid, audio)
                 yield metrics

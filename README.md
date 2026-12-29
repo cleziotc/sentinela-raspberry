@@ -1,10 +1,12 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.4.2**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.4.3**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
-**Novo na v0.4.2** — Em **Monitor** ou **Modulação**, inicie a escuta e alterne entre **Mono** e **Estéreo**. O LED acompanha o sincronismo do decodificador no trecho reproduzido. Se o fluxo sincronizado falhar, o navegador tenta recuperar a escuta em mono. Na tela de modulação, o número central mostra o pico a cada meio segundo e a agulha se move suavemente. Veja [escuta e sincronismo](docs/modulacao.md#escuta-e-sincronismo).
+**Novo na v0.4.3** — O medidor usa blocos sobrepostos para capturar picos curtos e reduz a influência dos graves no cálculo do centro da portadora. Na tela **Modulação**, o [pico estatístico](docs/modulacao.md#pico-estatístico) complementa o máximo amostrado.
+
+Em **Monitor** ou **Modulação**, inicie a escuta e alterne entre **Mono** e **Estéreo**. O LED acompanha o sincronismo do decodificador no trecho reproduzido. Se o fluxo sincronizado falhar, o navegador tenta recuperar a escuta em mono. Na tela de modulação, o número central mostra o pico a cada meio segundo e a agulha se move suavemente. Veja [escuta e sincronismo](docs/modulacao.md#escuta-e-sincronismo).
 
 **Modulação** — Clique no VU de modulação de uma emissora ou abra **Modulação**. Acompanhe os picos, o histórico de 60 segundos, os VUs de áudio e RF e as estimativas de injeção. O botão **Limite** abre os ajustes da emissora. Veja [como interpretar e validar as leituras](docs/modulacao.md).
 
@@ -46,7 +48,7 @@ Em **Configurações → Gravações de ocorrências**, o administrador pode hab
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.4.2 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.4.3 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

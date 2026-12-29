@@ -27,7 +27,7 @@ for(const [,id,w,h] of page.matchAll(/<canvas id="(\w+)" width="(\d+)" height="(
 nodes.graphBox.clientWidth=1226
 const stations=[{slot:1,name:'Classic Pan',mhz:88.3,enabled:true},{slot:4,name:'107 FM',mhz:107.5,enabled:true}]
 const data={slot:1,stations,identity:'a',live:true,can_listen:true,gain:32.8,
- settings:{limit:110,us:75,trim:0,hold:3},current:{total:102.2,peak:108.3,positive:76.6,negative:-76,quality:'Alta',injection:[9,3.2,2.4,2.3,2.1]},
+ settings:{limit:110,us:75,trim:0,hold:3},current:{total:102.2,robust:103.1,peak:108.3,positive:76.6,negative:-76,quality:'Alta',injection:[9,3.2,2.4,2.3,2.1]},
  signal:{audio:-9.6,rf:-16.8,clip:0},carrier:{ppm:1.41},acquisition:{receiving:true,gaps:0},
  series:Array.from({length:240},(_,i)=>[59.75-i/4,i===90?null:95+Math.sin(i*1.74)*5+9*Math.sin(i*.4),[9,3.2,2.4,2.3,2.1].map(v=>v+Math.sin(i*.1)*.2)])}
 let posted
@@ -45,6 +45,8 @@ async function test(){
  await turn()
  assert.equal(nodes.name.textContent,'Classic Pan')
  assert.match(nodes.dial['aria-label'],/102,2%/)
+ assert.match(nodes.dial['aria-label'],/Pico estatístico · 3 s · 103,1%/)
+ assert.deepEqual([...ctx.includePeaks([-20,-30,95,-60],[-10,-20,50,-80])],[-10,-20,95,-80])
  assert.match(nodes.injection['aria-label'],/RDS2 · 3 2,1%/)
  assert.equal(nodes.play0.disabled,false)
  if(canvas){

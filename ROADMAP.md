@@ -9,13 +9,14 @@ O monitor de transmissão deve continuar operando com até quatro receptores ind
 | 0.4.0 | [Modulação por emissora, histórico de 60 s e deênfase](docs/modulacao.md) | Sinais de referência e limites por emissora |
 | 0.4.1 | Escuta mono/estéreo e medidores sincronizados | Separação L/R, perda do piloto, relógio de saída e quatro escutas simultâneas |
 | 0.4.2 | Recuperação de áudio e legibilidade | Escuta no Chrome, rajadas de rede e retenção de picos |
-| 0.4.3 | Multicanal e refinamento da visão geral | Comparação com o [layout V3](DESIGN.md) e escuta |
+| 0.4.3 | Precisão e pico estatístico | Graves, pulsos na troca de blocos e saltos de sintonia |
+| 0.4.4 | Potência MPX e tempo acima dos limites | Janela de 60 s, lacunas e limites configuráveis |
+| 0.4.5 | Multicanal e refinamento da visão geral | Comparação com o [layout V3](DESIGN.md) e escuta |
 | 0.5.0 | Espectro MPX e Cascata | Conferir frequências e marcações RDS e RDS2 |
-| 0.5.1 | Potência MPX em dBr | Janela completa e lacunas de aquisição |
 | 0.6.0 | Análise estéreo com a deênfase configurada | Testes L/R e 50/75 µs |
 | 0.7.0 e 0.7.1 | Decodificação RDS e depois RDS2 | Dados conhecidos e perda de sincronismo |
 | 0.8.0 e 0.8.1 | Alarmes, históricos e relatórios | Rastreabilidade por emissora |
 | 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
 | 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
 
-A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.4.2 ainda estão planejados.
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.4.3 ainda estão planejados.

@@ -9,7 +9,13 @@ MOD_RATE = 512000
 # Ramo mais largo que o da escuta para preservar as bandas laterais de FM.
 _MOD_FIR = signal.firwin(73, 165000, fs=1024000).astype('f')
 _MOD_N = MOD_RATE // 4
-_MOD_HZ = fft.rfftfreq(_MOD_N,1/MOD_RATE)
+_MOD_GUARD = MOD_RATE//1000
+_MOD_HZ = fft.rfftfreq(_MOD_N+2*_MOD_GUARD,1/MOD_RATE)
+_MOD_CENTER = np.hanning(_MOD_N)
+_MOD_CENTER = (_MOD_CENTER/_MOD_CENTER.sum()).astype('f')
+# Duas estimativas sobrepostas para detectar uma mudança dentro de um bloco.
+_MOD_CHECK = np.blackman(MOD_RATE*160//1000)
+_MOD_CHECK = (_MOD_CHECK/_MOD_CHECK.sum()).astype('f')
 # Corrigir a resposta da diferença de fase. Transição cossenoidal de 80 a 92 kHz.
 _MOD_EQ = ((.5+.5*np.cos(np.pi*np.clip((_MOD_HZ-80000)/12000,0,1)))
            / np.sinc(_MOD_HZ/MOD_RATE)).astype('f')
@@ -39,14 +45,57 @@ def _injection(psd, hz, half_width, noise):
     return round(100*math.sqrt(2*power),3)
 
 
-def modulation(mixed):
-    wide = signal.oaconvolve(mixed,_MOD_FIR)[::2]
-    z = wide[18:18+_MOD_N+1]
+class ModulationPath:
+    """Apenas uma captura USB contínua. Nunca compartilhar entre sintonias."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.tail = self.center = None
+
+
+def _stat_peak(x):
+    # P0,1 e P99,9 por trecho de 50 ms. Partição, sem ordenar o bloco todo.
+    # A primeira janela depois de uma lacuna dispõe de apenas 48 ms.
+    a = x.reshape(-1, x.shape[-1])
+    at = (a.shape[1]-1)*.001
+    i = int(at)
+    q = np.partition(a, (i,i+1,-i-2,-i-1), axis=1)
+    f = at-i
+    low = float(((1-f)*q[:,i]+f*q[:,i+1]).min())
+    high = float(((1-f)*q[:,-1-i]+f*q[:,-2-i]).max())
+    return 100*max(abs(low),abs(high))
+
+
+def modulation(mixed, path=None):
+    # Sobrepor 2 ms e excluir 1 ms de cada extremidade após a filtragem.
+    # Assim cada intervalo interno é medido exatamente uma vez, com atraso de 1 ms.
+    tail = path.tail if path is not None else None
+    pad = 4*_MOD_GUARD
+    joined = np.empty(len(mixed)+pad,dtype=mixed.dtype)
+    joined[:pad] = 0 if tail is None else tail
+    joined[pad:] = mixed
+    wide = signal.oaconvolve(joined,_MOD_FIR)[::2]
+    z = wide[18:18+_MOD_N+2*_MOD_GUARD+1]
     phase = np.angle(z[1:]*z[:-1].conj())*(MOD_RATE/(2*np.pi*75000))
-    bins = fft.rfft(phase)
-    bins[0] = 0
-    # Retirar bordas do filtro de canal e do bloco periódico.
-    composite = fft.irfft(bins*_MOD_EQ)[512:-512]
+    # O peso de Hann atua só na estimativa do centro, nunca nos picos.
+    inner = phase[_MOD_GUARD:-_MOD_GUARD]
+    center = float(inner @ _MOD_CENTER)
+    step = path is not None and path.center is not None and abs(center-path.center)*75000>450
+    drift = float(inner[:len(_MOD_CHECK)] @ _MOD_CHECK)-float(inner[-len(_MOD_CHECK):] @ _MOD_CHECK)
+    transition = step or abs(drift)*75000>600
+    if path is not None:
+        if transition:
+            path.reset()
+        else:
+            path.tail = mixed[-pad:].copy()
+            path.center = center
+    composite = fft.irfft(fft.rfft(phase-center)*_MOD_EQ)[_MOD_GUARD:-_MOD_GUARD]
+    # Não há amostras válidas do receptor anterior no início de uma captura.
+    first = 0 if tail is not None else 2*_MOD_GUARD
+    blocks = composite.reshape(5,-1)
+    robust = (_stat_peak(blocks) if not first else
+              max(_stat_peak(blocks[0,first:]),_stat_peak(blocks[1:])))
     psd = abs(fft.rfft(composite[8192:8192+len(_MOD_WIN)]*_MOD_WIN))**2*_MOD_SCALE
     # Bins de 5 Hz. As três janelas RDS2 não se sobrepõem.
     def median_noise(a,b):
@@ -56,12 +105,12 @@ def modulation(mixed):
     n1,n2 = median_noise(61500,63500),median_noise(78500,79900)
     streams = [_injection(psd,hz,2250,n1+(n2-n1)*ratio)
                for hz,ratio in [(66500,.25),(71250,.5),(76000,.8)]]
-    # Dez janelas por bloco, preservando os cortes de borda de 1 ms.
     edges = np.arange(10)*(_MOD_N//10)
-    edges[1:] -= 512
+    edges[0] = first
     pos = np.maximum.reduceat(composite,edges)
     neg = np.minimum.reduceat(composite,edges)
     return dict(positive=100*float(pos.max()), negative=100*float(neg.min()),
+                robust=robust, transition=transition,
                 peaks=list(zip((75*pos).tolist(),(75*neg).tolist())),
                 injection=[pilot,rds,*streams])
 
@@ -91,6 +140,8 @@ class ModulationMeter:
             self.clear('Sem medição')
         elif not usable_mpx(m):
             self.clear('Sinal instável')
+        elif raw.get('transition'):
+            self.clear('Salto de sintonia')
         else:
             factor = 1+self.settings['trim']/100
             pos,neg = raw['positive']*factor,raw['negative']*factor
@@ -100,14 +151,17 @@ class ModulationMeter:
                 self.frames.clear()
             if 'fast' in m:
                 self.frames.append((round(tick*1000),m['fast']))
-            self.hold.append((tick,total))
-            peak = max(v for at,v in self.hold if tick-at < self.settings['hold'])
+            self.hold.append((tick,total,round(raw['robust']*factor,1)))
+            recent = [(v,r) for at,v,r in self.hold if tick-at < self.settings['hold']]
+            peak = max(v for v,_ in recent)
+            robust = max(r for _,r in recent)
             confidence = 'Alta' if m['rf']-m['floor']>=45 and m['fading']<.2 and m['clip']==0 else 'Moderada'
             self.current = dict(total=total,positive=round(.75*pos,1),negative=round(.75*neg,1),
-                                peak=peak, quality=confidence,
+                                peak=peak, robust=robust, quality=confidence,
                                 injection=[round(v*factor,1) if v is not None else None
                                            for v in raw['injection']])
-        self.series.append((tick,self.current.get('total'),self.current.get('injection')))
+        self.series.append((tick,self.current.get('total'),self.current.get('injection'),
+                            self.current.get('robust')))
 
     def window(self, now):
-        return [[round(now-at,3),v,sub] for at,v,sub in self.series if 0<=now-at<60]
+        return [[round(now-at,3),v,sub,r] for at,v,sub,r in self.series if 0<=now-at<60]

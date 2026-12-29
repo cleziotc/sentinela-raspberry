@@ -233,13 +233,15 @@ function historyChart({series,settings}){
   else{txt(name,a-120,482,19,fg);right(value(v,'%'),a+120,482,28,col,1)}
  })
 }
-function gauge({settings:{limit,hold},current:{total,peak,positive,negative},motion,held}){
+function gauge({settings:{limit,hold},current:{total,peak,positive,negative,robust},motion,held}){
  const arcValue=motion?.total??total
  const over=total>limit
- start('dial','Modulação total '+value(total,'%')+'. Pico em '+hold+' s '+value(held??peak,'%')+'. Limite '+limit+'%')
- $('dial').title='Traço branco · pico em '+hold+' s · '+value(held??peak,'%')
+ const stats='Pico estatístico · '+hold+' s'
+ const label=stats+' · '+value(robust,'%')
+ start('dial','Modulação total '+value(total,'%')+'. Pico em '+hold+' s '+value(held??peak,'%')+'. Limite '+limit+'%. '+label)
+ $('dial').title='Traço branco · pico em '+hold+' s · '+value(held??peak,'%')+'\n'+label+' · Extremos de 0,1% e 99,9% por janela de 50 ms.'
  title(26,42,'dial','Modulação total')
- tag(386,42,190,36,(over?'Acima de ':'Normal até ')+limit+'%',over?coral:mint,17,true)
+ tag(386,42,190,36,!valid(total)?'Sem medição':(over?'Acima de ':'Normal até ')+limit+'%',!valid(total)?gold:over?coral:mint,17,true)
  const x=301,y=254,r=176,theta=v=>pi*(.795+1.41*clamp(v/130))
  function mark(v,a,b,color,width){
   const k=theta(v)
@@ -258,7 +260,9 @@ function gauge({settings:{limit,hold},current:{total,peak,positive,negative},mot
  if(valid(peak))mark(peak,r-19,r+16,white,4)
  center(value(total),x-13,y+2,total>=100?55:63,over?coral:white,1)
  txt('%',x+78,y+12,26,over?coral:mint,1)
- center('MODULAÇÃO',x,y+56,17,fg,1)
+ center('MODULAÇÃO',x,y+53,17,fg,1)
+ center(stats,x,348,16,dim)
+ center(value(robust,'%'),x,378,25,blue,1)
  line(27,417,575,417);line(x,437,x,503)
  readout(151,449,'Pico positivo',value(positive,'',true),'kHz',mint)
  readout(451,449,'Pico negativo',value(negative),'kHz',blue)
@@ -330,6 +334,7 @@ function cancelFrames(){
 function drawInstant(sample,owner,now){
  const live=liveLevels(sample,selected.settings,owner,now)
  if(!valid(live.current.total))live.current={quality:'Sem medição'}
+ else live.current.robust=owner===player?owner.robust:selected.current.robust
  const data={...selected,...live}
  if(owner.paintAt==null||now-owner.paintAt>=.045||!live.motion||now<owner.paintAt){
   owner.paintAt=now
@@ -340,8 +345,10 @@ function drawInstant(sample,owner,now){
 function followSound(i,sample,block,j){
  if(!selected)return
  if(visual.last)cancelFrames()
- drawInstant(sample,player,outputTime(player.ctx))
- if(player.rendered===block)return
+ if(player.rendered===block){
+  drawInstant(sample,player,outputTime(player.ctx))
+  return
+ }
  player.rendered=block
  // O histórico contém blocos completos. Não adiantar o pico do bloco em reprodução.
  const serial=selected.signal?.serial
@@ -349,6 +356,9 @@ function followSound(i,sample,block,j){
  const drop=serial==null?1:ahead<=12?ahead+1:0
  const series=drop?selected.series.slice(0,-drop):selected.series
  const delay=series.at(-1)?.[0]||0
+ // A estatística só está disponível ao final de um bloco inteiro.
+ player.robust=series.at(-1)?.[3]
+ drawInstant(sample,player,outputTime(player.ctx))
  visibleSeries=series.map(([age,total,sub])=>[age-delay,total,sub])
  const injection=block.injection.map(v=>valid(v)?v*(1+selected.settings.trim/100):null)
  historyChart({...selected,series:visibleSeries})
@@ -360,7 +370,9 @@ function animateMeters(){
  if(!selected||document.hidden||player?.side)return
  const now=performance.now()
  let sample
- while(visual.queue.length&&visual.queue[0].at<=now)sample=visual.queue.shift().sample
+ while(visual.queue.length&&visual.queue[0].at<=now){
+  sample=includePeaks(sample,visual.queue.shift().sample)
+ }
  if(sample)drawInstant(sample,visual,now/1000)
  if(visual.queue.length)visual.animation=requestAnimationFrame(animateMeters)
 }

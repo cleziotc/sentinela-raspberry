@@ -16,11 +16,23 @@ O navegador usa o relógio de saída do áudio para mostrar os valores do canal 
 
 Se a fila ficar atrasada, o navegador descarta áudio antigo e retoma a reprodução. Se o fluxo sincronizado for interrompido ou vier em formato inesperado, o navegador tenta uma vez o fluxo mono compatível. Nesse caso, o botão Estéreo fica desativado e os medidores voltam a acompanhar as leituras do servidor. Para tentar o estéreo novamente, clique em **Parar** e **Ouvir**.
 
+## Pico estatístico
+
+Em **Modulação**, o número central continua mostrando o pico amostrado no intervalo de leitura. O traço branco retém o máximo por 1, 3 ou 5 segundos, conforme o ajuste da emissora. A leitura azul **Pico estatístico** usa essa mesma retenção. Compare-a com o traço branco. Ela pode superar o número central quando um pico anterior ainda está retido.
+
+A cada 50 ms calculamos os percentis 0,1 e 99,9 do desvio com sinal e escolhemos o maior valor absoluto. Os extremos mais raros pesam menos nessa leitura. O histórico, o limite visual e os desvios positivo e negativo continuam usando os picos amostrados. Durante a escuta, a estatística usa blocos completos até o trecho ouvido. Um valor isolado não identifica a origem de uma falha.
+
+## Continuidade e qualidade
+
+Cada fluxo USB mantém seus próprios 2 ms de I/Q para sobreposição. A medição avança 250 ms por bloco com deslocamento de 1 ms em relação à aquisição. Na partida ou ao reiniciar a sobreposição, os primeiros e últimos 1 ms do bloco ficam fora da leitura imediata. O bloco seguinte recupera o último milissegundo. A primeira janela estatística tem 48 ms. Falha de RF, saturação, sintonia nova ou intervalo de leitura superior a 600 ms interrompem a continuidade.
+
+A janela de Hann pondera apenas a estimativa do centro da portadora. Um deslocamento superior a 450 Hz entre centros consecutivos ou uma diferença superior a 600 Hz entre as estimativas de início e fim do bloco indica **Salto de sintonia**. Essas verificações experimentais suspendem a leitura de modulação naquele bloco e zeram a retenção. A aquisição, a escuta e os alarmes de transmissão continuam independentes. O indicador pode também reagir a conteúdo subsônico. Não há ajuste automático do PPM ou do ganho.
+
 ## Interpretação
 
 - Na tela Modulação, o número central indica o maior módulo dos picos positivo e negativo observados no último intervalo de aproximadamente meio segundo. A agulha e as barras têm movimento suavizado. O áudio e a RF mostram a média de potência no intervalo, convertida para dB. Durante a escuta sincronizada, o cartão da emissora em Monitor segue o mesmo critério. A referência de 100% é 75 kHz. O traço branco marca o pico retido e a marca vermelha indica o limite escolhido. A escala termina em 130% e o número central continua mostrando o valor calculado.
 - O histórico em memória cobre até 60 segundos. Mínima, média aritmética e máxima consideram apenas os picos de blocos válidos. A média de picos é diferente da potência MPX em dBr. A troca de sintonia, a correção de amplitude e o reinício descartam a janela. O histórico de ocorrências permanece separado.
-- A demodulação usa um ramo de banda larga antes da deênfase. O receptor digitaliza a 1,024 MS/s. O processamento filtra o canal, reduz para 512 kS/s, calcula as diferenças de fase, retira a média e aplica transição de 80 a 92 kHz. Descarta 1 ms em cada extremidade para evitar transientes. Picos muito curtos nessa região podem passar despercebidos.
+- A demodulação usa um ramo de banda larga antes da deênfase. O receptor digitaliza a 1,024 MS/s. O processamento filtra o canal, reduz para 512 kS/s, calcula as diferenças de fase, remove o centro estimado e aplica transição de 80 a 92 kHz. A sobreposição preserva as transições internas do fluxo válido.
 - Uma janela Hann de 200 ms estima as injeções pelo desvio de pico de uma senoide de mesma potência, descontando o piso local. O piloto usa 19 kHz ±25 Hz. RDS e RDS2 usam ±2,25 kHz ao redor de 57, 66,5, 71,25 e 76 kHz. Um traço indica estimativa indisponível. Ruído e interferências também podem ocupar essas faixas. A confirmação de dados exige decodificação.
 - RF abaixo do limite, saturação, interrupção, variação excessiva de amplitude ou margem insuficiente sobre o piso suspendem a estimativa. A confiança é uma indicação operacional. Ruído, multipercurso, canais adjacentes, ganho e filtros podem alterar os picos. Compare com uma referência antes de decidir ajustes no transmissor.
 
