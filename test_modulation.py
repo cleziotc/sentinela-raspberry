@@ -1,5 +1,6 @@
 """Sinais FM sintetizados, limites isolados por emissora e acesso pelo painel."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -32,6 +33,10 @@ class Deviation(unittest.TestCase):
                   (1125,71250),(750,76000)])
         feed = radio.AudioFeed()
         a = radio.inspect(raw,feed)
+        spec=a['mpx']['spectrum']
+        self.assertEqual(len(spec),401)
+        for hz,level in [(8000,-9),(19000,-21),(57000,-30),(66500,-34),(71250,-36),(76000,-40)]:
+            self.assertAlmostEqual(max(spec[hz//200:hz//200+2]),level,delta=1)
         feed.us = 50
         b = radio.inspect(raw,feed)
         self.assertEqual(a['mpx'],b['mpx'])
@@ -128,6 +133,44 @@ class Web(unittest.TestCase):
         self.assertTrue(data['read_only'])
         self.assertNotIn(self.rows[0]['name'],str(data))
         self.assertEqual(call(self.addr,'/settings/modulation',h,self.edit)[0],403)
+
+        multi=json.loads(call(self.addr,'/api/modulation?slot=multi',h)[2])
+        self.assertEqual([r['slot'] for r in multi['channels']],[2])
+        self.assertNotIn(self.rows[0]['name'],str(multi))
+        self.assertNotIn('port',multi['channels'][0])
+        self.assertTrue(multi['read_only'])
+
+    def test_multichannel(self):
+        def view():
+            return json.loads(call(self.addr,'/api/modulation?slot=multi',self.h)[2])['channels']
+        self.assertEqual(call(self.addr,'/api/modulation?slot=multi')[0],401)
+        ch=self.app.channels[0]
+        ch.acquisition.received(os.getpid(),ch.audio)
+        ch.update(radio.inspect(radio.synthetic()))
+        a,b=view()
+        self.assertEqual(a['status'],'Normal')
+        self.assertEqual(a['current'],ch.mod.current)
+        self.assertEqual(len(a['spectrum']),401)
+        self.assertNotIn('spectrum',ch.m)
+        self.assertNotIn('spectrum',ch.mod.current)
+        self.assertGreater(a['seconds'],0)
+        self.assertIsNone(a['power'])
+        self.assertIsNone(b['signal'])
+        ch.below['audio']=.25
+        self.assertEqual(view()[0]['status'],'Contagem')
+        ch.active['audio']='Teste'
+        self.assertEqual(view()[0]['status'],'Em alerta')
+        ch.mod.power=7.3
+        self.assertEqual(view()[0]['power'],7.3)
+        ch.acquisition.snapshot=lambda:dict(receiving=False)
+        stale=view()[0]
+        for key in ('power','spectrum','signal','ppm'):
+            self.assertIsNone(stale[key])
+        self.assertNotIn('total',stale['current'])
+        ch.fault('Sem USB')
+        self.assertEqual(view()[0]['status'],'Falha')
+        ch.p['enabled']=False
+        self.assertEqual([r['slot'] for r in view()],[2])
 
     def test_upgrade_legacy_file(self):
         old=dict(limit=103,us=50,trim=-.5,hold=1)

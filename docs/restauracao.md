@@ -2,15 +2,15 @@
 
 Em **Atualizações**, confira a versão em execução. Escolha **Restaurar versão local**, selecione o destino e confirme a troca. O administrador precisa entrar novamente após o reinício. A recepção fica interrompida durante a troca, portanto programe uma janela de manutenção.
 
-A v0.4.6 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
+A v0.4.7 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
 
 | Destino | Recursos |
 | --- | --- |
+| v0.4.6 | Potência MPX e durações na visão individual, sem o Multicanal |
 | v0.4.5 | Confiança estabilizada, antes da potência MPX e das durações |
 | v0.4.4 | Medição contínua com indicador de confiança instantâneo |
-| v0.4.3 | Pico estatístico com risco de lacunas por falso salto de sintonia |
 
-As três versões anteriores leem os ajustes de modulação existentes. O limite de potência fica em arquivo separado e volta a ser usado na v0.4.6. A integração recomeça após o reinício.
+As três versões anteriores leem os ajustes de modulação existentes. O limite de potência fica em arquivo separado e é usado a partir da v0.4.6. A integração recomeça após o reinício.
 
 O seletor permanece disponível em todas as versões restauradas. A versão escolhida persiste após reiniciar o Raspberry. Para instalar uma nova atualização do GitHub, selecione a versão marcada como **Instalada** e clique em **Voltar à instalada**. Depois use **Verificar versões**.
 

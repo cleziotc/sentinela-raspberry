@@ -1284,6 +1284,27 @@ class Monitor:
                     f"Limite MPX {settings['power_limit']:+.1f} dBr · Deênfase {settings['us']} µs · Pico {settings['hold']} s · "
                     f"Correção {settings['trim']:+g}%")
 
+    def multichannel_view(self, scope=None):
+        # Uma fotografia dos canais permitidos. Sem séries, USB ou dados de configuração privada.
+        stations = []
+        with self.lock:
+            for c,key in zip(self.channels,station_keys(self.rows)):
+                if not c.p['enabled'] or (scope is not None and key not in scope):
+                    continue
+                valid = bool(c.m) and not c.error and (not self.live or c.acquisition.snapshot()['receiving'])
+                current = c.mod.current if valid or c.error else dict(quality='Aguardando leitura')
+                status = ('Falha' if c.error else 'Sem leitura' if not valid else
+                          'Em alerta' if c.active else 'Contagem' if any(c.below.values()) else 'Normal')
+                stations.append(dict(
+                    slot=c.slot,name=c.p['name'],mhz=c.p['mhz'],status=status,
+                    settings=c.mod.settings,current=current,
+                    power=c.mod.power if valid else None,
+                    seconds=c.mod.integrated_seconds if valid else 0,
+                    ppm=c.carrier.current.get('ppm') if valid else None,
+                    signal=dict(audio=c.m['audio'],rf=c.m['rf']) if valid else None,
+                    spectrum=c.mod.spectrum if valid else None))
+        return dict(channels=stations,live=self.live,version=appliance.VERSION)
+
     def modulation_view(self, slot, scope=None):
         with self.lock:
             stations, selected = [], None
@@ -3521,10 +3542,13 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
             if not display and route=='/api/modulation':
                 try:
-                    slot = int(dict(parse_qsl(query,max_num_fields=1)).get('slot','0'))
+                    slot = dict(parse_qsl(query,max_num_fields=1)).get('slot','0')
+                    if slot!='multi':
+                        slot = int(slot)
                 except ValueError:
                     return self.reply(400,b'{}')
-                data = monitor.modulation_view(slot,self.scope)
+                data = (monitor.multichannel_view(self.scope) if slot=='multi'
+                        else monitor.modulation_view(slot,self.scope))
                 if self.viewer:
                     data.pop('identity',None)
                 data.update(read_only=bool(self.viewer),can_listen=can_listen,

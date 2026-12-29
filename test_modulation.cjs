@@ -10,7 +10,8 @@ const stub=new Proxy({measureText:s=>({width:s.length*12}),createLinearGradient:
 const nodes={},images={}
 class Element{
  constructor(){this.style={setProperty:noop};this.children=[];this.dataset={}}
- set innerHTML(html){for(const [,id] of html.matchAll(/id="([^"]+)"/g))nodes[id]=new Element()}
+ set innerHTML(html){for(const [,id] of html.matchAll(/id="([^"]+)"/g))nodes[id]=Object.assign(new Element(),{id})}
+ getContext(){return canvas?(images[this.id]=canvas.createCanvas(this.width,this.height)).getContext('2d'):stub}
  setAttribute(k,v){this[k]=v}
  append(el){this.children.push(el)}
  replaceChildren(){this.children=[]}
@@ -34,6 +35,12 @@ const data={slot:1,stations,identity:'a',live:true,can_listen:true,gain:32.8,
          {limit:110,seconds:.8,percent:1.33,marks:'001'+'0'.repeat(36)+'1'}]},
  signal:{audio:-9.6,rf:-16.8,clip:0},carrier:{ppm:1.41},acquisition:{receiving:true,gaps:0},
  series:Array.from({length:240},(_,i)=>[59.75-i/4,i===90?null:95+Math.sin(i*1.74)*5+9*Math.sin(i*.4),[9,3.2,2.4,2.3,2.1].map(v=>v+Math.sin(i*.1)*.2)])}
+const multiData={live:true,read_only:true,can_listen:true,channels:['Classic Pan','Jovem Pan','Nativa','89 FM'].map((name,i)=>({
+ slot:i+1,mhz:[88.3,91.1,103.1,89.5][i],name,settings:data.settings,
+ status:['Normal','Contagem','Em alerta','Falha'][i],seconds:i===0?60:i===3?0:32,power:i===0?7.8:null,ppm:i===3?null:.18,
+ signal:i===3?null:data.signal,current:i===3?{quality:'Sem leitura'}:data.current,
+ spectrum:i===3?null:Array.from({length:401},(_,j)=>-65+15*Math.sin(j))
+}))}
 let posted
 const ctx={document:{getElementById:id=>nodes[id],createElement:()=>new Element()},console,
  window:{addEventListener:noop},history:{replaceState:noop},location:{hash:'#1'},Option:class{},Path2D:canvas?.Path2D||class{},
@@ -119,6 +126,35 @@ async function test(){
  assert.equal(nodes.play0.disabled,true)
  assert.doesNotMatch(nodes.dial['aria-label'],/102,2%/)
  assert.equal(nodes.content.hidden,false)
+ const mc={...ctx,location:{hash:'#multicanal'},fetch:async url=>{
+  assert.equal(url,'/api/modulation?slot=multi')
+  return {ok:true,json:async()=>multiData}
+ }}
+ vm.runInNewContext(code,mc)
+ await turn()
+ assert.equal(nodes.content.hidden,true)
+ assert.equal(nodes.multi.hidden,false)
+ assert.equal(nodes.configLink.hidden,true)
+ assert.equal(nodes.online.textContent,'● 3 receptores ativos')
+ assert.match(nodes.watts0.textContent,/7,8 dBr/)
+ assert.match(nodes.watts1.textContent,/32 \/ 60 s/)
+ assert.equal(nodes.health2.textContent,'Em alerta')
+ assert.equal(nodes.play3.disabled,true)
+ assert.match(nodes.scope3['aria-label'],/Sem leitura/)
+ assert.match(nodes.scope0['aria-label'],/RDS2 71,25 kHz 2,3%/)
+ if(canvas)fs.writeFileSync(process.env.FM_TEST_CANVAS+'.multi.png',images.scope0.toBuffer('image/png'))
+ nodes.scope0.clientWidth=340
+ vm.runInNewContext("player={ctx:{currentTime:10},i:0,side:true,shown:block};followSound(0,[-9,-28,72,-55],block,0);player=null",mc)
+ assert.match(nodes.scope0['aria-label'],/96,0%/)
+ assert.equal(nodes.scope0.width,488)
+ if(canvas)fs.writeFileSync(process.env.FM_TEST_CANVAS+'.phone.png',images.scope0.toBuffer('image/png'))
+ mc.show({...multiData,channels:[multiData.channels[2]]})
+ assert.equal(nodes.play0.title,'Ouvir Nativa')
+ assert.equal(vm.runInNewContext('rows[0].slot',mc),3)
+ mc.show({...multiData,channels:[]})
+ assert.equal(nodes.multi.hidden,true)
+ assert.equal(nodes.notice.hidden,false)
+ console.log('Multicanal OK · falha isolada, escuta, tela estreita e escopo')
  console.log('Modulação OK · gráfico, VUs, ajustes, troca de canal e falta de sinal')
 }
 test().catch(err=>{console.error(err);process.exitCode=1})
@@ -139,11 +175,18 @@ function browserCheck(){
    'el("power").getAttribute("aria-label").includes("7,8 dBr")&&el("times").getAttribute("aria-label").includes("12,4 s")&&el("dial").getAttribute("aria-label").includes("102,2%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
   const doc=page.split('<script>')[0].replace('</header>',()=>account+'</header>')+mock+'<script>'+code+'</script></body></html>'
   fs.writeFileSync(file,doc)
-  for(const size of ['1920,1080','520,840']){
+  const checkGrid='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(multiData)+')});'+
+   'setTimeout(()=>{const el=id=>document.getElementById(id);const cards=document.querySelectorAll("#multiGrid article");'+
+   'document.body.dataset.ready=String(cards.length===4&&!el("multi").hidden&&el("play3").disabled&&!el("play1").disabled&&'+
+   'el("scope0").getAttribute("aria-label").includes("102,2%")&&document.documentElement.scrollWidth<=innerWidth+1&&'+
+   '(innerWidth<1800||cards[3].getBoundingClientRect().bottom<=1080))},350)</script>'
+  fs.writeFileSync(dir+'/multi.html',doc.replace(mock,()=>checkGrid))
+  for(const size of ['1920,1080','520,840'])for(const multi of [false,true]){
+   const url='file://'+(multi?dir+'/multi.html#multicanal':file)
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
-    '--window-size='+size,'--virtual-time-budget=800','--dump-dom','file://'+file],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']})
-   assert(out.includes('data-ready="true"'),'Modulação · '+size+' '+out.match(/<body[^>]*>/)?.[0])
-   console.log('Chrome OK · Modulação · '+size)
+    '--window-size='+size,'--virtual-time-budget=800','--dump-dom',url],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']})
+   assert(out.includes('data-ready="true"'),url+' '+size+' '+out.match(/<body[^>]*>/)?.[0])
+   console.log('Chrome OK · '+(multi?'Multicanal':'Modulação')+' · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

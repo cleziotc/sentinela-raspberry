@@ -2,6 +2,20 @@
 
 Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
 
+## Multicanal
+
+Em **Modulação → Multicanal**, cada cartão corresponde a um canal habilitado e autorizado para sua conta. A numeração e a cor são as do canal original. Clique no nome para abrir a medição individual. A grade se adapta à largura disponível. O endereço direto é `/modulacao#multicanal`.
+
+**Ouvir** troca a escuta para a emissora escolhida. O contorno e o botão **Parar** identificam a seleção. Os controles de volume, mono, estéreo e LED ficam acima da grade. Durante a escuta sincronizada, os VUs e as injeções desse canal acompanham o áudio. O espectro e a potência continuam acompanhando a captura. Ao mudar de tela, a escuta para.
+
+O traço branco indica o pico retido de modulação. A potência MPX mostra o progresso até completar 60 segundos válidos. A condição do cartão acompanha os alertas do Monitor. Os limites de modulação e potência são visuais. Se um receptor ficar sem leitura, seus instrumentos ficam sem valores e os demais continuam operando.
+
+### Espectro compacto
+
+A tela reutiliza a FFT de cada bloco de 250 ms antes da deênfase. Soma as potências de linhas de 5 Hz em bandas de 200 Hz centradas de 0 a 80 kHz, com bandas parciais nas extremidades. A escala vertical vai de −90 a 0 dB. Um seno com desvio de pico de 75 kHz concentrado em uma banda corresponde a 0 dB. A referência de potência MPX em dBr é diferente. O traço compacto serve para comparação visual. Os indicadores numéricos de injeção usam suas próprias bandas de integração.
+
+As marcas identificam L+R, piloto de 19 kHz, L−R centrado em 38 kHz, RDS de 57 kHz e RDS2 em 66,5, 71,25 e 76 kHz. As porcentagens estimam injeção. A presença de energia não comprova decodificação. PS, RadioText e medidores L e R independentes ficam para etapas futuras.
+
 ## Escuta e sincronismo
 
 Em **Monitor** ou **Modulação**, inicie a escuta e selecione **Mono** ou **Estéreo**. A aba começa em estéreo automático e mantém a preferência ao alternar entre emissoras. A seleção atua localmente sobre o áudio e não muda a sintonia, os alarmes nem as gravações mono.

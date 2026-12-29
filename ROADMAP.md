@@ -21,4 +21,4 @@ O monitor de transmissão deve continuar operando com até quatro receptores ind
 | 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
 | 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
 
-A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.4.6 ainda estão planejados.
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.4.7 ainda estão planejados.

@@ -18,6 +18,10 @@ A tela individual segue a prévia aprovada para esta etapa. A seleção de emiss
 
 No painel Full HD, o histórico fica à esquerda, o instrumento circular ao centro e a potência MPX à direita, em azul. Logo abaixo, a faixa temporal de 60 segundos reúne o tempo acumulado e a porcentagem acima de cada limite. Quando o limite selecionado coincide com 100%, as duas linhas se unem. Os cartões de áudio e RF, injeção e confiança permanecem na parte inferior. A escuta e os limites continuam no topo, ao lado da emissora. Telas menores reorganizam os cartões.
 
+## Multicanal na v0.4.7
+
+No painel Full HD, a grade V3 exibe até quatro cartões em duas colunas. Cada cartão tem identificação, escuta, potência MPX e estado no topo. O espectro de 0 a 80 kHz fica à esquerda e os VUs à direita. O rodapé separa as três injeções RDS2, o piloto e o RDS. Enquanto a análise estéreo e a decodificação de dados estão em desenvolvimento, a faixa de informações mostra confiança, pico, desvio e deênfase. Os dois VUs inferiores mostram L+R e RF.
+
 ## Atualizações a partir da v0.3.3
 
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.

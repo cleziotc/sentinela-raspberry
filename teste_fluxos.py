@@ -36,6 +36,11 @@ except BrokenPipeError:
                 v=next(g)
                 with m.lock:
                     c.update(v)
+                if i%4==0:
+                    grid=m.multichannel_view()
+                    assert len(grid['channels'])==4
+                    assert len(grid['channels'][c.slot-1]['spectrum'])==401
+                    assert len(json.dumps(grid,allow_nan=False))<15000
                 packet=listener.get(timeout=2)
                 assert len(packet)==32188
                 header=radio.FRAME.unpack_from(packet)

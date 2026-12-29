@@ -83,6 +83,14 @@ def _mpx_block(samples, trim):
     return len(samples), energy, counts, trim
 
 
+def _mini_spectrum(psd, trim):
+    # Reusar a FFT das injeções. Centros de 0 a 80 kHz em passos de 200 Hz.
+    # Cada banda soma potências lineares. Seno de 75 kHz de desvio = 0 dB.
+    bands = np.add.reduceat(psd[:16001], np.r_[0,20:16000:40])
+    power = bands * (2*(1+trim/100)**2)
+    return np.rint(10*np.log10(np.maximum(power,1e-9))).astype(np.int16).tolist()
+
+
 def modulation(mixed, path=None, trim=0):
     # Sobrepor 2 ms e excluir 1 ms de cada extremidade após a filtragem.
     # Assim cada intervalo interno é medido exatamente uma vez, com atraso de 1 ms.
@@ -130,6 +138,7 @@ def modulation(mixed, path=None, trim=0):
     neg = np.minimum.reduceat(composite,edges)
     return dict(positive=100*float(pos.max()), negative=100*float(neg.min()),
                 robust=robust, transition=transition,
+                spectrum=_mini_spectrum(psd,trim),
                 integral=_mpx_block(composite[first:],trim),
                 peaks=list(zip((75*pos).tolist(),(75*neg).tolist())),
                 injection=[pilot,rds,*streams])
@@ -150,6 +159,7 @@ class ModulationMeter:
 
     def clear(self, reason='Aguardando sinal'):
         self.current = dict(quality=reason)
+        self.spectrum = None
         self.integrals = deque(maxlen=240)
         self.power = None
         self.frames = deque(maxlen=3)
@@ -176,6 +186,10 @@ class ModulationMeter:
             if ratio>0:
                 self.power = round(10*math.log10(ratio),4)
                 self.power_history.append((tick,self.power))
+
+    @property
+    def integrated_seconds(self):
+        return sum(b[0] for b in self.integrals)/MOD_RATE
 
     def analysis(self, now):
         history = [[round(now-t,3),p] for t,p in self.power_history if 0<=now-t<60]
@@ -233,6 +247,7 @@ class ModulationMeter:
             if self.series and tick-self.series[-1][0]>.6:
                 self.clear()
             self._integrate(raw,tick)
+            self.spectrum = raw.get('spectrum')
             if 'fast' in m:
                 self.frames.append((round(tick*1000),m['fast']))
             self.hold.append((tick,total,round(raw['robust']*factor,1)))

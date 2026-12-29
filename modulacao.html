@@ -99,6 +99,37 @@ dialog footer{justify-content:flex-end}
 .stereoLed{width:9px;height:9px;border-radius:50%;background:#08101b;box-shadow:0 0 0 1px #50627a}
 .stereoLed[data-lock=true]{background:#51efb7;box-shadow:0 0 8px #51efb799}
 .audioModes[hidden]{display:none}
+.multiLink,.views a{text-decoration:none;color:var(--fg);font-weight:650;border-radius:.55em;padding:.52em .9em;font-size:.92em}
+.multiLink{border:1px solid #344b62;background:#162638;display:flex;align-items:center;gap:.55em}
+.multiLink:hover,.views a:hover{color:var(--mint)}
+.views{margin-left:auto;display:flex;padding:.22em;border:1px solid var(--edge);border-radius:.75em;background:#0e1928}
+.views a[aria-current]{color:var(--mint);background:#163339;border:1px solid #315054}
+#multi h1{margin:0;font-size:1.75em;letter-spacing:-.035em}
+#online{color:var(--mint)}
+#multiAudio{min-width:0;flex:auto}
+#multiAudio .audioBar{padding:0;gap:.7em}
+#multiGrid{display:grid;gap:1vw;grid-template-columns:repeat(2,minmax(0,1fr))}
+#multiGrid article{background:linear-gradient(#122031,#0e1928);border-radius:1vw;border:1px solid var(--edge);overflow:hidden;container-type:inline-size}
+#multiGrid article:has(.listen[data-on=true]){border-color:var(--ch);box-shadow:0 0 0 1px var(--ch)}
+.channelHead,.stationLink{display:flex;align-items:center;gap:1.5cqw}
+.channelHead{border-bottom:1px solid var(--edge);min-height:7.6cqw;padding:1cqw 2.4cqw;font-size:2.1cqw;white-space:nowrap}
+.channelHead .listen{padding:.5em 1em;min-width:13cqw}
+.stationLink{flex:1;min-width:0;text-decoration:none;color:var(--ch);font-weight:700;font-size:2.25cqw}
+.stationLink b{font-size:2.93cqw;overflow:hidden;text-overflow:ellipsis;color:white;letter-spacing:-.035em}
+.stationLink:hover b{color:var(--ch)}
+.stationLink span{border-radius:.45em;padding:.25em .6em;border:1px solid color-mix(in srgb,var(--ch) 25%,transparent);background:color-mix(in srgb,var(--ch) 9%,transparent)}
+.watts{min-width:22cqw;text-align:right;font-variant-numeric:tabular-nums}
+.health{min-width:14cqw;text-align:center;font-size:.93em}
+.health:before{display:inline-block;content:"";width:.48em;height:.48em;margin-right:.55em;vertical-align:.12em;border-radius:50%;box-shadow:0 0 9px currentColor;background:currentColor}
+@media(max-width:1230px){#multiAudio{order:3;flex-basis:100%}#multiAudio:has(.audioBar:not([hidden])){padding:.4em}}
+@media(max-width:1179px){#multiGrid{grid-template-columns:100%;gap:14px}#multiGrid article{border-radius:15px}}
+@media(max-width:620px){
+ #multi h1{font-size:1.32em}.views{margin:auto}#multi .toolbar{justify-content:center}
+ .channelHead{flex-wrap:wrap;gap:9px;font-size:15px;padding:12px}
+ .stationLink{font-size:clamp(12px,3.6vw,18px)}.stationLink b{font-size:clamp(16px,4.4vw,23px)}
+ .channelHead .listen{padding:.45em .6em}
+ .watts{flex-basis:55%;text-align:left}.health{margin-left:auto}
+}
 </style>
 </head>
 <body>
@@ -109,11 +140,20 @@ dialog footer{justify-content:flex-end}
 </header>
 <main>
 <div id="notice" role="status" hidden></div>
+<section id="multi" hidden>
+ <div class="toolbar">
+  <h1 id="multiTitle"></h1><span id="online"></span>
+  <div id="multiAudio"></div>
+  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a></div>
+ </div>
+ <div id="multiGrid"></div>
+</section>
 <section id="content" hidden>
 <div class="toolbar">
 <div class="station"><span id="number"></span><b id="name"></b><b id="frequency"></b>⌄<select aria-label="Emissora" id="choose"></select></div>
 <div id="listen"></div>
 <button id="settings" title="Ajustes de modulação"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 6H21M3 18H21M3 12H21M8 3V9M15 9V15M11 15V21"/></svg><span id="limitText"></span></button>
+<a class="multiLink" href="#multicanal"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg>Multicanal</a>
 <div id="list" aria-label="Canais"></div>
 </div>
 <div id="volume"></div>
@@ -445,6 +485,17 @@ function drawInstant(sample,owner,now){
 }
 function followSound(i,sample,block,j){
  if(!selected)return
+ if(multi){
+  const row=selected.channels[i]
+  if(!valid(row?.current.total))return
+  const now=outputTime(player.ctx),live=liveLevels(sample,row.settings,player,now)
+  if(player.paintAt==null||now-player.paintAt>=.045||now<player.paintAt){
+   player.paintAt=now
+   live.injection=block.injection.map(v=>valid(v)?v*(1+row.settings.trim/100):null)
+   paintChannel(i,row,live)
+  }
+  return
+ }
  if(visual.last)cancelFrames()
  if(player.rendered===block){
   drawInstant(sample,player,outputTime(player.ctx))
@@ -503,9 +554,157 @@ function draw(data){
  }
  if(!visual.animation)animateMeters()
 }
+let multi=location.hash==='#multicanal'
+window.addEventListener('hashchange',()=>{
+ reset()
+ multi=location.hash==='#multicanal'
+ slot=Number(location.hash.slice(1).split('-')[0])||0
+ openSettings=location.hash==='#'+slot+'-ajustes'
+ refresh()
+})
+
+function miniSpectrum(points){
+ const x=55,y=61,w=382,h=162,X=k=>x+w*k/80,Y=db=>y-h*clamp(db,-90,0)/90
+ txt('Espectro MPX',23,26,21,white,1)
+ right('0 – 80 kHz',463,26,17,dim,2)
+ rect(x,y,w,h,'#091421',6)
+ for(const [a,b,col] of [[0,15,mint],[23,53,hues[3]],[54.6,59.4,pink],[64,78.5,aqua]])
+  rect(X(a),y,X(b)-X(a),h,col+'0b')
+ for(let k=0;k<=80;k+=10){
+  line(X(k),y,X(k),y+h,grid)
+  if(k%20===0)center(k,X(k),y+h+21,16,dim,2)
+ }
+ for(let a=0;a>=-90;a-=30){
+  line(x,Y(a),x+w,Y(a),grid,1,[4,5])
+  right(a,x-11,Y(a),16,dim,2)
+ }
+ for(const [k,col] of [[19,gold],[38,hues[3]],[57,pink],[66.5,aqua],[71.25,aqua],[76,aqua]])
+  line(X(k),y+28,X(k),y+h,col+'85',1.4,[4,4])
+ for(const [k,s,col] of [[7.5,'L+R',mint],[19,'19',gold],[38,'L−R',hues[3]],[57,'RDS',pink],[71.25,'RDS2',aqua]])
+  center(s,X(k),y+15,16,col,1)
+ if(!points){center('Sem medição',x+w/2,y+h*.57,21,fg,1);return}
+ c.beginPath()
+ points.forEach((v,i)=>i?c.lineTo(X(i/5),Y(v)):c.moveTo(x,Y(v)))
+ const bands=c.createLinearGradient(x,0,x+w,0)
+ for(const [hz,col] of [[0,mint],[16,mint],[18,gold],[21,gold],[23,hues[3]],[53,hues[3]],[55,pink],[60,pink],[64,aqua],[80,aqua]])
+  bands.addColorStop(hz/80,col)
+ c.strokeStyle=bands;c.lineWidth=1.65;c.stroke()
+ c.lineTo(x+w,y+h);c.lineTo(x,y+h);c.closePath()
+ c.save();c.globalAlpha=.13;c.fillStyle=bands;c.fill();c.restore()
+}
+function miniMeters({settings,current,signal},live){
+ const x=24,w=376,limit=settings.limit
+ const levels=live?.current||current,reading=live?.signal||signal
+ const {total,peak}=levels, motion=live?.motion
+ function segments(y,h,v,colour,scale=1){
+  for(let j=0;j<55;j++){
+   const k=j/55*scale
+   rect(x+j*w/55,y,w/55-1.65,h,k<v?colour(k):'#2a394d')
+  }
+ }
+ txt('Modulação',x,28,21,white,1)
+ txt('até '+limit+'%',x+137,28,17,mint,1)
+ right(value(total,'%'),x+w,27,30,total>limit?coral:white,1)
+ segments(58,23,motion?.total??total,k=>k>=limit?coral:k>=min(100,limit-5)?gold:mint,120)
+ if(valid(peak)){
+  const at=x+w*clamp(peak/120)
+  line(at,53,at,86,white,3)
+ }
+ for(const k of [0,40,80,100,120])center(k,x+w*k/120,101,16,k===100?gold:dim,2)
+ for(const [key,label,unit,col,lo,y] of [['audio','Áudio L+R',' dBr',mint,-48,137],['rf','Sinal de RF',' dBFS',blue,-60,204]]){
+  const n=reading?.[key]
+  txt(label,x,y,20,white,1)
+  right(value(n,unit),x+w,y,21,col,1)
+  segments(y+19,17,valid(n)?1-(motion?.[key]??n)/lo:0,()=>col)
+ }
+}
+function paintChannel(i,row,live=null){
+ const el=$('scope'+i),small=el.clientWidth<570,w=small?488:914,h=small?733:350
+ if(el.width!==w||el.height!==h){el.width=w;el.height=h}
+ const {current,settings,spectrum,signal,ppm}=row
+ const inj=live?.injection||current.injection||[],pct=k=>value(inj[k],'%')
+ const peak=live?.current?.peak??current.peak
+ const q=current.quality
+ const labels=['Piloto','RDS','RDS2 66,5 kHz','RDS2 71,25 kHz','RDS2 76 kHz']
+ if(!live||!player?.labelAt||performance.now()-player.labelAt>=500){
+  if(live)player.labelAt=performance.now()
+  el.setAttribute('aria-label',[row.name,q,'Modulação '+value((live||row).current.total,'%'),
+   'Áudio L+R '+value((live||row).signal?.audio,' dBr'),'RF '+value((live||row).signal?.rf,' dBFS'),
+   ...labels.map((label,index)=>label+' '+pct(index))].join(' · '))
+ }
+ c=el.getContext('2d')
+ c.clearRect(0,0,w,h)
+ const y=small?91:50
+ txt(q==='Alta'||q==='Moderada'?'Confiança  '+q:q,23,25,18,q==='Alta'?mint:gold,1)
+ right('Pico '+settings.hold+' s   '+value(peak,'%'),small?w-23:450,25,18,fg,1)
+ txt('Desvio   '+value(ppm,' ppm',true,2),small?23:514,small?65:25,18,fg,1)
+ right('Deênfase  '+settings.us+' µs',w-24,small?65:25,18,fg,1)
+ line(21,y,w-21,y)
+ c.save();c.translate(0,y);miniSpectrum(spectrum);c.restore()
+ if(!small)line(489,67,489,332)
+ const meters=small?419:y
+ c.save();c.translate(small?32:490,meters);miniMeters(row,live);c.restore()
+ line(22,y+262,small?w-22:891,y+262)
+ txt('RDS2',22,y+287,19,aqua,1)
+ for(let j=0;j<3;j++){
+  const x=97+129*j
+  txt(['66,5','71,25','76'][j],x,y+287,16,fg,2)
+  right(pct(j+2),x+112,y+287,18,aqua,1)
+ }
+ if(small){center('Subportadoras em kHz',244,y+313,15,dim);line(22,meters,w-22,meters);line(22,meters+257,w-22,meters+257)}
+ for(const [j,label,col] of [[0,'Piloto',gold],[1,'RDS',pink]]){
+  const x=(small?48:519)+j*203
+  dot(x,meters+286,col,4);txt(label,x+16,meters+286,19,fg,1)
+  right(pct(j),x+165,meters+286,22,col,1)
+ }
+}
+function showMulti(data){
+ const key=JSON.stringify(data.channels.map(r=>[r.slot,r.name,r.mhz,r.settings.us,r.settings.trim]))
+ if(signature!==key){
+  reset()
+  signature=key
+  rows=data.channels
+  $('multiGrid').innerHTML=rows.map((r,i)=>`<article style="--ch:${hues[r.slot-1]}">
+    <div class="channelHead"><a class="stationLink" href="#${r.slot}" title="Abrir ${escapeHTML(r.name)}">
+    <span>${String(r.slot).padStart(2,'0')}</span><b>${escapeHTML(r.name)}</b>${value(r.mhz,' MHz')}</a>
+    ${listenButton(i)}<b class="watts" id="watts${i}"></b><b class="health" id="health${i}"></b></div>
+    <canvas id="scope${i}" role="img" title="Espectro por banda de 200 Hz em dB relativos a um seno de 75 kHz de desvio. RDS e RDS2 em kHz, injeções estimadas."></canvas>
+   </article>`).join('')
+  $('multiAudio').innerHTML=rows.map((_,i)=>listenPanel(i)).join('')
+  rows.forEach((_,i)=>setupAudio(i))
+ }
+ selected=data
+ canListen=data.can_listen
+ $('multi').hidden=false
+ $('notice').hidden=true
+ const emph=new Set(data.channels.map(r=>r.settings.us))
+ $('deemph').hidden=emph.size!==1
+ $('deemph').textContent='Deênfase  ·  '+rows[0].settings.us+' µs'
+ const count=data.channels.filter(r=>r.signal).length
+ $('multiTitle').textContent=['','Uma emissora','Duas emissoras','Três emissoras','Quatro emissoras'][rows.length]
+ $('online').textContent=count===1?'● 1 receptor ativo':'● '+count+' receptores ativos'
+ $('online').style.color=count===rows.length?mint:gold
+ $('mode').textContent=!data.live?'●  DADOS SIMULADOS':count?'●  AO VIVO':'SEM LEITURA'
+ $('mode').className=data.live&&count?'ok':''
+ data.channels.forEach((r,i)=>{
+  const power=$('watts'+i),status=$('health'+i),button=$('play'+i)
+  power.textContent='MPX  '+(valid(r.power)?value(r.power,' dBr',true):r.seconds>0?Math.floor(r.seconds)+' / 60 s':'—')
+  power.style.color=r.power!=null&&r.power>r.settings.power_limit?gold:blue
+  power.title='Potência MPX · 60 s · Limite '+value(r.settings.power_limit,' dBr',true)
+  status.textContent=r.status
+  status.style.color=r.status==='Normal'?mint:r.status==='Contagem'?gold:coral
+  button.disabled=!canListen||!r.signal
+  if(player?.i===i&&button.disabled)stopListening('Escuta interrompida.')
+  if(player?.i!==i||!player.side||!player.shown||!valid(r.current.total))paintChannel(i,r)
+ })
+}
+
 function reset(){
  stopListening()
  cancelFrames();visibleSeries=null
+ $('multi').hidden=true
+ for(const id of ['multiGrid','multiAudio','listen','volume'])$(id).replaceChildren()
+ rows=[]
  selected=null;signature='';recent=[]
  $('content').hidden=$('deemph').hidden=true
  if($('edit').open)$('edit').close()
@@ -522,6 +721,7 @@ function show(data){
  $('configLink').hidden=$('updatesLink').hidden=!admin
  $('updatesLink').textContent=data.update_tag?'Atualizações · '+data.update_tag:'Atualizações'
  $('updatesLink').style.color=data.update_tag?gold:''
+ if(multi&&data.channels.length)return showMulti(data)
  if(!data.slot){
   reset()
   $('mode').textContent='SEM CANAIS'
@@ -582,7 +782,7 @@ async function refresh(){
  const controller=request=new AbortController()
  const timeout=setTimeout(()=>controller.abort(),4000)
  try{
-  const r=await api('/api/modulation?slot='+slot,{cache:'no-store',signal:controller.signal})
+  const r=await api('/api/modulation?slot='+(multi?'multi':slot),{cache:'no-store',signal:controller.signal})
   if(!r.ok)throw Error()
   const data=await r.json()
   if(controller===request)show(data)
