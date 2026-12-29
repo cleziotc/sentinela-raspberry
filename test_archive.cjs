@@ -212,16 +212,17 @@ async function testAudio(ctx,nodes,state){
   async resume(){}
   async close(){this.closed=true}
   createBuffer(ch,n,hz){
-   assert.equal(ch,1);assert.equal(hz,32000);assert.equal(n,8000)
-   const a=this.samples=new Float32Array(n)
-   return {getChannelData:()=>a,duration:n/hz}
+   assert([1,2].includes(ch));assert.equal(hz,32000);assert.equal(n,8000)
+   const a=this.channels=Array.from({length:ch},()=>new Float32Array(n))
+   this.samples=a[0]
+   return {getChannelData:i=>a[i],duration:n/hz}
   }
   createBufferSource(){return {connect(){},start:at=>this.starts.push(at)}}
  }
  ctx.fetch=async (url,opts)=>{
   if(url==='/state')return {ok:true,json:async()=>state}
   assert.equal(opts.headers['X-FM-Panel'],'1')
-  const r={url,signal:opts.signal}
+  const r={url,signal:opts.signal,mode:opts.headers['X-FM-Audio']}
   requests.push(r)
   return {ok:true,body:new ReadableStream({start(controller){
    r.push=data=>controller.enqueue(data)
@@ -237,7 +238,7 @@ async function testAudio(ctx,nodes,state){
  first.push(bytes.slice(0,17))
  first.push(bytes.slice(17))
  await flush()
- assert.deepEqual(contexts[0].starts,[10.12,10.37])
+ assert.deepEqual(contexts[0].starts,[10.2,10.45])
  assert.equal(contexts[0].samples[0],-.5)
  assert.equal(nodes.audioNote0.textContent,'Ao vivo · Mono')
  nodes.volume0.value='23';nodes.volume0.oninput()
@@ -265,13 +266,14 @@ async function testAudio(ctx,nodes,state){
  ctx.requestAnimationFrame=fn=>{tick=fn;return 42}
  ctx.cancelAnimationFrame=()=>{tick=null}
  ctx.performance={now:()=>100}
- ctx.window.AudioContext.prototype.createChannelMerger=()=>({connect(){}})
+ ctx.console={warn(){}}
  const old=ctx.fetch
- ctx.fetch=async(...a)=>({...await old(...a),headers:{get:()=>'FM41'}})
+ ctx.fetch=async(...a)=>({...await old(...a),headers:{get:()=>a[1].headers['X-FM-Audio']}})
  nodes.play0.onclick()
  await flush()
  const stream=requests.at(-1),audio=contexts.at(-1)
  const frame=new Uint8Array(32188),v=new DataView(frame.buffer)
+ v.setInt16(188,8192,true);v.setInt16(16188,8192,true)
  v.setUint32(0,0x464d3431);v.setUint16(4,3,true)
  for(let j=0;j<10;j++){
   v.setFloat32(8+16*j,-17-j,true)
@@ -281,28 +283,44 @@ async function testAudio(ctx,nodes,state){
  }
  stream.push(frame.slice(0,3));stream.push(frame.slice(3,190));stream.push(frame.slice(190))
  await flush()
- assert.deepEqual(audio.starts,[10.12,10.12])
- audio.currentTime=10.21
+ assert.deepEqual(audio.starts,[10.2])
+ assert.equal(audio.channels[0][0],.5)
+ assert.equal(audio.channels[1][0],0)
+ audio.currentTime=10.3
  let output=10.11
  audio.getOutputTimestamp=()=>({contextTime:output,performanceTime:100})
  tick()
  assert.equal(nodes.led0.dataset.lock,'false')
- output=10.124;tick()
+ output=10.204;tick()
  assert.equal(nodes.led0.dataset.lock,'true')
  assert.equal(nodes.mv0.textContent,'100,0%')
  nodes.mono0.onclick()
  assert.equal(nodes.led0.dataset.lock,'false')
  nodes.stereo0.onclick()
- output=10.15;tick()
+ output=10.23;tick()
  assert.equal(nodes.led0.dataset.lock,'true')
- assert.equal(nodes['0audiovalue'].textContent,'-18,0 dBr')
- assert.equal(nodes.mv0.textContent,'98,7%')
- output=10.18;tick()
+ assert.equal(nodes['0audiovalue'].textContent,'-17,0 dBr')
+ assert.equal(nodes.mv0.textContent,'100,0%')
+ output=10.26;tick()
  assert.equal(nodes.led0.dataset.lock,'false')
  assert.match(nodes.audioNote0.textContent,/Mono/)
  assert.equal(requests.length,4)
+ for(let k=0;k<8;k++)stream.push(frame)
+ await flush()
+ assert(!stream.signal.aborted&&requests.length===4)
+ stream.push(new Uint8Array(32188))
+ await flush()
+ assert(stream.signal.aborted)
+ assert.equal(requests.length,5)
+ const backup=requests.at(-1)
+ assert.equal(backup.mode,undefined)
+ backup.push(bytes)
+ await flush()
+ assert.equal(nodes.audioNote0.textContent,'Ao vivo · Mono')
+ assert.equal(audio.samples[0],-.5)
+ assert.equal(nodes.led0.dataset.lock,'false')
  nodes.play0.onclick()
- assert(!tick&&stream.signal.aborted)
+ assert(!tick&&backup.signal.aborted)
  console.log('Escuta OK · troca, volume, blocos fragmentados, estéreo, LED e relógio de saída')
 }
 test('/').then(()=>test('/',true)).then(()=>test('/analiticos',true)).then(()=>test('/logs',true)).then(()=>test('/logs')).catch(e=>{console.error(e);process.exitCode=1})

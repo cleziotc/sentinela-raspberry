@@ -179,3 +179,17 @@ class Audio(unittest.TestCase):
         self.assertTrue(mask & 512)
         self.assertFalse(any(pcm[6400:9600]))
         self.assertEqual(stereo.side(x,75,False),(0,bytes(16000)))
+
+    def test_stereo_exception_preserves_mono(self):
+        from unittest.mock import patch
+        mono=self.feed.subscribe()
+        stream=self.feed.subscribe(sync=True)
+        with patch.object(radio.Stereo,'frame',side_effect=ValueError('teste')):
+            radio.inspect(self.raw,self.feed)
+            first=stream.get(timeout=2)
+            self.assertEqual(radio.FRAME.unpack_from(first)[1],0)
+            self.assertTrue(np.isnan(radio.FRAME.unpack_from(first)[5]))
+            self.assertEqual(first[188:16188],mono.get(timeout=2))
+            self.assertFalse(any(first[16188:]))
+        radio.inspect(self.raw,self.feed)
+        self.assertEqual(radio.FRAME.unpack_from(stream.get(timeout=2))[1],1023)

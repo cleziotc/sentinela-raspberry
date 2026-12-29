@@ -425,15 +425,26 @@ class AudioFeed:
         try:
             decoder = Mono()
             stereo = None
+            stereo_error = False
             while (block := source.get()) is not None:
                 begin = time.thread_time()
                 ring,seq,us,readings = block[3:]
                 packet = decoder.pcm(*block[:3], us=us)
                 framed = None
                 if readings is not None:
-                    if stereo is None:
-                        stereo = Stereo()
-                    framed = stereo.frame(decoder.mpx, packet, us, readings, self.rf_limit)
+                    try:
+                        if stereo is None:
+                            stereo = Stereo()
+                        framed = stereo.frame(decoder.mpx, packet, us, readings, self.rf_limit)
+                        stereo_error = False
+                    except Exception as exc:
+                        # Isolar falhas do ramo estéreo das gravações e da escuta mono.
+                        if not stereo_error:
+                            print('Escuta estéreo · usando mono ·',type(exc).__name__,str(exc)[:160],flush=True)
+                        stereo_error = True
+                        stereo = None
+                        framed = FRAME.pack(b'FM41',0,readings['serial'],
+                            *(x for a,r,_,_ in readings['fast'] for x in (a,r,math.nan,math.nan)),*([-1.]*5))+packet+bytes(16000)
                 else:
                     stereo = None
                 elapsed = time.thread_time() - begin

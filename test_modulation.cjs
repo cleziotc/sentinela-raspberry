@@ -61,8 +61,19 @@ async function test(){
  ctx.show({...data,frames:[[25,samples]]})
  assert.match(nodes.dial['aria-label'],/100,0%/)
  now+=51;advance()
- assert.match(nodes.dial['aria-label'],/97,3%/)
- assert.match(nodes.meter['aria-label'],/14,0 dBr/)
+ assert.match(nodes.dial['aria-label'],/100,0%/)
+ assert.match(nodes.meter['aria-label'],/12,0 dBr/)
+ const tracker={},settings={trim:0,hold:3}
+ const sample=(at,v)=>ctx.liveLevels([-15,-16,v,-10],settings,tracker,at)
+ assert.equal(sample(0,75).current.total,100)
+ const next=sample(.025,90)
+ assert.equal(next.current.total,100)
+ assert.equal(next.current.peak,120)
+ assert(next.motion.total>100&&next.motion.total<120)
+ assert.equal(sample(.49,60).current.total,100)
+ assert.equal(sample(.5,65).current.total,120)
+ assert.equal(sample(.7,NaN).current.total,undefined)
+ assert.equal(sample(.71,60).current.total,80)
  const block={serial:41,mask:1023,injection:[9,3,null,null,null]}
  ctx.block=block
  vm.runInNewContext("player={ctx:{currentTime:10},i:0,side:true,shown:block};followSound(0,[-9,-28,72,-55],block,0);player=null",ctx)

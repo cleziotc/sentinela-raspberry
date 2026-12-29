@@ -233,10 +233,11 @@ function historyChart({series,settings}){
   else{txt(name,a-120,482,19,fg);right(value(v,'%'),a+120,482,28,col,1)}
  })
 }
-function gauge({settings:{limit,hold},current:{total,peak,positive,negative}}){
+function gauge({settings:{limit,hold},current:{total,peak,positive,negative},motion,held}){
+ const arcValue=motion?.total??total
  const over=total>limit
- start('dial','Modulação total '+value(total,'%')+'. Pico em '+hold+' s '+value(peak,'%')+'. Limite '+limit+'%')
- $('dial').title='Traço branco · pico em '+hold+' s · '+value(peak,'%')
+ start('dial','Modulação total '+value(total,'%')+'. Pico em '+hold+' s '+value(held??peak,'%')+'. Limite '+limit+'%')
+ $('dial').title='Traço branco · pico em '+hold+' s · '+value(held??peak,'%')
  title(26,42,'dial','Modulação total')
  tag(386,42,190,36,(over?'Acima de ':'Normal até ')+limit+'%',over?coral:mint,17,true)
  const x=301,y=254,r=176,theta=v=>pi*(.795+1.41*clamp(v/130))
@@ -246,7 +247,7 @@ function gauge({settings:{limit,hold},current:{total,peak,positive,negative}}){
  }
  for(let u=0;u<130;u++){
   const col=u<limit-10?mint:u<limit?gold:coral
-  arc(x,y,r,theta(u),theta(u+.78),u<total?col:col+'42',18)
+  arc(x,y,r,theta(u),theta(u+.78),u<arcValue?col:col+'42',18)
  }
  for(let u=0;u<=130;u+=5){
   const a=theta(u),major=u%20===0||u===130
@@ -263,10 +264,10 @@ function gauge({settings:{limit,hold},current:{total,peak,positive,negative}}){
  readout(451,449,'Pico negativo',value(negative),'kHz',blue)
 }
 let recent=[]
-function levels({signal,gain,settings}){
+function levels({signal,gain,settings,motion}){
  const {audio,rf}=signal||{},now=performance.now()
  recent=signal?recent.filter(s=>now-s.time<settings.hold*1000):[]
- if(signal)recent.push({time:now,audio,rf})
+ if(signal)recent.push({time:now,audio:motion?.audio??audio,rf:motion?.rf??rf})
  start('meter','Áudio L+R '+value(audio,' dBr')+', RF '+value(rf,' dBFS'))
  title(26,41,'wave','Áudio e RF')
  tag(453,41,203,36,gain==null?'Ganho automático':'Ganho  '+value(gain,' dB'),fg,17)
@@ -276,7 +277,7 @@ function levels({signal,gain,settings}){
   const held=max(...recent.map(r=>r[key]).filter(valid))
   const peak=valid(held)?round(77*clamp(1+held/span)):-1
   for(let j=0;j<78;j++){
-   const fill=j===peak?white:valid(v)&&j/78<1+v/span?col:'#27374b'
+   const fill=j===peak?white:valid(v)&&j/78<1+(motion?.[key]??v)/span?col:'#27374b'
    rect(x+8*j,y+22,6,23,fill,1)
   }
   for(let i=0;i<=6;i++)txt(String((i-6)*span/6).replace('-','−'),x+i*w/6,y+64,15,dim,2,i===0?'left':i===6?'right':'center')
@@ -330,7 +331,10 @@ function drawInstant(sample,owner,now){
  const live=liveLevels(sample,selected.settings,owner,now)
  if(!valid(live.current.total))live.current={quality:'Sem medição'}
  const data={...selected,...live}
- gauge(data);levels(data)
+ if(owner.paintAt==null||now-owner.paintAt>=.045||!live.motion||now<owner.paintAt){
+  owner.paintAt=now
+  gauge(data);levels(data)
+ }
  return live.current
 }
 function followSound(i,sample,block,j){
