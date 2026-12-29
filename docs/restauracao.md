@@ -2,15 +2,15 @@
 
 Em **Atualizações**, confira a versão em execução. Escolha **Restaurar versão local**, selecione o destino e confirme a troca. O administrador precisa entrar novamente após o reinício. A recepção fica interrompida durante a troca, portanto programe uma janela de manutenção.
 
-A v0.4.1 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
+A v0.4.2 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
 
 | Destino | Recursos |
 | --- | --- |
+| v0.4.1 | Primeira escuta estéreo, anterior às correções da v0.4.2 |
 | v0.4.0 | Modulação com escuta mono e atualização a cada bloco |
 | v0.3.3 | Monitor com diagnóstico USB e seletor de restauração |
-| v0.3.2 | Diagnósticos de frequência e de aquisição USB |
 
-A v0.4.0 usa os mesmos ajustes de modulação. As versões v0.3.3 e v0.3.2 preservam o arquivo de ajustes, mas não possuem a tela de modulação. Para voltar à escuta estéreo, selecione a v0.4.1.
+A v0.4.0 usa os mesmos ajustes de modulação. A v0.3.3 preserva o arquivo de ajustes, mas não possui a tela de modulação. Para voltar à escuta estéreo com as correções, selecione a v0.4.2.
 
 O seletor permanece disponível em todas as versões restauradas. A versão escolhida persiste após reiniciar o Raspberry. Para instalar uma nova atualização do GitHub, selecione a versão marcada como **Instalada** e clique em **Voltar à instalada**. Depois use **Verificar versões**.
 
