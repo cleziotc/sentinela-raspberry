@@ -60,6 +60,36 @@ class Deviation(unittest.TestCase):
         self.assertEqual(len(meter.window(80.8)),240)
         self.assertFalse(meter.window(141))
 
+    def test_confidence_hysteresis(self):
+        m=radio.inspect(radio.synthetic())
+        good=dict(m,rf=-10,floor=-65,fading=.05,clip=0,mpx=dict(m['mpx'],transition=False))
+        for override,reason in [(dict(floor=-54),'45 dB'),(dict(fading=.2),'amplitude'),
+                                (dict(clip=.0002),'saturadas'),
+                                (dict(mpx=dict(good['mpx'],transition=True)),'portadora')]:
+            bad=dict(good,**override)
+            meter=radio.ModulationMeter(dict(radio.DEFAULT_MOD,hold=1))
+            def feed(blocks):
+                for block in blocks:
+                    meter.observe(block,len(meter.series)*.25,False)
+                    self.assertIn('total',meter.current)
+                return meter.current['quality']
+            self.assertEqual(feed([good]*11),'Avaliando')
+            self.assertEqual(feed([good]),'Alta')
+            self.assertEqual(feed([bad]*7),'Alta')
+            self.assertEqual(feed([bad]),'Moderada')
+            self.assertIn(reason,meter.current['quality_detail'])
+            self.assertEqual(feed([good]*7),'Moderada')
+            self.assertEqual(feed([good]),'Alta')
+            self.assertNotIn(reason,meter.current['quality_detail'])
+            for _ in range(20):
+                self.assertEqual(feed([bad]),'Alta')
+                self.assertEqual(feed([good]),'Alta')
+            meter.observe(good,30,False)
+            self.assertEqual(meter.current['quality'],'Avaliando')
+            meter.observe(bad,30.25,True)
+            self.assertEqual(meter.current,dict(quality='RF baixa'))
+            self.assertFalse(meter.quality_window)
+
     def test_validation(self):
         for key,bad in [('trim',11),('trim',-10.1),('trim',float('nan')),('hold',True),
                         ('us',60),('limit',111),('limit',89),('limit',100.2)]:

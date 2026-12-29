@@ -55,6 +55,11 @@ async function test(){
   for(const [id,x,y] of [['graph',0,0],['dial',1246,0],['meter',0,546],['injection',704,546],['confidence',1246,546]])g.drawImage(images[id],x,y)
   fs.writeFileSync(process.env.FM_TEST_CANVAS,out.toBuffer('image/png'))
  }
+ ctx.confidence({...data,current:{quality:'Moderada',quality_detail:'Variação da amplitude de RF.'}})
+ assert.match(nodes.confidence.title,/amplitude/)
+ assert.match(nodes.confidence['aria-label'],/Moderada.*amplitude/)
+ ctx.confidence(data)
+ assert.equal(nodes.confidence.title,'')
  let advance,now=1000
  ctx.performance={now:()=>now}
  ctx.requestAnimationFrame=fn=>{advance=fn;return 1}

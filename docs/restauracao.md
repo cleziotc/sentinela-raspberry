@@ -2,15 +2,15 @@
 
 Em **Atualizações**, confira a versão em execução. Escolha **Restaurar versão local**, selecione o destino e confirme a troca. O administrador precisa entrar novamente após o reinício. A recepção fica interrompida durante a troca, portanto programe uma janela de manutenção.
 
-A v0.4.4 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
+A v0.4.5 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
 
 | Destino | Recursos |
 | --- | --- |
+| v0.4.4 | Medição contínua com indicador de confiança instantâneo |
 | v0.4.3 | Pico estatístico com risco de lacunas por falso salto de sintonia |
 | v0.4.2 | Escuta com recuperação automática e medição de modulação anterior |
-| v0.4.1 | Primeira escuta estéreo, anterior às correções da v0.4.2 |
 
-As três versões anteriores leem os mesmos ajustes de modulação. Para recuperar a medição contínua com pico estatístico, selecione a v0.4.4.
+As três versões anteriores leem os mesmos ajustes de modulação. Para recuperar o indicador de confiança estabilizado, selecione a v0.4.5.
 
 O seletor permanece disponível em todas as versões restauradas. A versão escolhida persiste após reiniciar o Raspberry. Para instalar uma nova atualização do GitHub, selecione a versão marcada como **Instalada** e clique em **Voltar à instalada**. Depois use **Verificar versões**.
 

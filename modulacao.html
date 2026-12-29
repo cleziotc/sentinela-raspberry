@@ -310,12 +310,14 @@ function injections({current,series}){
 function confidence({acquisition:a,current,signal,carrier,live}){
  const q=current.quality
  const usb=live?(a.receiving?'Recebendo':'Sem leitura'):'Simulação'
- start('confidence','Confiança '+q+', aquisição '+usb+', interrupções '+a.gaps)
+ const detail=current.quality_detail||''
+ if($('confidence').title!==detail)$('confidence').title=detail
+ start('confidence','Confiança '+q+', aquisição '+usb+', interrupções '+a.gaps+(detail?'. '+detail:''))
  title(26,41,'pulse','Confiança da medição')
  const w=q.length<10?124:202
  tag(576-w,41,w,36,q,q==='Alta'?mint:gold,17,true)
  ;[['Aquisição USB',usb,a.receiving?mint:gold],['Interrupções',String(a.gaps),white],
-   ['Amostras saturadas',value(signal?.clip,'%',false,2),white],
+   ['Amostras saturadas',signal?.clip>0&&signal.clip<.01?'< 0,01%':value(signal?.clip,'%',false,2),white],
    ['Desvio estimado',value(carrier?.ppm,' ppm',true,2),mint]].forEach(([s,v,col],j)=>{
    const y=103+j*55
    if(j)line(28,y-27,574,y-27)

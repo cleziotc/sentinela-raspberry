@@ -26,7 +26,16 @@ A cada 50 ms calculamos os percentis 0,1 e 99,9 do desvio com sinal e escolhemos
 
 Cada fluxo USB mantém seus próprios 2 ms de I/Q para sobreposição. A medição avança 250 ms por bloco com deslocamento de 1 ms em relação à aquisição. Na partida ou ao reiniciar a sobreposição, os primeiros e últimos 1 ms do bloco ficam fora da leitura imediata. O bloco seguinte recupera o último milissegundo. A primeira janela estatística tem 48 ms. Falha de RF, saturação, sintonia nova ou intervalo de leitura superior a 600 ms interrompem a continuidade.
 
-A janela de Hann pondera apenas a estimativa do centro da portadora. O conteúdo subsônico pode deslocar essa média mesmo com sintonia fixa. Uma diferença superior a 450 Hz entre centros consecutivos ou a 600 Hz entre as estimativas de início e fim do bloco reduz a confiança para **Moderada**. Com RF válida, a medição continua e preserva os picos, as injeções e a retenção, inclusive durante a escuta.
+A janela de Hann pondera apenas a estimativa do centro da portadora. O conteúdo subsônico pode deslocar essa média mesmo com sintonia fixa. Um bloco pode indicar redução de confiança quando ocorre pelo menos uma das condições abaixo.
+
+- Diferença acima de 450 Hz entre centros consecutivos ou acima de 600 Hz entre as estimativas de início e fim do bloco. O desvio em ppm mostrado no cartão usa uma média separada de 30 segundos.
+- Margem de RF sobre o piso estimado abaixo de 45 dB.
+- Variação relativa da amplitude de RF de pelo menos 20%.
+- Presença de amostras saturadas. Valores positivos inferiores a 0,01% aparecem como **< 0,01%**.
+
+Cada emissora mantém os últimos 12 blocos válidos de 250 ms. Na partida ou após uma interrupção, **Avaliando** aparece enquanto a janela se forma, sem atrasar os medidores. Com 8 ou mais blocos afetados, aparece **Moderada**. Com 4 ou menos, aparece **Alta**. Entre 5 e 7, o indicador mantém a classificação anterior, com **Alta** como padrão inicial. Um bloco com vários motivos conta uma vez. Passe o mouse sobre o cartão para ver os motivos da redução de confiança.
+
+Essa janela se aplica apenas à indicação de confiança. As condições que invalidam a medição continuam suspendendo a leitura imediatamente e reiniciam a avaliação. Os picos e as injeções de blocos válidos seguem disponíveis, inclusive durante a escuta.
 
 Quando os centros consecutivos diferem em mais de 450 Hz, o milissegundo recuperado do bloco anterior usa a referência daquele bloco. Uma mudança abrupta dentro do bloco ainda pode influenciar temporariamente os picos. O sistema não interpola lacunas nem ajusta o PPM ou o ganho automaticamente.
 

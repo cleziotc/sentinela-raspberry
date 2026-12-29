@@ -134,6 +134,36 @@ class ModulationMeter:
         self.current = dict(quality=reason)
         self.frames = deque(maxlen=3)
         self.hold = deque(maxlen=self.settings['hold']*4)
+        self.quality_window = deque(maxlen=12)
+        self.quality_reason = ''
+
+    def _confidence(self, m):
+        # Decisão por emissora, independente da retenção de picos e do navegador.
+        # Cada bloco conta só uma vez, mesmo com vários critérios simultâneos.
+        reasons = []
+        if m['mpx'].get('transition'):
+            reasons.append('variação do centro estimado da portadora')
+        if m['rf']-m['floor'] < 45:
+            reasons.append('margem de RF sobre o piso de ruído abaixo de 45 dB')
+        if m['fading'] >= .2:
+            reasons.append('variação da amplitude de RF')
+        if m['clip'] > 0:
+            reasons.append('amostras saturadas')
+        self.quality_window.append(reasons)
+        if len(self.quality_window) < self.quality_window.maxlen:
+            return 'Avaliando', 'Coletando 3 segundos de medições válidas.'
+
+        # Histerese em 12 blocos de 250 ms. Na faixa intermediária, manter
+        # a última decisão e os motivos que a determinaram.
+        affected = sum(bool(row) for row in self.quality_window)
+        if affected >= 8:
+            causes = dict.fromkeys(cause for row in self.quality_window for cause in row)
+            self.quality_reason = 'Motivos da redução de confiança — '+', '.join(causes)+'.'
+        elif affected <= 4:
+            self.quality_reason = ''
+        if self.quality_reason:
+            return 'Moderada', self.quality_reason
+        return 'Alta', 'Sem degradação persistente na janela de 3 segundos.'
 
     def observe(self, m, tick, low):
         raw = m.get('mpx')
@@ -148,19 +178,16 @@ class ModulationMeter:
             pos,neg = raw['positive']*factor,raw['negative']*factor
             total = round(max(pos,-neg),1)
             if self.series and tick-self.series[-1][0]>.6:
-                self.hold.clear()
-                self.frames.clear()
+                self.clear()
             if 'fast' in m:
                 self.frames.append((round(tick*1000),m['fast']))
             self.hold.append((tick,total,round(raw['robust']*factor,1)))
             recent = [(v,r) for at,v,r in self.hold if tick-at < self.settings['hold']]
             peak = max(v for v,_ in recent)
             robust = max(r for _,r in recent)
-            high = (not raw.get('transition') and m['rf']-m['floor']>=45
-                    and m['fading']<.2 and m['clip']==0)
-            confidence = 'Alta' if high else 'Moderada'
+            confidence, detail = self._confidence(m)
             self.current = dict(total=total,positive=round(.75*pos,1),negative=round(.75*neg,1),
-                                peak=peak, robust=robust, quality=confidence,
+                                peak=peak, robust=robust, quality=confidence, quality_detail=detail,
                                 injection=[round(v*factor,1) if v is not None else None
                                            for v in raw['injection']])
         self.series.append((tick,self.current.get('total'),self.current.get('injection'),
