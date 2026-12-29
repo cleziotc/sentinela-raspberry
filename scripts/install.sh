@@ -32,7 +32,7 @@ version=$(cat VERSION)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]]
 release="$app/releases/v$version"
 install -d -m 755 "$release"
-install -m 644 VERSION monitor.py usb_radio.py appliance.py painel.html admin.html presets.json "$release/"
+install -m 644 VERSION usb_radio.py appliance.py painel.html admin.html presets.json "$release/"
 python3 -I scripts/bundle.py "$release"
 install -m 644 deploy/screen.{py,sh} scripts/updater.py "$helpers/"
 install -m 644 deploy/monitor-rf*.{service,path} /etc/systemd/system/

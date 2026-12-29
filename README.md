@@ -1,10 +1,12 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.3.2**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.3.3**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
-**Novo na v0.3.2** — Em **Monitor**, toque no indicador de ppm e abra **Aquisição USB**. Confira a CPU estimada por receptor, a idade do último bloco, as interrupções e a cobertura de amostras por sintonia. Consulte o [roteiro de 24 horas](docs/bancada.md#ensaio-de-24-horas-com-quatro-receptores), o [plano de versões](ROADMAP.md) e a [referência visual](DESIGN.md).
+**Novo na v0.3.3** — Em **Atualizações → Restaurar versão local**, o administrador escolhe até três versões anteriores compatíveis já presentes no Raspberry. A restauração preserva os registros e acrescenta a operação à auditoria. Consulte o [guia de restauração](docs/restauracao.md).
+
+**Aquisição USB** — Em **Monitor**, toque no indicador de ppm e abra **Aquisição USB**. Confira a CPU estimada por receptor, a idade do último bloco, as interrupções e a cobertura de amostras por sintonia. Consulte o [roteiro de 24 horas](docs/bancada.md#ensaio-de-24-horas-com-quatro-receptores), o [plano de versões](ROADMAP.md) e a [referência visual](DESIGN.md).
 
 **Frequência** — Toque no valor em ppm ao lado da frequência para ver o diagnóstico de recepção. Em **Dados analíticos**, compare RF, desvio estimado e piso local. Consulte o [guia das medições](docs/historico.md). A sintonia permanece manual.
 
@@ -40,7 +42,7 @@ Em **Configurações → Gravações de ocorrências**, o administrador pode hab
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.3.2 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.3.3 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

@@ -1,4 +1,13 @@
 """FM Sentinela • Raspberry Pi 5 • até quatro canais • Ethernet."""
+import sys
+from pathlib import Path
+from restore import start_managed
+
+if (__name__ == '__main__' and '--ethernet' in sys.argv and '--live' in sys.argv
+        and Path(__file__).resolve().parent == Path('/opt/monitor-rf/current').resolve()):
+    start_managed(Path(__file__).resolve().parent, Path('/var/lib/monitor-rf'))
+    raise SystemExit
+
 import argparse
 from http.cookies import SimpleCookie, CookieError
 import copy

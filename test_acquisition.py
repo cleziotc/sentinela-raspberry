@@ -85,7 +85,7 @@ class AcquisitionTests(unittest.TestCase):
             root = Path(folder)
             (root/'scripts').mkdir()
             (root/'releases').mkdir()
-            for filename in updater.FILES | {'acquisition.py','scripts/package.sh','scripts/bundle.py'}:
+            for filename in updater.FILES | {'restore.py','acquisition.py','scripts/package.sh','scripts/bundle.py'}:
                 shutil.copy(filename,root/filename)
             subprocess.run(['bash','scripts/package.sh'],cwd=root,check=True)
             package, = (root/'dist').glob('*.tar.gz')

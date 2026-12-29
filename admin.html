@@ -307,15 +307,20 @@ main nav a{padding:11px 0 12px}
 <div id="updates" hidden>
 <h1>Atualizações</h1>
 <div class="grid">
-<article><div class="cap"><span class="label">Neste equipamento</span><div class="ver" id="installed">—</div><p id="health"></p></div>
-<div class="pad"><h3>Versão anterior</h3><p id="previous">—</p><div class="actions"><button id="rollback" disabled>Voltar à anterior</button></div></div></article>
+<article><div class="cap"><span class="label">Em execução</span><div class="ver" id="installed">—</div><p id="health"></p></div>
+<div class="pad"><label for="restoreVersion">Restaurar versão local</label>
+<div class="actions" style="margin-top:6px"><select id="restoreVersion" style="flex:1;min-width:145px;margin:0" disabled></select>
+<button id="rollback" disabled>Restaurar versão</button></div>
+<p class="hint" id="previous">Consultando versões locais…</p>
+<p class="warn" id="restoreWarning" role="status"></p></div></article>
 <article><div class="cap"><span class="label">Última versão estável</span><div class="ver" id="latest">—</div><p id="published">Aguardando consulta</p></div>
 <div class="pad"><h3>Última consulta</h3><p id="checked">—</p><div class="actions"><button id="check" disabled>Verificar versões</button><button class="primary" id="install" disabled>Instalar versão</button></div></div></article>
 </div>
 <section><div class="row"><h2>Estado da atualização</h2><span class="badge" id="phase">Aguardando</span></div>
 <div id="operation" role="status" class="status"></div>
+<p id="restoreNote" class="warn" role="status"></p>
 <p class="hint">A instalação confere o SHA-256 e reinicia a aquisição. Se o teste da versão, da rede ou dos canais ativos falhar, o sistema tenta restaurar a versão anterior. A reversão também interrompe a recepção por alguns segundos.</p>
-<p class="hint">O painel instala versões estáveis do aplicativo. Os ajustes de RF, o Telegram e os históricos ficam no equipamento. A reversão restaura o aplicativo e mantém os dados locais.</p></section>
+<p class="hint">A restauração troca somente o aplicativo. Antes de reiniciar, o sistema cria uma cópia de segurança dos logs e da auditoria. Os registros continuam nos bancos atuais, com a retenção normal de 90 dias.</p></section>
 <section><h2>Notas da versão estável</h2><pre id="notes"></pre></section>
 <section><h2>Histórico local</h2><p>Últimas 20 operações concluídas.</p><div id="history"></div></section>
 </div>
@@ -1073,17 +1078,45 @@ function diagnostics(s){
  })
 }
 const actions=['check','install','rollback']
-function disableActions(){for(const id of actions)$(id).disabled=true}
+function disableActions(){for(const id of actions)$(id).disabled=true;$('restoreVersion').disabled=true}
+function restoreOptions(u){
+ const select=$('restoreVersion'),older=u.base&&u.base!==u.version
+ const versions=(u.versions||[]).slice(0,3)
+ if(older)versions.unshift(u.base)
+ const key=JSON.stringify([u.version,...versions])
+ if(select.versionKey!==key){
+  select.versionKey=key
+  select.replaceChildren()
+  for(const v of versions){
+   const option=document.createElement('option')
+   option.value=v;option.textContent='v'+v+(v===u.base?' · Instalada':'')
+   select.add(option)
+  }
+  select.value=versions[0]||''
+ }
+ select.disabled=u.busy||!versions.length
+ txt('previous',older?'Volte à v'+u.base+' para instalar novas atualizações.':
+     versions.length?'Até 3 versões anteriores já instaladas e verificadas neste equipamento.':'Nenhuma versão anterior compatível neste equipamento.')
+ report('restoreNote',u.restore_note||'',/falha|cancelada|interrompida/i.test(u.restore_note||''))
+ const refresh=()=>{
+  const v=select.value
+  $('rollback').disabled=select.disabled||!versions.includes(v)
+  $('rollback').textContent=older&&v===u.base?'Voltar à instalada':'Restaurar versão'
+  txt('restoreWarning',v==='0.3.0'?'Sem diagnóstico de frequência e de aquisição USB.':v==='0.3.1'?'Sem diagnóstico de aquisição USB.':'')
+ }
+ select.onchange=refresh
+ refresh()
+}
 function updates(u,s){
  const tag=u.available&&u.latest&&!u.busy?u.latest:''
  if($('releaseTag').textContent!==tag)txt('releaseTag',tag)
  $('releaseNotice').hidden=!tag
- txt('installed','v'+u.version);txt('previous',u.previous?'v'+u.previous:'Nenhuma versão anterior')
+ txt('installed','v'+u.version);restoreOptions(u)
  txt('latest',u.latest||'—');txt('published',u.published?'Publicada em '+date(u.published):'Sem publicação confirmada')
  txt('checked',date(u.checked*1000));txt('notes',u.notes||'Clique em “Verificar versões” para consultar as notas.')
  txt('health',(s.box.ready?'Ethernet conectada':'Sem Ethernet')+' · '+s.channels.filter(c=>c.m&&!c.error).length+'/'+s.rows.filter(r=>r.enabled).length+' receptores ativos')
  const failed=/HTTP [45]\d\d|não concluída|falha no teste/i.test(u.message||'')
- txt('phase',u.busy?'Em andamento':failed?'Confira o aviso':u.available?'Disponível':u.latest==='v'+u.version?'Atualizado':'Em espera')
+ txt('phase',u.busy?'Em andamento':u.base&&u.base!==u.version?'Versão restaurada':failed?'Confira o aviso':u.available?'Disponível':u.latest==='v'+u.version?'Atualizado':'Em espera')
  txt('operation',u.message)
  const h=$('history');h.textContent=''
  for(const e of u.history||[]){
@@ -1096,16 +1129,18 @@ function updates(u,s){
  if(!h.childElementCount)h.textContent='Nenhuma operação registrada.'
  $('check').disabled=u.busy
  $('install').disabled=u.busy||!u.available||!u.latest
- $('rollback').disabled=u.busy||!u.previous
+ if(u.base&&u.version!==u.base)$('install').disabled=true
  for(const id of actions)$(id).onclick=()=>execute(id,u)
 }
 let timer,epoch=0
 async function execute(id,u){
  if(changing||$(id).disabled)return
- if(id!=='check'&&!confirm((id==='rollback'?'Voltar para v'+u.previous:'Instalar '+u.latest)+'? A recepção será interrompida durante o reinício.'))return
+ const target=$('restoreVersion').value
+ if(id==='rollback'&&!confirm('Trocar v'+u.version+' por v'+target+'? A recepção será interrompida e será preciso entrar novamente. Logs e auditoria serão mantidos. '+$('restoreWarning').textContent))return
+ if(id==='install'&&!confirm('Instalar '+u.latest+'? A recepção será interrompida durante o reinício.'))return
  changing=true;epoch++;clearTimeout(timer);disableActions()
  txt('operation','Enviando solicitação…')
- try{await request('/update/'+id,id==='install'?{version:u.latest}:{})}
+ try{await request('/update/'+id,id==='install'?{version:u.latest}:id==='rollback'?{version:target,from:u.version}:{})}
  catch(e){alert('Não foi possível confirmar a solicitação. Confira a versão e o histórico antes de tentar novamente.')}
  finally{changing=false;poll()}
 }

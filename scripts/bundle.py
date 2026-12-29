@@ -5,7 +5,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 # Apenas módulos internos com nomes distintos e dependências da biblioteca padrão.
 # O resultado é código Python comum, conferido pelo mesmo instalador de antes.
-MODULES = {'radio.py': [('from acquisition import Acquisition', 'acquisition.py')]}
+MODULES = {'monitor.py': [('from restore import start_managed', 'restore.py')],
+           'radio.py': [('from acquisition import Acquisition', 'acquisition.py')]}
 
 
 def bundle(destination):
