@@ -7,6 +7,7 @@ import sys
 import usb_radio
 from acquisition import Acquisition
 from rds import RDSDecoder
+from rds2 import BroadcastDecoder
 from modulation import DEFAULT_MOD, ModulationMeter, ModulationPath, mod_settings, modulation, usable_mpx
 import os
 import queue
@@ -605,7 +606,7 @@ def stream(preset, audio=None, acquisition=None):
             for _ in range(2):
                 read_block(fd)
             path = ModulationPath()
-            decoder = RDSDecoder()
+            decoder = BroadcastDecoder(RDSDecoder)
             origin = last = time.monotonic()
             blocks = 0
             while True:

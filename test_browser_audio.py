@@ -39,7 +39,13 @@ PROBE = b"""<script>
  setInterval(()=>{
   if(finished)return
   const play=$('play0')
-  if(!clicked&&play&&!play.disabled){clicked=true;play.click()}
+  if(!clicked&&play&&!play.disabled){
+   if(location.hash==='#rds-1'){
+    $('rUpper').click()
+    if($('rUpperPage').hidden)return report('RDS2')
+   }
+   clicked=true;play.click()
+  }
   if(!player?.gain)return
   if(!analyser){
    analyser=player.ctx.createAnalyser()

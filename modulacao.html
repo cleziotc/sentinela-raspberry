@@ -238,6 +238,59 @@ dialog footer{justify-content:flex-end}
  #rdsBar{display:grid;grid-template-columns:auto 1fr;gap:.45em .8em}.rTop button{padding:.6em .7em;flex:auto}
  #content .toolbar{gap:6px}#content .multiLink{font-size:.87em;padding:.52em .65em}
 }
+#upperLock{border-left:1px solid var(--edge);padding-left:1em;font-size:.96em}
+#upperLock:before{content:"●";margin-right:.55em}
+#rUpper{justify-content:center;min-width:7em}
+#rStrip{display:flex;align-items:center;gap:1.2em;padding:1.08em var(--rpad)}
+#rStrip b{border-left:1px solid var(--edge);padding-left:1.5em}
+#rStrip b:first-child{border:none;padding:0}
+#rStrip strong{font:1.33em/1.4 monospace;color:#f3f7ff;white-space:pre-wrap;overflow-wrap:anywhere}
+#rStrip #uPS{min-width:6.3em;color:var(--mint)}
+#uRT{flex:1;min-width:0}
+#uFormat{color:#92a7bf;font:1em monospace}
+#rGrid{display:grid;grid-template-columns:minmax(0,1037fr) minmax(0,823fr);gap:var(--gap);margin-top:var(--gap)}
+#rGrid canvas+canvas{margin-top:var(--gap)}
+#rApps h2 small{color:#42d8f5;background:#132c3d;border-color:#23536d}
+#rApps h2 svg{stroke:#42d8f5}
+#rApps h2{padding-bottom:.95em}
+.rTransfer{border-top:1px solid var(--edge);padding:1.55vw 0;display:flex;gap:1.6em;align-items:center}
+.rTransfer figure{margin:0;flex:none;text-align:center;width:7.6vw}
+.rTransfer figure.slide{width:10.8vw}
+.rTransfer img,.rTransfer figure div{display:grid;place-items:center;width:100%;height:7.6vw;object-fit:contain;border-radius:.8em;background:#091523;color:#8299b1;border:1px solid var(--edge)}
+.rTransfer figure svg{font-size:2em;opacity:.55}
+.rTransfer figcaption{font-size:.82em;color:#92a7bf;margin-top:.6em}
+.rTransfer section{flex:1;min-width:0}
+.rTransfer h3,#rApps h3{font-size:1.16em;color:#f3f7ff;margin:0;display:flex;align-items:center;gap:.54em;flex-wrap:wrap}
+.rTransfer h3 span{margin-left:auto;font-size:.81em;color:#92a7bf}
+.rTransfer p{margin:.97em 0;font-size:.97em}
+.rTransfer output{display:flex;gap:.6em;justify-content:space-between;font:1em monospace}
+.rTransfer i{display:block;height:.45em;border-radius:1em;background:var(--edge);margin-top:.55em}
+#rApps .eventTitle{border-top:1px solid var(--edge);padding-top:1.1em}
+#rEvents{height:6.65em;overflow:auto;color:#b8c7da;margin-top:.55em}
+#rEvents p{margin:0;line-height:2.1;display:flex;gap:.8em;align-items:baseline}
+#rEvents time{color:#92a7bf;font:1em monospace;margin-right:1em}
+#rEvents i{color:#73baff;font-size:.83em}
+@media(max-width:1350px){
+ #rGrid{grid-template-columns:100%}
+ #rGrid>div{width:100%;max-width:1050px;justify-self:center}
+ .rTransfer figure{width:120px}.rTransfer figure.slide{width:160px}
+ .rTransfer img,.rTransfer figure div{height:120px}
+ .rTransfer{padding:1.25em 0}
+}
+@media(max-width:850px){
+ #rStrip{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:.6em}
+ #rStrip #uPS{min-width:0}#rStrip b{border:0;padding:0}#uRT{grid-column:2/-1}
+ #uFormat{display:none}#upperLock{padding:0;border:none}
+ .rTransfer{gap:1em}.rTransfer h3 span{margin:0}
+}
+@media(max-width:540px){
+ .rTransfer figure,.rTransfer figure.slide{width:24vw}
+ .rTransfer img,.rTransfer figure div{height:24vw}
+ .rTransfer output{font-size:.91em;flex-wrap:wrap}
+ #rEvents time{margin:0}#rEvents p{line-height:1.4;margin:.55em 0}
+ #rStrip strong{font-size:1.12em}
+ .rTop button{padding:.67em .75em}
+}
 </style>
 </head>
 <body>
@@ -271,10 +324,11 @@ dialog footer{justify-content:flex-end}
 <a id="rdsBar" href="#rds" hidden><b>PS</b><strong id="quickPS"></strong><b>RT</b><span id="quickRT"></span></a>
 <section id="rdsView" hidden>
  <div class="rTop">
-  <h2><svg viewBox="0 0 24 24"><path d="M3 5Q-2 12 3 19M7 8Q4 12 7 16M17 8Q20 12 17 16M21 5Q26 12 21 19M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 14v8"/></svg>Decodificador RDS</h2>
-  <strong id="rLock"></strong><span id="rPower"></span>
+  <h2><svg viewBox="0 0 24 24"><path d="M3 5Q-2 12 3 19M7 8Q4 12 7 16M17 8Q20 12 17 16M21 5Q26 12 21 19M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 14v8"/></svg>Decodificador RDS e RDS2</h2>
+  <strong id="rLock"></strong><strong id="upperLock" hidden></strong><span id="rPower"></span>
   <button id="rData" aria-pressed="true">Dados da emissora</button>
   <button id="rPast" aria-pressed="false">Grupos e histórico</button>
+  <button id="rUpper" aria-pressed="false">RDS2</button>
  </div>
  <div id="rHero" class="rCard">
   <div class="rBadge"><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-14v8m5-6v4"/></svg><b id="rName"></b><span id="rFreq"></span></div>
@@ -298,6 +352,47 @@ dialog footer{justify-content:flex-end}
   <section class="rCard"><h2>Grupos válidos<span>Últimos 60 s</span></h2><div id="rGroups"></div></section>
   <section class="rCard"><h2>Histórico de PS e RT<span>Últimas 40 mudanças</span></h2><div id="rEntries"></div></section>
  </div>
+ <section id="rUpperPage" hidden>
+  <div id="rStrip" class="rCard"><b>PS</b><strong id="uPS"></strong><b>PI</b><strong id="uPI"></strong><b>RT</b><strong id="uRT"></strong><span id="uFormat"></span></div>
+  <div id="rGrid">
+   <div>
+    <canvas id="uQuality" width="1037" height="360" role="img" title="Blocos válidos e erros por fluxo nos últimos 60 segundos. Cada barra representa 5 segundos."></canvas>
+    <canvas id="uSpectrum" width="1037" height="352" role="img" title="Espectro MPX de 54 a 80 kHz em bandas de 25 Hz. As linhas indicam as frequências esperadas."></canvas>
+   </div>
+   <section id="rApps" class="rCard">
+    <h2><svg viewBox="0 0 24 24"><path d="M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17"/></svg>Aplicações e arquivos RDS2<small id="uGroups">Grupos tipo C</small></h2>
+    <div class="rTransfer">
+     <figure class="logo">
+      <div id="logoBlank"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17M17 8a1 1 0 1 1-2 0a1 1 0 1 1 2 0"/></svg></div>
+      <img id="logoImage" alt="Logotipo da emissora" hidden>
+      <figcaption id="logoPrev" hidden>Última imagem completa</figcaption>
+     </figure>
+     <section>
+      <h3>Logotipo da emissora<span id="logoState"></span></h3>
+      <p id="logoInfo"></p>
+      <output><span id="logoBytes"></span><b id="logoPct"></b></output>
+      <i id="logoBar"></i>
+     </section>
+    </div>
+    <div class="rTransfer">
+     <figure class="slide">
+      <div id="slideBlank"><svg viewBox="0 0 24 24"><path d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17M17 8a1 1 0 1 1-2 0a1 1 0 1 1 2 0"/></svg></div>
+      <img id="slideImage" alt="Apresentação de imagens" hidden>
+      <figcaption id="slidePrev" hidden>Última imagem completa</figcaption>
+     </figure>
+     <section>
+      <h3>Apresentação de imagens<span id="slideState"></span></h3>
+      <p id="slideInfo"></p>
+      <output><span id="slideBytes"></span><b id="slidePct"></b></output>
+      <i id="slideBar"></i>
+     </section>
+    </div>
+
+    <h3 class="eventTitle"><svg viewBox="0 0 24 24"><path d="M3 4V10H9M3 10A9 9 0 1 1 5 18M12 7V12L16 14"/></svg>Últimos eventos</h3>
+    <div id="rEvents"></div>
+   </section>
+  </div>
+ </section>
 </section>
 <section id="stereoView" hidden>
  <canvas id="phase" width="803" height="860" role="img" title="Vertical para sinais em fase e horizontal para oposição. Os VUs indicam picos de L e R antes do volume."></canvas>
@@ -1205,40 +1300,125 @@ $('seeMPX').onclick=()=>chooseStereoPlot(false)
 let rdsPage=location.hash.startsWith('#rds')
 const piText=pi=>pi?pi.toString(16).toUpperCase().padStart(4,'0'):'—'
 const programTypes=['Sem definição','Notícias','Atualidades','Informação','Esportes','Educação','Drama','Cultura','Ciência','Variedades','Pop','Rock','Música leve','Clássica leve','Clássica','Outra música','Tempo','Finanças','Infantil','Social','Religião','Participação','Viagens','Lazer','Jazz','Country','Nacional','Sucessos antigos','Folclore','Documentário','Teste','Alarme']
+let upperPage=false
 function rdsQuality(data){
- const el=$('rQuality'),narrow=el.clientWidth<600,w=narrow?600:1016
- el.width=w;el.height=narrow?533:495
- const d=data.broadcast,ok=d?.sync,inj=data.current.injection||[]
- const pct=d?.blocks?value(100*(1-d.errors/d.blocks),'%',false,2):'—'
- const status=ok?'Sincronizado':data.signal?'Buscando':'Sem sinal'
- const total=d?.blocks?d.errors+' erros em '+d.blocks+' blocos':'Aguardando blocos'
- start('rQuality','RDS · '+status+' · '+pct+' válidos · '+total+' · RDS2 somente níveis')
- const cols=narrow?[20,151,248,347,445]:[32,201,393,544,790]
+ const id=upperPage?'uQuality':'rQuality',el=$(id),narrow=el.clientWidth<650
+ const w=narrow?650:upperPage?1037:1016
+ el.width=w;el.height=upperPage?360:narrow?533:495
+ const d=data.broadcast,inj=data.current.injection||[],streams=[d,...(d?.upper||[])]
+ const total=d?.blocks?d.errors+(d.errors===1?' erro em ':' erros em ')+d.blocks+' blocos':'Aguardando blocos'
+ const table=['57','66,5','71,25','76'].map((hz,i)=>{
+  const s=streams[i],level=inj[i+1]
+  const status=s?.sync?'Sincronizado':!data.signal?'Sem sinal':i&&!valid(level)?'Sem nível':'Buscando'
+  return {hz,status,label:i?'RDS2 · '+i:'RDS · 0',level:value(level,'%'),trend:s?.trend||[],
+   color:s?.sync?mint:status==='Buscando'?gold:dim,errors:s?.blocks?s.errors:'—',
+   pct:s?.blocks?value(100*(1-s.errors/s.blocks),'%',false,2):'—'}
+ })
+ start(id,table.map(r=>r.label+' · '+r.status+' · '+r.pct+' válidos · '+r.errors+' erros').join(' / '))
+ const cols=narrow?[17,122,207,307,413,502]:[31,181,353,488,708,811]
  title(cols[0],43,'chart','Qualidade dos fluxos')
  right('Últimos 60 s',w-26,43,18,fg)
- const heads=narrow?['Fluxo','kHz','Injeção','Válidos','Estado']:['Fluxo','Subportadora','Injeção','Blocos válidos','Sincronismo']
- heads.forEach((s,i)=>txt(s,cols[i],101,narrow?19:18,fg,1))
- for(let j=0;j<4;j++){
-  const y=162+j*76,col=j?aqua:pink
-  line(cols[0],y-38,w-cols[0],y-38)
-  txt(j?'RDS2 · '+j:'RDS · 0',cols[0],y,20,col,1)
-  txt(['57','66,5','71,25','76'][j]+(narrow?'':' kHz'),cols[1],y,20,white)
-  txt(value(inj[j+1],'%'),cols[2],y,21,col,1)
-  txt(j?'—':pct,cols[3],y,narrow?17:19,fg,2)
-  if(!j&&!narrow){
-   for(const [i,v] of (d?.trend||[]).entries()){
-    const h=valid(v)?max(2,v*.28):2
-    rect(636+10*i,y+14-h,7,h,valid(v)?pink:edge,2)
-   }
-  }
-  const color=j?dim:ok?mint:gold
-  if(!narrow)dot(cols[4]+5,y,color,4)
-  txt(j?'Só nível':ok&&narrow?'Sinc.':status,cols[4]+(narrow?0:22),y,19,color,1)
- }
+ const heads=narrow?['Fluxo','kHz','Injeção','Válidos','Erros','Estado']:['Fluxo','Subportadora','Injeção','Blocos válidos','Erros','Estado']
+ heads.forEach((s,i)=>txt(s,cols[i],101,narrow?18:17,fg,1))
+ table.forEach((r,j)=>{
+  const y=upperPage?149+j*58:162+j*76,col=j?aqua:pink
+  line(cols[0],y-(upperPage?29:38),w-cols[0],y-(upperPage?29:38))
+  txt(r.label,cols[0],y,narrow?18:19,col,1)
+  txt(r.hz+(narrow?'':' kHz'),cols[1],y,18,white)
+  txt(r.level,cols[2],y,20,col,1)
+  txt(r.pct,cols[3],y,18,fg,2)
+  if(!narrow)r.trend.forEach((v,i)=>{
+   const h=valid(v)?max(2,v*.22):2
+   rect(586+8*i,y+11-h,5.5,h,valid(v)?col:edge,2)
+  })
+  txt(String(r.errors),cols[4],y,18,white,2)
+  if(!narrow)dot(cols[5]+5,y,r.color,4)
+  txt(r.status,cols[5]+(narrow?0:20),y,17,r.color,1)
+ })
+ if(upperPage)return
  line(cols[0],431,w-cols[0],431)
  txt('Último grupo  ·  '+(d?.info?.last||'—'),cols[0],466,18,fg,1)
  right(total,w-cols[0],466,19,valid(d?.errors)&&d.errors>0?gold:fg,1)
  if(valid(d?.age))center('Recebido há '+value(d.age,' s',false,2),w/2,narrow?505:466,18,dim)
+}
+function upperSpectrum(data){
+ const el=$('uSpectrum'),small=el.clientWidth<650,w=small?650:1037
+ el.width=w
+ start('uSpectrum','Espectro MPX · RDS e RDS2 de 54 a 80 kHz')
+ title(30,42,'wave','Espectro MPX')
+ right('54 – 80 kHz',w-33,42,18,fg,2)
+ const x=small?58:86,y=91,width=w-x-34,h=194,X=v=>x+width*(v-54)/26,Y=v=>y+h*clamp((-v-15)/75)
+ rect(x,y,width,h,'#081321',7)
+ for(const [i,hz] of [57,66.5,71.25,76].entries()){
+  const col=i?aqua:pink
+  rect(X(hz-2.25),y,4.5*width/26,h,col+'0b')
+  center(i?'RDS2 · '+i:'RDS',X(hz),y+20,16,col,1)
+  line(X(hz),y+38,X(hz),y+h,col+'80',1.1,[4,4])
+ }
+ for(let db=-15;db>=-90;db-=15){
+  line(x,Y(db),x+width,Y(db),grid,1,[4,4])
+  right('−'+abs(db),x-11,Y(db),16,dim,2)
+ }
+ txt('dB',21,74,15,dim)
+ for(const hz of [54,57,60,63,66.5,71.25,76,80])center(String(hz).replace('.',','),X(hz),315,16,white,2)
+ const raw=data.spectrumLine?atob(data.spectrumLine):''
+ if(raw.length!==3201){center('Sem espectro disponível',x+width/2,y+h/2,19,fg,1);return}
+ c.beginPath()
+ for(let i=2160;i<=3200;i++){
+  const px=X(i/40),py=Y(raw.charCodeAt(i)/2-100)
+  if(i===2160)c.moveTo(px,py)
+  else c.lineTo(px,py)
+ }
+ c.lineWidth=1.6;c.strokeStyle=grad(x,0,x+width,0,pink,pink,blue,aqua,aqua,aqua,aqua);c.stroke()
+ c.lineTo(x+width,y+h);c.lineTo(x,y+h);c.closePath()
+ c.fillStyle=grad(x,0,x+width,0,pink+'25',blue+'20',aqua+'25');c.fill()
+}
+function renderFile(key,file,slot,locked){
+ const node=s=>$(key+s),img=node('Image'),meta=file?.image
+ const path=meta?'/api/rds2?slot='+slot+'&id='+encodeURIComponent(meta.id):''
+ if(img.dataset.file!==path){
+  img.dataset.file=path
+  img.hidden=true;node('Blank').hidden=false
+  if(path){
+   img.onload=()=>{img.hidden=false;node('Blank').hidden=true}
+   img.onerror=()=>{img.hidden=true;node('Blank').hidden=false;img.dataset.error=path}
+   img.dataset.error=''
+   img.src=path
+  }else{img.onload=img.onerror=null;img.removeAttribute('src')}
+ }
+ const error=path&&img.dataset.error===path,done=file?.status==='Recebido'
+ const state=error?'Imagem indisponível':file?.status||'Aguardando'
+ const color=error||state==='Erro de CRC'||state==='Formato inválido'?coral:done?mint:file?blue:dim
+ node('Prev').hidden=!meta||done||!!error
+ node('State').textContent=state
+ node('State').style.color=color
+ node('Info').textContent=meta?'RFT · '+meta.format+' · '+meta.width+' × '+meta.height+' px'+(meta.crc?' · CRC OK':' · sem CRC de arquivo'):
+  file?'RFT · montagem do arquivo':locked?'Aplicação ainda não recebida':'Aguardando sincronismo RDS2'
+ const percent=file?Math.floor(100*file.received/file.size):0
+ const size=v=>v<1000?v+' B':value(v/1000,' kB')
+ node('Bytes').textContent=file?(meta&&!done?'Próxima · ':'')+size(file.received)+' de '+size(file.size):'—'
+ node('Pct').textContent=file?percent+'%':''
+ node('Pct').style.color=color
+ node('Bar').style.background='linear-gradient(90deg,'+color+' '+percent+'%,#26374a '+percent+'%)'
+}
+function showUpper(data,s){
+ const d=data.broadcast,upper=d?.upper||[],n=upper.filter(v=>v.sync).length
+ $('upperLock').textContent=n?n+' de 3 fluxos RDS2 sincronizados':!data.signal?'Sem sinal':data.current.injection?.slice(2).some(valid)?'RDS2 em busca de sincronismo':'RDS2 sem nível detectado'
+ $('upperLock').style.color=n===3?mint:n||data.current.injection?.slice(2).some(valid)?gold:dim
+ $('uPS').textContent=s.ps||'—'
+ $('uPI').textContent=piText(s.pi)
+ $('uRT').textContent=s.rt||'—'
+ $('uFormat').textContent=s.format?'RDS · '+s.format:'RDS'
+ const count=upper.reduce((sum,v)=>sum+(v.groups?.C||0),0)
+ $('uGroups').textContent='Grupos tipo C · '+count
+ rdsQuality(data)
+ upperSpectrum(data)
+ for(const key of ['logo','slide'])renderFile(key,d?.files?.[key],data.slot,n)
+ const entries=(d?.events||[]).map(([stamp,label])=>{
+  const at=new Date(stamp*1000).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})
+  return '<p><time>'+at+'</time><i>●</i>'+escapeHTML(label)+'</p>'
+ }).join('')||'Aguardando eventos de decodificação'
+ if($('rEvents').innerHTML!==entries)$('rEvents').innerHTML=entries
 }
 function serviceSummary(data){
  const s=data.service||{}
@@ -1263,9 +1443,10 @@ function rdsHistory(d){
 }
 function showRDS(data,item){
  const d=data.broadcast,s=d?.info||{},yes=v=>v==null?'—':v?'Sim':'Não'
- $('rLock').textContent=d?.sync?'Sincronizado · 57 kHz':!data.signal?'Sem leitura':'Buscando sincronismo'
+ $('rLock').textContent=d?.sync?(upperPage?'RDS · 57 kHz':'Sincronizado · 57 kHz'):!data.signal?'Sem leitura':'Buscando sincronismo'
  $('rLock').style.color=d?.sync?mint:gold
  $('rPower').textContent='MPX · '+value(data.power,' dBr',true)
+ if(upperPage)return showUpper(data,s)
  $('rName').textContent=item.name
  $('rFreq').textContent=value(item.mhz,' MHz')
  $('rPS').textContent=s.ps||'—'
@@ -1282,15 +1463,20 @@ function showRDS(data,item){
  if($('rHistory').hidden)rdsQuality(data)
  else rdsHistory(d)
 }
-function changeRDS(past){
- $('rNow').hidden=past
+function changeRDS(past,upper=false){
+ upperPage=upper
+ $('rHero').hidden=upper
+ $('rUpperPage').hidden=$('upperLock').hidden=!upper
+ $('rUpper').setAttribute('aria-pressed',String(upper))
+ $('rNow').hidden=past||upper
  $('rHistory').hidden=!past
- $('rData').setAttribute('aria-pressed',String(!past))
+ $('rData').setAttribute('aria-pressed',String(!past&&!upper))
  $('rPast').setAttribute('aria-pressed',String(past))
  if(rdsPage&&selected)showRDS(selected,rows[0])
 }
 $('rData').onclick=()=>changeRDS(false)
 $('rPast').onclick=()=>changeRDS(true)
+$('rUpper').onclick=()=>changeRDS(false,true)
 let multi=location.hash==='#multicanal'
 window.addEventListener('hashchange',()=>{
  reset()

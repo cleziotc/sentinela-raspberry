@@ -9,8 +9,11 @@ from scipy import signal
 
 # IEC 62106. MPX a 256 kHz, blocos de 250 ms. A fase de 57 kHz se repete
 # exatamente a cada bloco. A temporização dos bits, por outro lado, não.
-_RDS_LO = np.exp((-2j*np.pi*57/256)*np.arange(64000)).astype('complex64')
+_RDS_LO = {hz:np.exp((-2j*np.pi*hz/256000)*np.arange(64000)).astype('complex64')
+           for hz in (57000,66500,71250,76000)}
 _RDS_LP = signal.firwin(161,4100,fs=256000).astype('f')
+# Rejeitar as portadoras vizinhas antes de reduzir para 16 kHz.
+_RDS_UPPER_LP = signal.firwin(321,2375,fs=256000,window=('kaiser',9)).astype('f')
 _RDS_INTERP = signal.firwin(381,1/19).astype('f')
 # Filtro casado com os dois pulsos opostos separados por meio bit.
 _rds_f = np.fft.fftfreq(512,1/16)
@@ -42,11 +45,14 @@ def _rds_text(data):
 
 class RDSDecoder:
     """Recuperação diferencial, enquadramento e montagem apenas de grupos válidos."""
-    def __init__(self):
+    def __init__(self, carrier=57000, handler=None):
+        self.carrier = carrier
+        self.handler = handler
         self.reset()
 
     def reset(self):
         self.clock = None
+        self.sign = 1
         self.last_sample = None
         self.tail = np.empty(0,'complex64')
         self.bits = 0
@@ -74,10 +80,27 @@ class RDSDecoder:
         if not 63900<=len(mpx)<=64000:
             raise ValueError('Tamanho de MPX incorreto')
         base = np.zeros(64000,'complex64')
-        base[:len(mpx)] = mpx*_RDS_LO[:len(mpx)]
-        low = signal.upfirdn(_RDS_LP,base,down=16)[5:4005]
+        base[:len(mpx)] = mpx*_RDS_LO[self.carrier][:len(mpx)]
+        # A portadora de 71,25 kHz avança meia volta a cada 250 ms.
+        if self.carrier==71250:
+            if self.sign<0:
+                base *= -1
+            self.sign *= -1
+        if self.handler:
+            low = signal.upfirdn(_RDS_UPPER_LP,base,down=16)[10:4010]
+        else:
+            low = signal.upfirdn(_RDS_LP,base,down=16)[5:4005]
         wave = signal.resample_poly(low,19,16,window=_RDS_INTERP)
         matched = np.convolve(wave,_RDS_MATCH,'same')
+        # Não sincronizar com cópias residuais de outro fluxo nos lóbulos
+        # do filtro, mesmo se os blocos daquela cópia tiverem CRC correto.
+        if self.handler and abs(matched[50:-50]).mean()<.00015:
+            self.sync = False
+            self.frame = []
+            self.pending = self.bad = self.bits = 0
+            self.clock = self.last_sample = None
+            self.tail = np.empty(0,'complex64')
+            return self.snapshot(time.monotonic())
         # O primeiro harmônico da potência do filtro localiza o centro do bit.
         energy = (abs(matched[7:-7])**2).reshape(-1,16).sum(axis=0)
         phase = (7+np.angle(energy@_RDS_CLOCK)*8/np.pi)%16
@@ -98,6 +121,14 @@ class RDSDecoder:
         self.bits_in(symbols.tolist(),time.monotonic())
         return self.snapshot(time.monotonic())
 
+    def _count_blocks(self, now, count, errors):
+        # O bloco de MPX tem uma única marca de tempo. Totalizar aqui evita
+        # percorrer milhares de blocos por fluxo em cada atualização.
+        if not self.quality or self.quality[-1][0]!=now:
+            self.quality.append([now,0,0])
+        self.quality[-1][1] += count
+        self.quality[-1][2] += errors
+
     def bits_in(self, bits, now):
         for bit in bits:
             self.bits = ((self.bits<<1)|int(bit))&0x3ffffff
@@ -110,11 +141,11 @@ class RDSDecoder:
             if not self.sync and not index and syndrome!=0xfc:
                 continue
             expected = _RDS_OFFSETS[index]
-            if index==2 and self.frame[1] is not None and self.frame[1]&0x800:
+            if index==2 and (not self.handler or self.frame[0]==0) and self.frame[1] is not None and self.frame[1]&0x800:
                 expected = 0x350
             ok = syndrome==expected or (index==2 and self.frame[1] is None and syndrome==0x350)
             if self.sync:
-                self.quality.append((now,ok))
+                self._count_blocks(now,1,int(not ok))
                 self.bad = 0 if ok else self.bad+1
                 if self.bad>=5:
                     self.sync = False
@@ -130,12 +161,16 @@ class RDSDecoder:
             if len(self.frame)==4:
                 a,b,c,d = self.frame
                 self.frame = []
-                if None in (a,b,c,d) or not a or (b&0x800 and c!=a):
+                if None in (a,b,c,d) or (not self.handler and (not a or (b&0x800 and c!=a))):
                     continue
                 if not self.sync:
                     self.sync = True
-                    self.quality.extend([(now,True)]*4)
-                self.group(a,b,c,d,now)
+                    self._count_blocks(now,4,0)
+                if self.handler:
+                    self.groups.append((now,'C' if a else 'T'))
+                    self.handler(a,b,c,d,now)
+                else:
+                    self.group(a,b,c,d,now)
 
     def _write(self, key, value, now):
         if key in ('ps','rt') and value and value!=self.info.get(key):
@@ -270,11 +305,11 @@ class RDSDecoder:
             info.pop('artist',None)
             info.pop('title',None)
         counts,errors = [0]*12,[0]*12
-        for at,ok in self.quality:
+        for at,n,bad in self.quality:
             i = 11-min(11,max(0,int((now-at)/5)))
-            counts[i] += 1
-            errors[i] += not ok
-        return dict(info=info,sync=self.sync,blocks=len(self.quality),
+            counts[i] += n
+            errors[i] += bad
+        return dict(info=info,sync=self.sync,blocks=sum(counts),
                     errors=sum(errors),trend=[round(100*(1-e/n),1) if n else None
                                               for n,e in zip(counts,errors)],
                     groups=dict(Counter(g for _,g in self.groups)),history=list(self.history),

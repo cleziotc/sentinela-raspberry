@@ -8,9 +8,9 @@ from scipy import signal
 import radio
 
 
-def group(b, c, d, pi=0xb301):
+def group(b, c, d, pi=0xb301,upper=False):
     out = []
-    for word,offset in zip([pi,b,c,d],[252,408,848 if b&2048 else 360,436]):
+    for word,offset in zip([pi,b,c,d],[252,408,848 if b&2048 and not upper else 360,436]):
         state = 0
         for shift in reversed(range(16)):
             bit = (word>>shift)&1
@@ -30,7 +30,7 @@ def station(name=b'CLASSIC ', rt=b'Joinville - FM\r '):
     return bits
 
 
-def composite(bits,blocks=8,ppm=0,start=0,level=.038):
+def composite(bits,blocks=8,ppm=0,start=0,level=.038,carrier=57000):
     # Bifase com 16 amostras por bit, filtro cosseno e fase livre.
     n = blocks*64000
     count = int(n/256000*1187.5)+80
@@ -42,6 +42,8 @@ def composite(bits,blocks=8,ppm=0,start=0,level=.038):
     shaped = np.fft.irfft(np.fft.rfft(biphase)*np.where(freq<2375,np.cos(freq*np.pi/4750),0))
     t = (np.arange(n)+start)/256000*(1+ppm*1e-6)
     data = np.interp(t*19000,np.arange(len(shaped)),shaped)
+    if carrier!=57000:
+        return (level*6*data*np.cos(2*np.pi*carrier*t+.29)).astype('f').reshape(-1,64000)
     return (.54*np.sin(2*np.pi*850*t)+.085*np.sin(2*np.pi*19000*t)
             +.13*np.sin(2*np.pi*38000*t)*np.sin(2*np.pi*12700*t)
             +level*6*data*np.cos(2*np.pi*57000*t+.84)).astype('f').reshape(-1,64000)

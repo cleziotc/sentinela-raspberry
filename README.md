@@ -1,10 +1,12 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.7.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.7.1**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
-**Novo na v0.7.0** — [Modulação → RDS](docs/modulacao.md#decodificador-rds) apresenta os dados recebidos em 57 kHz. Confira o nome curto, o RadioText, os grupos recebidos e a qualidade dos blocos enquanto ouve a emissora.
+**Novo na v0.7.1** — [Modulação → RDS → RDS2](docs/modulacao.md#decodificador-rds2) mostra o sincronismo dos três fluxos adicionais, o espectro de 54 a 80 kHz e a recepção de logotipos e imagens transmitidos por RFT.
+
+[Modulação → RDS](docs/modulacao.md#decodificador-rds) apresenta os dados recebidos em 57 kHz. Confira o nome curto, o RadioText, os grupos recebidos e a qualidade dos blocos enquanto ouve a emissora.
 
 [Modulação → Estéreo](docs/modulacao.md#análise-estéreo) mostra o goniômetro, os picos L/R, as formas de onda e a compatibilidade mono por emissora. Alterne entre o espectro MPX e o histórico de correlação de 60 segundos.
 
@@ -56,7 +58,7 @@ Em **Configurações → Gravações de ocorrências**, o administrador pode hab
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.7.0 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.7.1 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

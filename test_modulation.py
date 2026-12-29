@@ -186,11 +186,17 @@ class Web(unittest.TestCase):
         c.update(dict(radio.inspect(radio.synthetic()),_broadcast=broadcast))
         self.assertNotIn('_broadcast',c.m)
         self.assertEqual(json.loads(call(self.addr,url,self.h)[2])['broadcast'],broadcast)
+        c.broadcast=dict(broadcast,_images={'key':('image/png',b'picture')})
+        image='/api/rds2?slot=1&id=key'
+        self.assertEqual(call(self.addr,image)[0],401)
+        self.assertEqual(call(self.addr,image,self.h)[2],b'picture')
+        self.assertNotIn(b'_images',call(self.addr,url,self.h)[2])
         self.assertEqual(self.app.multichannel_view()['channels'][0]['service'],broadcast['info'])
         self.assertNotIn('privado',str(self.app.modulation_view(1)))
         self.assertEqual(call(self.addr,'/viewers',self.h,dict(action='create',name='restrito',
                          password='7',scope=monitor.station_keys(self.rows)[1:]))[0],200)
         h={**login(self.addr,'7','restrito'),'X-FM-Panel':'1'}
+        self.assertEqual(call(self.addr,image,h)[0],404)
         data=json.loads(call(self.addr,url,h)[2])
         self.assertEqual(data['slot'],2)
         self.assertNotIn('privado',str(data))
@@ -200,6 +206,7 @@ class Web(unittest.TestCase):
             self.assertEqual(data['service'],broadcast['info'])
             self.assertNotIn('history',data['service'])
         c.fault('USB')
+        self.assertEqual(call(self.addr,image,self.h)[0],404)
         self.assertIsNone(json.loads(call(self.addr,url,self.h)[2])['broadcast'])
         self.assertFalse(self.app.multichannel_view()['channels'][0]['service'])
 

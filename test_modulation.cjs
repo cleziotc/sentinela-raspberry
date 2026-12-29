@@ -12,6 +12,7 @@ class Element{
  constructor(){this.style={setProperty:noop};this.children=[];this.dataset={}}
  set innerHTML(html){for(const [,id] of html.matchAll(/id="([^"]+)"/g))nodes[id]=Object.assign(new Element(),{id})}
  getContext(){return canvas?(images[this.id]=canvas.createCanvas(this.width,this.height)).getContext('2d'):stub}
+ removeAttribute(k){delete this[k]}
  setAttribute(k,v){this[k]=v}
  append(el){this.children.push(el)}
  replaceChildren(){this.children=[]}
@@ -49,7 +50,9 @@ const phaseRow={serial:41,locked:true,us:75,rho:.85,balance:-1.2,mono:-.4,peaks:
 const stereoData={...data,spectrum:multiData.channels[0].spectrum,power:7.5,
  stereo:{last:5000000,rows:Array.from({length:20},(_,i)=>({...phaseRow,id:(1+i)*250000,serial:i+22}))}}
 const service={last:'2A',ps:'CLASSICP',pi:0xb301,rt:'A'.repeat(64),format:'2A',flag:'A',pty:10,ta:false,tp:true,af:[90.1,97.5],ct:'29/12/2026 16:02 UTC−03:00',artist:'Artista',title:'Título',lps:'Classic Pan Joinville'}
-const rdsData={...data,power:7.6,service,broadcast:{info:service,sync:true,blocks:2351,errors:7,age:.02,
+const rdsData={...data,spectrumLine:encoded,power:7.6,service,broadcast:{
+ upper:[1,2,3].map(i=>({sync:true,blocks:2700,errors:i,trend:Array(12).fill(100),groups:{C:550}})),
+ files:{slide:{size:8000,received:6400,status:'Recebendo'}},events:[[1790000000,'Imagem recebida']],info:service,sync:true,blocks:2351,errors:7,age:.02,
  trend:[100,97,99,93,89,100,100,100,97,99,97,99],groups:{'0A':234,'2A':301},history:[[1790000000,0xb301,'rt','<b>FM</b>']]}}
 let posted
 const ctx={document:{getElementById:id=>nodes[id],createElement:()=>new Element()},console,
@@ -240,7 +243,7 @@ async function test(){
  assert.equal(nodes.play0.disabled,true)
  assert.equal(vm.runInNewContext('stereoRows.length',sc),0)
  assert.match(nodes.phase['aria-label'],/Sem leitura/)
- const rd={...ctx,location:{hash:'#rds-1'},fetch:async url=>{
+ const rd={...ctx,atob,location:{hash:'#rds-1'},fetch:async url=>{
   assert.equal(url,'/api/modulation?slot=1&rds=1')
   return {ok:true,json:async()=>rdsData}
  }}
@@ -253,7 +256,22 @@ async function test(){
  assert.match(nodes.rQuality['aria-label'],/99,70%/)
  assert.equal(nodes.play0.disabled,false)
  if(canvas)fs.writeFileSync(process.env.FM_TEST_CANVAS+'.rds.png',images.rQuality.toBuffer('image/png'))
+ nodes.rUpper.onclick()
+ assert.equal(nodes.rUpperPage.hidden,false)
+ assert.equal(nodes.rHero.hidden,true)
+ assert.match(nodes.upperLock.textContent,/3 de 3/)
+ assert.equal(nodes.slidePct.textContent,'80%')
+ assert.match(nodes.uQuality['aria-label'],/99,89%/)
+ assert.equal(nodes.play0.disabled,false)
+ if(canvas)for(const k of ['uQuality','uSpectrum'])fs.writeFileSync(process.env.FM_TEST_CANVAS+'.'+k+'.png',images[k].toBuffer('image/png'))
+ rd.show({...rdsData,broadcast:{...rdsData.broadcast,files:{logo:{status:'Recebido',size:10,received:10,image:{id:'abc',format:'PNG',width:1,height:1}}}}})
+ assert.equal(nodes.logoImage.src,'/api/rds2?slot=1&id=abc')
+ rd.show({...rdsData,signal:null,broadcast:null})
+ assert.equal(nodes.logoImage.src,undefined)
+ assert.equal(nodes.upperLock.textContent,'Sem sinal')
+ rd.show(rdsData)
  nodes.rPast.onclick()
+ assert.equal(nodes.rUpperPage.hidden,true)
  assert.equal(nodes.rHistory.hidden,false)
  nodes.rData.onclick()
  rd.show({...rdsData,service:{},broadcast:{sync:false,info:{},blocks:0}})
@@ -307,9 +325,10 @@ function browserCheck(){
    '(innerWidth<1800||el("stereoSubs").getBoundingClientRect().bottom<=1080))},350)</script>'
   fs.writeFileSync(dir+'/stereo.html',doc.replace(mock,()=>checkPhase))
   const checkRDS='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(rdsData).replaceAll('<','\\u003c')+')});'+
-   'setTimeout(()=>{const el=id=>document.getElementById(id);el("rPast").click();'+
+   'setTimeout(()=>{const el=id=>document.getElementById(id);el("rUpper").click();'+
+   'const upper=!el("rUpperPage").hidden&&el("slidePct").textContent==="80%"&&document.documentElement.scrollWidth<=innerWidth+1;el("rPast").click();'+
    'const safe=!el("rEntries").querySelector("img")&&el("rEntries").textContent.includes("<b>FM</b>");el("rData").click();'+
-   'document.body.dataset.ready=String(safe&&!el("rdsView").hidden&&!el("play0").disabled&&el("rRT").textContent.length===64&&'+
+   'document.body.dataset.ready=String(upper&&safe&&!el("rdsView").hidden&&!el("play0").disabled&&el("rRT").textContent.length===64&&'+
    'el("rQuality").getAttribute("aria-label").includes("99,70%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
   fs.writeFileSync(dir+'/rds.html',doc.replace(mock,()=>checkRDS))
   for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water','stereo','rds']){

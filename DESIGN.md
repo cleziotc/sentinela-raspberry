@@ -32,7 +32,11 @@ O goniômetro fica entre os VUs L e R, com a correlação de fase logo abaixo. A
 
 ## RDS na v0.7.0
 
-O nome curto e o RadioText ficam em destaque acima dos dados de serviço e da tabela de qualidade. A segunda aba mostra os grupos e o histórico de texto por emissora. O cabeçalho conserva a escuta e a seleção de canal. A linha de RDS em 57 kHz exibe sincronismo e blocos válidos. As três linhas de RDS2 indicam somente níveis até a próxima etapa.
+O nome curto e o RadioText ficam em destaque acima dos dados de serviço e da tabela de qualidade. A segunda aba mostra os grupos e o histórico de texto por emissora. O cabeçalho conserva a escuta e a seleção de canal. A linha de RDS em 57 kHz exibe sincronismo e blocos válidos. Na v0.7.0, as três linhas de RDS2 indicavam somente níveis.
+
+## RDS2 na v0.7.1
+
+A terceira aba conserva a troca de canal e a escuta. PS, PI e RT vêm do RDS de 57 kHz. A coluna esquerda reúne a qualidade dos quatro fluxos e o espectro ampliado. A direita apresenta as duas transferências e os últimos eventos. No celular, os cartões ficam em sequência. Exibir apenas imagens recebidas pelo ar. Ao receber uma nova imagem, identificar a última completa. Diferenciar busca, falta de nível e sincronismo confirmado.
 
 ## Atualizações a partir da v0.3.3
 

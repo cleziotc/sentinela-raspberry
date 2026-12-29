@@ -22,7 +22,28 @@ Para sincronizar, o decodificador verifica a sequência dos quatro blocos de 26 
 
 Em **Grupos e histórico**, a distribuição considera os grupos completos dos últimos 60 segundos. O histórico em memória mantém as últimas 40 mudanças de PS e RT do receptor, com PI e horário de Brasília. Reconexão do receptor, perda de RF abaixo do limite, nova sintonia ou reinício podem zerar esse histórico. Os logs e a auditoria do equipamento continuam separados.
 
-A injeção de RDS e o alarme de nível continuam medindo a energia ao redor de 57 kHz. É possível medir energia sem receber grupos válidos. Para RDS2 em 66,5, 71,25 e 76 kHz, a v0.7.0 apresenta apenas as estimativas de injeção.
+A injeção de RDS e o alarme de nível continuam medindo a energia ao redor de 57 kHz. É possível medir energia sem receber grupos válidos.
+
+## Decodificador RDS2
+
+Em **Modulação → RDS → RDS2**, selecione a emissora e use **Ouvir** se quiser acompanhar o áudio. A decodificação continua com a escuta desligada. PS, PI e RT na faixa superior são os do serviço principal em 57 kHz.
+
+Acompanhe os fluxos 1, 2 e 3 em 66,5, 71,25 e 76 kHz. Cada um tem seu próprio relógio, sincronismo e contagem de erros nos últimos 60 segundos. O espectro usa a linha mais recente da cascata entre 54 e 80 kHz em bandas de 25 Hz.
+
+- **Sem nível** indica que a estimativa de injeção está indisponível e o fluxo segue sem sincronismo.
+- **Buscando** indica que há uma estimativa de nível e o receptor procura grupos válidos. Uma leitura de 2,7% por si só não comprova tráfego.
+- **Sincronizado** indica que o receptor conseguiu verificar os quatro blocos de um grupo. Os percentuais podem incluir blocos anteriores a uma perda de sincronismo dentro da janela.
+- **Grupos tipo C** conta os grupos válidos desse tipo nos três fluxos durante a janela. Eles podem carregar outras aplicações além das imagens.
+
+### Imagens e arquivos
+
+A recepção cobre anúncios pelo método 1 em canais RFT de 0 a 15, com AID FF7F para logotipo e FF80 para apresentação de imagens. O receptor reúne segmentos de cinco bytes por endereço, inclusive quando chegam por fluxos diferentes. A barra mede bytes únicos recebidos. Quando anunciado, o CRC do arquivo ou de cada trecho deve conferir. Um trecho incorreto aguarda retransmissão. É possível chegar a 100% e ainda aguardar o CRC.
+
+A interface exibe PNG estático ou JPEG direto, até 163.840 bytes e 2.048 pixels por dimensão, após verificar estrutura e dimensões. O navegador faz a leitura final da imagem. Sem CRC de arquivo, a tela informa essa limitação. Até a próxima imagem ficar pronta, o painel identifica a última completa. Sem transmissão compatível, a área fica em espera. Outros formatos, aplicações privadas e textos encapsulados nos fluxos adicionais não são interpretados nesta etapa.
+
+Arquivos e até 16 eventos por sintonia ficam na memória, restritos ao acesso da emissora. A perda dos três sincronismos limpa as imagens. Um canal de arquivo sem atividade expira em dois minutos. Mudanças de sintonia ou de PI reiniciam a recepção. O recurso não altera alarmes nem grava imagens no cartão.
+
+A bancada usa sinais sintéticos com RDS clássico e três fluxos adicionais, incluindo remontagem entre fluxos, erros de CRC e perda de sinal. A interoperabilidade com cada codificador precisa ser verificada no ar. Referências de protocolo e interoperabilidade incluem o [RDS Forum](https://rds.org.uk/pages/rds2-receivers.html), [redsea](https://github.com/windytan/redsea) e [OnAir-SDR](https://github.com/adswill/OnAir-SDR).
 
 ## Análise estéreo
 

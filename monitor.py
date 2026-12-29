@@ -1310,6 +1310,15 @@ class Monitor:
                     spectrum=c.mod.spectrum if valid else None))
         return dict(channels=stations,live=self.live,version=appliance.VERSION)
 
+    def rds_image(self, slot, key, scope):
+        with self.lock:
+            for c,station in zip(self.channels,station_keys(self.rows)):
+                if c.slot!=slot or (scope is not None and station not in scope):
+                    continue
+                if (c.p['enabled'] and c.m and not c.error and c.broadcast
+                        and (not self.live or c.acquisition.snapshot()['receiving'])):
+                    return c.broadcast.get('_images',{}).get(key)
+
     def modulation_view(self, slot, scope=None, after=None, stereo=None, rds=False):
         with self.lock:
             stations, selected = [], None
@@ -1331,7 +1340,9 @@ class Monitor:
                 service = c.broadcast if available else None
                 data['service'] = service['info'] if service else {}
                 if rds:
-                    data.update(broadcast=service,power=c.mod.power if available else None)
+                    data.update(broadcast={k:v for k,v in service.items() if k!='_images'} if service else None,
+                                spectrumLine=c.mod.cascade[-1][1] if available and c.mod.cascade else None,
+                                power=c.mod.power if available else None)
                 elif stereo is not None:
                     valid = (c.p['enabled'] and c.m and not c.error and c.mod.spectrum
                              and (not self.live or data['acquisition']['receiving']))
@@ -3372,7 +3383,7 @@ def handler(monitor, password, box=None, display=False):
                 self.send_header('Location',location)
             if self.session:
                 self.send_header('X-FM-Remaining',str(self.remaining()))
-            self.send_header('Content-Type', mime if mime.startswith('audio/') else mime+'; charset=utf-8')
+            self.send_header('Content-Type', mime if mime.startswith(('audio/','image/')) else mime+'; charset=utf-8')
             self.send_header('Content-Length', str(len(body)))
             self.send_header('X-Frame-Options', 'DENY')
             self.send_header('Cache-Control','no-store')
@@ -3561,9 +3572,18 @@ def handler(monitor, password, box=None, display=False):
             if not self.allowed():
                 return
             route, _, query = self.path.partition('?')
-            if self.viewer and route not in ('/', '/modulacao','/api/modulation','/state', '/analiticos', '/logs', '/thermal',
+            if self.viewer and route not in ('/', '/modulacao','/api/modulation','/api/rds2','/state', '/analiticos', '/logs', '/thermal',
                                              '/api/series', '/api/logs', '/api/logs.pdf', '/api/recording', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
+            if not display and route=='/api/rds2':
+                try:
+                    params = dict(parse_qsl(query,max_num_fields=2))
+                    image = monitor.rds_image(int(params['slot']),params['id'],self.scope)
+                except (KeyError,ValueError):
+                    return self.reply(400,b'{}')
+                if not image:
+                    return self.reply(404,b'{}')
+                return self.reply(200,image[1],image[0])
             if not display and route=='/api/modulation':
                 try:
                     params = dict(parse_qsl(query,max_num_fields=2))
