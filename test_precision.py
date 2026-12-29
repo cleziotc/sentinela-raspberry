@@ -46,6 +46,38 @@ class Precision(unittest.TestCase):
             self.assertAlmostEqual(meter.current['peak'],120,delta=.4)
             self.assertTrue(113<meter.current['robust']<119)
 
+    def test_continuous_mpx_with_moving_average(self):
+        # Portadora fixa, conteúdo subsônico, piloto e RDS de amplitudes conhecidas.
+        def signal(t):
+            return (69500*np.sin(2*np.pi*1000*t)+6750*np.sin(2*np.pi*19000*t)
+                    +2250*np.sin(2*np.pi*57000*t)+425*np.sin(2*np.pi*2.55*t))
+        meter=radio.ModulationMeter()
+        path=radio.ModulationPath()
+        stereo=radio.Stereo()
+        changes=0
+        for j,b in enumerate(continuous(signal,8)):
+            m=radio.inspect(b,path=path)
+            meter.observe(m,j*.25,False)
+            if m['mpx']['transition']:
+                changes+=1
+                self.assertEqual(meter.current['quality'],'Moderada')
+            self.assertIsNotNone(path.tail)
+            self.assertEqual(len(meter.hold),j+1)
+            self.assertEqual(len(meter.frames),min(j+1,3))
+            self.assertEqual(meter.frames[-1][1],m['fast'])
+            self.assertEqual(meter.current['total'],
+                             round(max(m['mpx']['positive'],-m['mpx']['negative']),1))
+            frame=stereo.frame(np.zeros(radio.RATE//4),bytes(16000),75,dict(m,serial=j),-85)
+            values=radio.FRAME.unpack_from(frame)
+            np.testing.assert_allclose(np.reshape(values[3:43],(10,4)),m['fast'],atol=.001)
+        self.assertGreater(changes,0)
+        history=meter.window(1.75)
+        self.assertEqual(len(history),8)
+        for _,total,sub,robust in history:
+            self.assertTrue(99<total<103)
+            self.assertTrue(99<robust<103)
+            np.testing.assert_allclose(sub[:2],[9,3],atol=.2)
+
     def test_carrier_step_and_return(self):
         for when,hz in [(.25,500),(.25,-1500),(.25,3000),(.375,3000)]:
             meter=radio.ModulationMeter()
@@ -54,15 +86,27 @@ class Precision(unittest.TestCase):
                 m=radio.inspect(b,path=path)
                 meter.observe(m,j*.25,False)
                 if j==1:
-                    self.assertIsNone(path.tail)
-                    self.assertEqual(meter.current,dict(quality='Salto de sintonia'))
-                    self.assertFalse(meter.frames)
-                    frame=radio.Stereo().frame(np.zeros(radio.RATE//4),bytes(16000),75,
-                                                dict(m,serial=9),-85)
-                    self.assertTrue(np.isnan(radio.FRAME.unpack_from(frame)[5]))
-                else:
-                    self.assertAlmostEqual(meter.current['total'],100,delta=.4)
-            self.assertIsNone(meter.window(.75)[1][1])
+                    self.assertEqual(meter.current['quality'],'Moderada')
+                # Um salto dentro do bloco pode contribuir para o desvio observado.
+                tolerance=2.6 if when==.375 and j in (1,2) else .5
+                self.assertAlmostEqual(meter.current['total'],100,delta=tolerance)
+            self.assertEqual(meter.current['quality'],'Alta')
+            self.assertTrue(all(r[1] is not None for r in meter.window(.75)))
+
+    def test_real_loss_overrides_center_change(self):
+        m=radio.inspect(next(continuous(tone(1000),1)))
+        m['mpx']['transition']=True
+        meter=radio.ModulationMeter()
+        for invalid in [dict(m,fading=.5),dict(m,offset_hz=26000),dict(m,rf=-90)]:
+            meter.observe(m,0,False)
+            self.assertTrue(meter.frames)
+            meter.observe(invalid,.25,invalid['rf']<-85)
+            self.assertFalse(meter.frames)
+            self.assertFalse(meter.hold)
+            self.assertIsNone(meter.window(.25)[-1][1])
+            frame=radio.Stereo().frame(np.zeros(radio.RATE//4),bytes(16000),75,
+                                       dict(invalid,serial=9),-85)
+            self.assertTrue(np.isnan(radio.FRAME.unpack_from(frame)[5]))
 
     def test_isolation_and_interruption(self):
         path,other=radio.ModulationPath(),radio.ModulationPath()

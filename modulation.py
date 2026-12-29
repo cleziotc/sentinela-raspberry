@@ -81,16 +81,19 @@ def modulation(mixed, path=None):
     # O peso de Hann atua só na estimativa do centro, nunca nos picos.
     inner = phase[_MOD_GUARD:-_MOD_GUARD]
     center = float(inner @ _MOD_CENTER)
-    step = path is not None and path.center is not None and abs(center-path.center)*75000>450
+    previous = path.center if path is not None else None
+    step = previous is not None and abs(center-previous)*75000>450
     drift = float(inner[:len(_MOD_CHECK)] @ _MOD_CHECK)-float(inner[-len(_MOD_CHECK):] @ _MOD_CHECK)
     transition = step or abs(drift)*75000>600
+    # Conteúdo subsônico também desloca a média. A variação afeta a
+    # confiança, mas não comprova uma ressintonia nem uma perda de amostras.
     if path is not None:
-        if transition:
-            path.reset()
-        else:
-            path.tail = mixed[-pad:].copy()
-            path.center = center
+        path.tail = mixed[-pad:].copy()
+        path.center = center
     composite = fft.irfft(fft.rfft(phase-center)*_MOD_EQ)[_MOD_GUARD:-_MOD_GUARD]
+    if step and tail is not None:
+        # O primeiro milissegundo ainda pertence ao bloco anterior.
+        composite[:_MOD_GUARD] += center-previous
     # Não há amostras válidas do receptor anterior no início de uma captura.
     first = 0 if tail is not None else 2*_MOD_GUARD
     blocks = composite.reshape(5,-1)
@@ -140,8 +143,6 @@ class ModulationMeter:
             self.clear('Sem medição')
         elif not usable_mpx(m):
             self.clear('Sinal instável')
-        elif raw.get('transition'):
-            self.clear('Salto de sintonia')
         else:
             factor = 1+self.settings['trim']/100
             pos,neg = raw['positive']*factor,raw['negative']*factor
@@ -155,7 +156,9 @@ class ModulationMeter:
             recent = [(v,r) for at,v,r in self.hold if tick-at < self.settings['hold']]
             peak = max(v for v,_ in recent)
             robust = max(r for _,r in recent)
-            confidence = 'Alta' if m['rf']-m['floor']>=45 and m['fading']<.2 and m['clip']==0 else 'Moderada'
+            high = (not raw.get('transition') and m['rf']-m['floor']>=45
+                    and m['fading']<.2 and m['clip']==0)
+            confidence = 'Alta' if high else 'Moderada'
             self.current = dict(total=total,positive=round(.75*pos,1),negative=round(.75*neg,1),
                                 peak=peak, robust=robust, quality=confidence,
                                 injection=[round(v*factor,1) if v is not None else None

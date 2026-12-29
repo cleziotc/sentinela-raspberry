@@ -26,7 +26,9 @@ A cada 50 ms calculamos os percentis 0,1 e 99,9 do desvio com sinal e escolhemos
 
 Cada fluxo USB mantém seus próprios 2 ms de I/Q para sobreposição. A medição avança 250 ms por bloco com deslocamento de 1 ms em relação à aquisição. Na partida ou ao reiniciar a sobreposição, os primeiros e últimos 1 ms do bloco ficam fora da leitura imediata. O bloco seguinte recupera o último milissegundo. A primeira janela estatística tem 48 ms. Falha de RF, saturação, sintonia nova ou intervalo de leitura superior a 600 ms interrompem a continuidade.
 
-A janela de Hann pondera apenas a estimativa do centro da portadora. Um deslocamento superior a 450 Hz entre centros consecutivos ou uma diferença superior a 600 Hz entre as estimativas de início e fim do bloco indica **Salto de sintonia**. Essas verificações experimentais suspendem a leitura de modulação naquele bloco e zeram a retenção. A aquisição, a escuta e os alarmes de transmissão continuam independentes. O indicador pode também reagir a conteúdo subsônico. Não há ajuste automático do PPM ou do ganho.
+A janela de Hann pondera apenas a estimativa do centro da portadora. O conteúdo subsônico pode deslocar essa média mesmo com sintonia fixa. Uma diferença superior a 450 Hz entre centros consecutivos ou a 600 Hz entre as estimativas de início e fim do bloco reduz a confiança para **Moderada**. Com RF válida, a medição continua e preserva os picos, as injeções e a retenção, inclusive durante a escuta.
+
+Quando os centros consecutivos diferem em mais de 450 Hz, o milissegundo recuperado do bloco anterior usa a referência daquele bloco. Uma mudança abrupta dentro do bloco ainda pode influenciar temporariamente os picos. O sistema não interpola lacunas nem ajusta o PPM ou o ganho automaticamente.
 
 ## Interpretação
 

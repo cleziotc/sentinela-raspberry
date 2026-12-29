@@ -19,9 +19,9 @@ from urllib.request import build_opener, ProxyHandler
 # SHA-256 da concatenação dos oito digests binários na ordem abaixo.
 FILES = 'VERSION admin.html appliance.py monitor.py painel.html presets.json radio.py usb_radio.py'.split()
 COMPATIBLE = {
+    '0.4.3': '0ad6f79fd438cbf1813c1ba809d8bd5606e7e045d886a4a180092f98eec5ed6e',
     '0.4.2': 'ab60f525fc2a25c7d0e5760bc7e081618d89c475062e2adb9e440fa539044403',
     '0.4.1': '3fa093b840abdb9508be8eb954d509444cbd2062a201a594a22d2d4a22511f37',
-    '0.4.0': '0e00fcaa5cda66124af0b3c55032745c3b3b318079ed29d354d022fc9e5cb77d',
 }
 DATABASES = ('local.history.sqlite', 'local.audit.sqlite')
 
@@ -242,7 +242,7 @@ class Restore:
         # o gerenciamento de versões atual, inclusive nas três aplicações anteriores.
         manager = self
         page = (self.host/'admin.html').read_bytes().partition(b'<template id="login">')[0]+b'</body></html>'
-        if self.active!=self.base and self.active not in ('0.4.0','0.4.1','0.4.2'):
+        if self.active!=self.base and self.active not in ('0.4.1','0.4.2','0.4.3'):
             page = page.replace('<a id="modLink" href="/modulacao">Modulação</a>'.encode(),b'')
         def handler(monitor, password, box=None, display=False):
             if not password or display or not box:

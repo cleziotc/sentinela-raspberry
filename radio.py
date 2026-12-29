@@ -273,9 +273,8 @@ class Stereo:
     def frame(self, mpx, mono, us, m, rf_limit):
         good = m['rf']>=rf_limit and usable_mpx(m)
         mask,side = self.side(mpx,us,good)
-        measured = good and not m['mpx'].get('transition')
         samples = [v for a,r,p,n in m['fast'] for v in
-                   (a,r,p if measured else math.nan,n if measured else math.nan)]
+                   (a,r,p if good else math.nan,n if good else math.nan)]
         injections = [v if good and v is not None else -1 for v in m['mpx']['injection']]
         return FRAME.pack(b'FM41',mask,m['serial'],*samples,*injections)+mono+side
 
