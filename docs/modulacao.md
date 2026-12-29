@@ -45,6 +45,20 @@ Arquivos e até 16 eventos por sintonia ficam na memória, restritos ao acesso d
 
 A bancada usa sinais sintéticos com RDS clássico e três fluxos adicionais, incluindo remontagem entre fluxos, erros de CRC e perda de sinal. A interoperabilidade com cada codificador precisa ser verificada no ar. Referências de protocolo e interoperabilidade incluem o [RDS Forum](https://rds.org.uk/pages/rds2-receivers.html), [redsea](https://github.com/windytan/redsea) e [OnAir-SDR](https://github.com/adswill/OnAir-SDR).
 
+### Diagnóstico RFT
+
+Abra **Modulação → RDS → RDS2** e expanda **Diagnóstico RFT** abaixo da barra do logotipo ou da apresentação de imagens. Na v0.7.2, a interface informa bytes exatos. Com 13.290 de 13.294 bytes, por exemplo, faltam quatro bytes. O índice 2658 identifica o último dos 2.659 segmentos desse arquivo, pois a numeração começa em zero.
+
+- **Canal RFT, ID e versão** identificam a transferência. O canal RFT pode receber partes vindas dos três fluxos da emissora.
+- **Tempo e taxa útil** mostram o tempo desde o primeiro anúncio aceito e a média de bytes únicos por segundo. A contagem de tempo termina quando a montagem e a verificação acabam. O campo **Último avanço** indica há quanto tempo chegou um novo segmento ou CRC.
+- **Pendentes agora** inclui segmentos que ainda podem chegar na primeira passagem. A lista mostra até seis índices pendentes. Para estimar um novo ciclo, o receptor observa o retorno do último ao primeiro quarto dos endereços. A estimativa não altera o arquivo. A entrada no meio de um ciclo e a ordem dos três fluxos podem afetar essa contagem.
+- **Faltavam ao virar o ciclo** mostra quantos segmentos ainda faltavam na última volta observada. **Repetidos** conta cópias idênticas já presentes. **Recuperados** conta segmentos aceitos depois de uma lacuna na virada ou de rejeição por CRC.
+- **CRC do arquivo** indica se o transmissor anunciou essa verificação, quantos códigos chegaram, o resultado e eventuais falhas acumuladas. Em caso de erro, o receptor indica até seis índices de trechos a rever e descarta somente os trechos inválidos. Se houver um único CRC global, toda a imagem precisa ser recebida novamente.
+
+O Sentinela conserva o progresso do logotipo entre ciclos quando a aplicação, o canal, o ID, a versão, o uso de CRC e o tamanho permanecem iguais. Se a emissora reenviar conteúdo divergente no mesmo endereço, mudar o descritor ou alterar um CRC já recebido, a montagem recomeça. **Últimos eventos** mostra o motivo. Para slides sem CRC, a alternância do marcador ainda indica uma nova imagem. Sem CRC de arquivo, o receptor depende da identificação enviada pelo codificador, da consistência dos segmentos repetidos e das verificações de formato.
+
+Se a barra parar em 99%, compare os índices pendentes em dois ciclos. A permanência de um índice aponta onde investigar a transmissão e a recepção. O painel não inventa bytes ausentes. Se a barra chegar a 100% e o estado for **Aguardando CRC**, todos os bytes chegaram e ainda faltam códigos de verificação.
+
 ## Análise estéreo
 
 Abra **Modulação → Estéreo** e selecione a emissora. O analisador usa o áudio decodificado com a deênfase configurada de 50 ou 75 µs. Funciona sem iniciar a escuta. Durante a reprodução, alterne entre **Mono** e **Estéreo** para comparar o som. A seleção e o volume do navegador não alteram os cálculos.

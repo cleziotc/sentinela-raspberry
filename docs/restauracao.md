@@ -2,13 +2,13 @@
 
 Em **Atualizações**, confira a versão em execução. Escolha **Restaurar versão local**, selecione o destino e confirme a troca. O administrador precisa entrar novamente após o reinício. A recepção fica interrompida durante a troca, portanto programe uma janela de manutenção.
 
-A v0.7.1 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
+A v0.7.2 reconhece as três versões anteriores abaixo. A lista mostra somente as cópias presentes em `/opt/monitor-rf/releases` que correspondam aos arquivos oficiais. Uma instalação nova pode ter a lista vazia. Uma versão pulada na atualização não será baixada. A restauração funciona sem consultar o GitHub.
 
 | Destino | Recursos |
 | --- | --- |
+| v0.7.1 | RDS2 e imagens, sem o diagnóstico detalhado de transferências |
 | v0.7.0 | Decodificador RDS de 57 kHz e apenas os níveis dos três fluxos RDS2 |
 | v0.6.0 | Análise estéreo, sem o decodificador RDS |
-| v0.5.0 | Espectro MPX e Cascata, sem a tela Estéreo |
 
 As três versões anteriores leem os ajustes de modulação existentes. O limite de potência fica em arquivo separado e é usado a partir da v0.4.6. A integração recomeça após o reinício.
 

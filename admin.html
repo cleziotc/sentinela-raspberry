@@ -1103,7 +1103,7 @@ function restoreOptions(u){
   const v=select.value
   $('rollback').disabled=select.disabled||!versions.includes(v)
   $('rollback').textContent=older&&v===u.base?'Voltar à instalada':'Restaurar versão'
-  txt('restoreWarning',!v||v===u.base?'':v==='0.6.0'?'Esta versão não inclui o decodificador RDS.':v==='0.5.0'?'Esta versão não inclui o analisador estéreo.':v==='0.7.0'?'Esta versão mostra apenas os níveis de RDS2.':'Esta versão não inclui a tela de modulação.')
+  txt('restoreWarning',!v||v===u.base?'':v==='0.6.0'?'Esta versão não inclui o decodificador RDS.':v==='0.7.1'?'Esta versão não inclui o diagnóstico das transferências RDS2.':v==='0.7.0'?'Esta versão mostra apenas os níveis de RDS2.':'Esta versão não inclui a tela de modulação.')
  }
  select.onchange=refresh
  refresh()

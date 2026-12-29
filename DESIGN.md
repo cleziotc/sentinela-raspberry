@@ -38,6 +38,10 @@ O nome curto e o RadioText ficam em destaque acima dos dados de serviço e da ta
 
 A terceira aba conserva a troca de canal e a escuta. PS, PI e RT vêm do RDS de 57 kHz. A coluna esquerda reúne a qualidade dos quatro fluxos e o espectro ampliado. A direita apresenta as duas transferências e os últimos eventos. No celular, os cartões ficam em sequência. Exibir apenas imagens recebidas pelo ar. Ao receber uma nova imagem, identificar a última completa. Diferenciar busca, falta de nível e sincronismo confirmado.
 
+## Transferências RDS2 na v0.7.2
+
+Mostrar na própria linha do arquivo a contagem exata de bytes e, abaixo da barra, o saldo pendente ou o estado do CRC. A seção expansível **Diagnóstico RFT** mantém os detalhes ao lado da imagem no desktop. No celular, os dados ocupam toda a largura do cartão. O painel de eventos registra mudanças de identificação e os motivos de reinício.
+
 ## Atualizações a partir da v0.3.3
 
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.

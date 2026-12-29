@@ -291,6 +291,22 @@ dialog footer{justify-content:flex-end}
  #rStrip strong{font-size:1.12em}
  .rTop button{padding:.67em .75em}
 }
+.rDiagnostic{margin-top:.8em;font-size:.91em;font-variant-numeric:tabular-nums}
+.rDiagnostic summary{color:#78bafd;cursor:pointer;font-weight:650}
+.rDiagnostic summary span{float:right;color:var(--fg);margin-left:.4em}
+.rDiagnostic dl{clear:both;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.88em;margin:.8em 0 0;padding:1em;background:#0a1523;border-radius:.65em;border:1px solid var(--edge)}
+.rDiagnostic dd{margin:.2em 0 0;color:#f3f7ff;font-weight:630;overflow-wrap:anywhere}
+.rDiagnostic dt{color:#9dafc4}
+.rDiagnostic .rWide{grid-column:1/-1}
+.rTransfer:has(details[open]){align-items:start}
+.rTransfer:has(details:not([hidden])){padding:1.05vw 0}
+.rTransfer:has(details:not([hidden])) p{margin:.65em 0}
+@media(max-width:700px){
+ .rTransfer:has(details[open]){display:block}
+ .rTransfer:has(details[open]) figure{float:left;margin:0 1em 1em 0}
+ .rDiagnostic summary span{float:none;display:block;margin:.25em 0}
+ .rTransfer:has(details:not([hidden])){padding:1.25em 0}
+}
 </style>
 </head>
 <body>
@@ -372,6 +388,22 @@ dialog footer{justify-content:flex-end}
       <p id="logoInfo"></p>
       <output><span id="logoBytes"></span><b id="logoPct"></b></output>
       <i id="logoBar"></i>
+      <details id="logoDetails" class="rDiagnostic" hidden>
+       <summary>Diagnóstico RFT <span id="logoBrief"></span></summary>
+       <dl>
+        <div><dt>Canal RFT · ID · versão</dt><dd id="logoIdentity"></dd></div>
+        <div><dt>Tempo · taxa útil</dt><dd id="logoRate"></dd></div>
+        <div><dt>Segmentos recebidos</dt><dd id="logoTotal"></dd></div>
+        <div><dt>Ciclo estimado</dt><dd id="logoCycles"></dd></div>
+        <div><dt>Repetidos</dt><dd id="logoDuplicates"></dd></div>
+        <div><dt>Recuperados</dt><dd id="logoRecovered"></dd></div>
+        <div><dt>Pendentes agora</dt><dd id="logoMissing"></dd></div>
+        <div><dt>Faltavam ao virar o ciclo</dt><dd id="logoLost"></dd></div>
+        <div class="rWide"><dt>Primeiros índices pendentes</dt><dd id="logoHoles"></dd></div>
+        <div class="rWide"><dt>CRC do arquivo</dt><dd id="logoCheck"></dd></div>
+        <div class="rWide"><dt>Último avanço</dt><dd id="logoIdle"></dd></div>
+       </dl>
+      </details>
      </section>
     </div>
     <div class="rTransfer">
@@ -385,6 +417,22 @@ dialog footer{justify-content:flex-end}
       <p id="slideInfo"></p>
       <output><span id="slideBytes"></span><b id="slidePct"></b></output>
       <i id="slideBar"></i>
+      <details id="slideDetails" class="rDiagnostic" hidden>
+       <summary>Diagnóstico RFT <span id="slideBrief"></span></summary>
+       <dl>
+        <div><dt>Canal RFT · ID · versão</dt><dd id="slideIdentity"></dd></div>
+        <div><dt>Tempo · taxa útil</dt><dd id="slideRate"></dd></div>
+        <div><dt>Segmentos recebidos</dt><dd id="slideTotal"></dd></div>
+        <div><dt>Ciclo estimado</dt><dd id="slideCycles"></dd></div>
+        <div><dt>Repetidos</dt><dd id="slideDuplicates"></dd></div>
+        <div><dt>Recuperados</dt><dd id="slideRecovered"></dd></div>
+        <div><dt>Pendentes agora</dt><dd id="slideMissing"></dd></div>
+        <div><dt>Faltavam ao virar o ciclo</dt><dd id="slideLost"></dd></div>
+        <div class="rWide"><dt>Primeiros índices pendentes</dt><dd id="slideHoles"></dd></div>
+        <div class="rWide"><dt>CRC do arquivo</dt><dd id="slideCheck"></dd></div>
+        <div class="rWide"><dt>Último avanço</dt><dd id="slideIdle"></dd></div>
+       </dl>
+      </details>
      </section>
     </div>
 
@@ -1392,14 +1440,35 @@ function renderFile(key,file,slot,locked){
  node('Prev').hidden=!meta||done||!!error
  node('State').textContent=state
  node('State').style.color=color
- node('Info').textContent=meta?'RFT · '+meta.format+' · '+meta.width+' × '+meta.height+' px'+(meta.crc?' · CRC OK':' · sem CRC de arquivo'):
-  file?'RFT · montagem do arquivo':locked?'Aplicação ainda não recebida':'Aguardando sincronismo RDS2'
+ node('Info').textContent=meta&&done?'RFT · '+meta.format+' · '+meta.width+' × '+meta.height+' px'+(meta.crc?' · CRC OK':' · sem CRC de arquivo'):
+  file?(meta?'RFT · próxima imagem':'RFT · montagem do arquivo'):locked?'Aplicação ainda não recebida':'Aguardando sincronismo RDS2'
  const percent=file?Math.floor(100*file.received/file.size):0
- const size=v=>v<1000?v+' B':value(v/1000,' kB')
- node('Bytes').textContent=file?(meta&&!done?'Próxima · ':'')+size(file.received)+' de '+size(file.size):'—'
+ const fmt=n=>valid(n)?n.toLocaleString('pt-BR'):'—'
+ const missing=file?file.size-file.received:0
+ node('Bytes').textContent=file?fmt(file.received)+' de '+fmt(file.size)+' bytes':'—'
  node('Pct').textContent=file?percent+'%':''
  node('Pct').style.color=color
  node('Bar').style.background='linear-gradient(90deg,'+color+' '+percent+'%,#26374a '+percent+'%)'
+ node('Details').hidden=!valid(file?.segments)
+ if(node('Details').hidden)return
+ const put=(name,text)=>{if(node(name).textContent!==text)node(name).textContent=text}
+ const duration=secs=>Math.floor(secs/60)+' min '+Math.floor(secs%60)+' s'
+ const crc=file.crc==='Não anunciado'?'Sem CRC':'CRC · '+file.crc
+ put('Brief',missing?(missing===1?'Falta 1 byte':'Faltam '+fmt(missing)+' bytes'):crc)
+ node('Brief').style.color=file.crc==='Erro'?coral:missing&&file.idle>5?gold:color
+ put('Identity',[file.pipe,file.fileId,file.version].join(' · '))
+ put('Rate',duration(file.seconds)+' · '+value(file.speed,' B/s'))
+ put('Total',fmt(file.segments-file.missing)+' de '+fmt(file.segments))
+ put('Cycles',fmt(file.cycles))
+ put('Duplicates',fmt(file.repeated))
+ put('Recovered',fmt(file.recovered))
+ put('Missing',fmt(file.missing))
+ put('Lost',fmt(file.previousMissing))
+ put('Holes',file.holes.length?file.holes.join(', ')+(file.missing>file.holes.length?' …':''):'Nenhum')
+ put('Check',file.crc+(file.expected?' · '+file.checks+' de '+file.expected+' recebidos':'')+
+     (file.crcErrors?' · falhas acumuladas '+file.crcErrors:'')+
+     (file.badChunks?.length?' · rever índices '+file.badChunks.join(', '):''))
+ put('Idle',done||file.status==='Formato inválido'?'Transferência encerrada':file.idle<1?'Agora':'Há '+duration(file.idle))
 }
 function showUpper(data,s){
  const d=data.broadcast,upper=d?.upper||[],n=upper.filter(v=>v.sync).length

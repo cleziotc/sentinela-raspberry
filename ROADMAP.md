@@ -18,8 +18,9 @@ O monitor de transmissão deve continuar operando com até quatro receptores ind
 | 0.6.0 | [Análise estéreo](docs/modulacao.md#análise-estéreo) com a deênfase configurada | Testes L/R e 50/75 µs |
 | 0.7.0 | [Decodificação RDS em 57 kHz](docs/modulacao.md#decodificador-rds) | Dados conhecidos, CRC e perda de sincronismo |
 | 0.7.1 | [Decodificação RDS2 e imagens RFT](docs/modulacao.md#decodificador-rds2) | Três fluxos conhecidos e verificação dos arquivos |
+| 0.7.2 | [Recuperação e diagnóstico RFT](docs/modulacao.md#diagnóstico-rft) | Repetições com perdas distintas, troca de versão e CRC |
 | 0.8.0 e 0.8.1 | Alarmes, históricos e relatórios | Rastreabilidade por emissora |
 | 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
 | 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
 
-A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.7.1 ainda estão planejados.
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.7.2 ainda estão planejados.
