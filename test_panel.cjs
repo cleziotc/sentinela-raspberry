@@ -81,7 +81,7 @@ async function adminTest(path){
  state.channels.push({}, {})
  const bot={enabled:true,owner:'123',chat:'123',configured:true}
  const bots=[bot,...[2,3,4].map(bot_id=>({bot_id,enabled:false,configured:false,owner:'',chat:'',stations:[]}))]
- const u={version:state.box.version,latest:'v0.3.0',base:state.box.version,versions:['0.3.2','0.3.1','0.3.0'],notes:'<img src=x>',available:true,history:[{ts:10,message:'OK',version:'X'}]}
+ const u={version:state.box.version,latest:'v0.3.0',base:state.box.version,versions:['0.3.3','0.3.2','0.3.1'],notes:'<img src=x>',available:true,history:[{ts:10,message:'OK',version:'X'}]}
  const storage={capacity:32000000000,total:31000000000,used:15500000000,available:14200000000,boot:true}
  const replies={'/state':state,'/settings/hdmi':{active:'inactive',startup:'disabled',loaded:'loaded',ports:['card1-HDMI-A-1']},'/settings/storage':{storage},'/settings':{rows,ports,gains:[14.4,16.6],windows:[.25,1],bot,bots,viewers:[]},'/receivers':{retuned:[1]},'/telegram':bot,'/updates':u}
  replies['/settings'].recordings=rows.map(r=>({station:[r.name,r.mhz],enabled:false,telegram:false,
@@ -306,10 +306,10 @@ async function adminTest(path){
   ui.restoreVersion.value='0.3.1';ui.restoreVersion.onchange()
   ctx.updates(u,state)
   assert.equal(ui.restoreVersion.value,'0.3.1')
-  assert.match(ui.restoreWarning.textContent,/USB/)
+  assert.match(ui.restoreWarning.textContent,/modulação/)
   await ui.rollback.onclick()
   assert.deepEqual(calls.at(-1),['/update/rollback',{from:u.version,version:'0.3.1'}])
-  ctx.updates({...u,version:'0.3.1',versions:['0.3.2','0.3.0']},state)
+  ctx.updates({...u,version:'0.3.1',versions:['0.3.3','0.3.2']},state)
   assert.equal(ui.restoreVersion.value,u.version);assert(ui.install.disabled)
   ctx.updates({...u,versions:[]},state)
   assert(ui.rollback.disabled);assert(ui.restoreVersion.disabled)
@@ -328,6 +328,7 @@ adminTest('/configuracoes').then(()=>adminTest('/atualizacoes'))
 require('./test_display.cjs')
 require('./test_login.cjs')
 require('./test_archive.cjs')
+require('./test_modulation.cjs')
 
 // Navegador real com API local simulada. Valida o campo de horário nativo,
 // o envio da configuração e a restauração do estado sem preencher o token.

@@ -1,6 +1,6 @@
 # Referência visual do monitor de modulação
 
-A referência para as novas telas é o protótipo V3 aprovado. Conferir as telas implementadas lado a lado com o protótipo antes de publicar a interface. Preservar posições, hierarquia, tipografia, cores por canal, escalas, marcadores, VUs e gráficos.
+A referência para as telas de modulação é o protótipo V3 aprovado. Para **Atualizações**, prevalece a página da **v0.3.3** em [admin.html](https://github.com/cleziotc/sentinela-raspberry/blob/v0.3.3/admin.html). Aplicar essas referências às prévias, aos vídeos e às telas implementadas. Conferir as telas lado a lado antes de publicar a interface. Preservar posições, hierarquia, tipografia, cores por canal, escalas, marcadores, VUs e gráficos.
 
 - **Visão geral** e **Multicanal** devem permitir identificar a emissora em escuta e alternar a monitoração entre os canais autorizados. Manter o comando de escuta em todas as telas de análise.
 - **Cascata** e cada espectro MPX devem marcar RDS e RDS2. Dar leitura própria aos níveis de RDS e de RDS2.
@@ -9,3 +9,13 @@ A referência para as novas telas é o protótipo V3 aprovado. Conferir as telas
 - Permitir configurar até 110% como limite operacional normal de modulação. Diferenciar falta de dados, formação da medição e falha.
 
 A v0.3.2 preserva o monitor atual. O diagnóstico adicional fica recolhido junto ao indicador de ppm.
+
+## Modulação na v0.4.0
+
+A tela individual segue a prévia aprovada para esta etapa. A seleção de emissora, a escuta e o limite ficam acima do histórico de 60 segundos e do mostrador circular. A segunda linha reúne áudio e RF, injeções e confiança da leitura. Os gráficos respeitam as lacunas e o traço branco indica pico retido. No celular, os instrumentos aparecem em uma coluna.
+
+## Atualizações a partir da v0.3.3
+
+- Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.
+- Preservar o seletor **Restaurar versão local** com até três versões anteriores compatíveis presentes no equipamento. Atualizar os números a cada release e manter a seleção enquanto a página consulta o estado.
+- Representar também a lista vazia, a confirmação da troca e a opção **Voltar à instalada** quando uma versão restaurada estiver em execução. Manter visível o aviso sobre reinício, proteção dos logs e auditoria.

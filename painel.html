@@ -54,7 +54,7 @@ html[data-display=on] nav,html[data-api=off] nav{display:none}
 main nav{display:flex;flex-wrap:wrap;gap:0 26px;margin:0 -1px;border-bottom:1px solid #28394f;font-size:14px;line-height:1.5}
 main nav a{padding:11px 0 12px}
 @media(max-width:735px){.network #lan{display:none}main nav{gap:0 15px;font-size:13px}.signature{font-size:18px}.network{gap:6px}}
-@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(n+4){grid-column:span 3}}
+@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(4):nth-last-child(2),main nav a:nth-child(5):last-child{grid-column:span 3}}
 .card{min-width:0;align-self:start}
 .stack:not(:empty){border-top:1px solid var(--line);padding:14px}
 .stack .row{padding:0 4px 6px;font-size:13px}.stack a{color:#98caff;text-decoration:none}
@@ -159,6 +159,14 @@ html[data-viewer=on] #setupLink a{display:none}
 #clipDialog::backdrop{background:#030913c9}#clipPlayer{width:100%;margin:12px 0}
 #clipDialog h3{margin:0;overflow-wrap:anywhere}#clipInfo,#clipStatus{font-size:14px;color:#afc4da}
 #clipDownload{color:#70ecc7;font-weight:600}#clipDialog form{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.modStrip{display:block;text-decoration:none;color:inherit}
+.modRail{height:12px;background:#26374a;position:relative;margin:10px 0 5px}
+.modRail .modLit{height:100%;background:linear-gradient(to right,#51e0b8 var(--safe),#ffc464 var(--bound),#ff798a var(--bound));mask:repeating-linear-gradient(90deg,black 0 8px,transparent 8px 10px)}
+.modRail i{position:absolute;top:-3px;height:18px;width:2px;background:#ffbf69}
+.modRail b{position:absolute;top:0;height:12px;width:2px;background:#fff}
+.modStrip small{font-size:12px;color:var(--muted)}
+nav{flex-wrap:wrap;row-gap:0}
+@media(max-width:530px){html[data-viewer=on] main nav a{grid-column:span 3}}
 </style></head>
 <body><main>
 <header class="mast">
@@ -166,7 +174,7 @@ html[data-viewer=on] #setupLink a{display:none}
  <span>FM Sentinela</span></a>
  <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
 </header>
-<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="modLink" href="/modulacao">Modulação</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
 <div id="releaseNotice" role="status" hidden>
  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
  <span>Atualização disponível <b id="releaseTag"></b></span>
@@ -358,7 +366,7 @@ function mark(i,k){
  $(s+'out').textContent=x+' '+specs[k][3]
  $(s+'mark').style.left='calc('+pct(k,x)+' - 1px)'
 }
-// Escuta exclusiva da página Monitor. O volume é local a esta aba.
+// BEGIN LISTEN
 let canListen=false, player=null
 const volumes=[40,40,40,40]
 const hues=['#51e0b8','#78bafd','#ffca78','#cca6ff']
@@ -461,6 +469,7 @@ function setupAudio(i){
   if(player?.i===i&&player.gain)player.gain.gain.setTargetAtTime(level/100,player.ctx.currentTime,.015)
  }
 }
+// END LISTEN
 const fixedPt=(v,d=2)=>v.toFixed(d).replace('.',',')
 const signPt=(v,d=2)=>(v>0&&Number(v.toFixed(d))>0?'+':'')+fixedPt(Number(v.toFixed(d)),d)
 function ppmText(d){
@@ -533,7 +542,10 @@ function build(){
  <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><div class="tuneValues">${api?`<button type="button" class="ppm muted" id="ppm${i}" aria-controls="freqPanel${i}" aria-expanded="false" aria-label="Diagnóstico de frequência e aquisição · ${escapeHTML(r.name)}">— ppm</button>`:''}<span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div></div>
  ${api?freqPanel(i):''}
  ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
- ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `<div class="metric">
+ ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `${api&&k==='pilot'?`<a class="metric modStrip" href="/modulacao#${r.slot||i+1}">
+ <div class="row"><b>Modulação total</b><span class="notice" id="ml${i}"></span><span class="value" id="mv${i}">—</span></div>
+ <div class="modRail" id="mr${i}"><div class="modLit" id="mb${i}"></div><b id="mp${i}"></b><i id="mt${i}"></i></div>
+ <div class="row"><small>0%</small><small id="mh${i}"></small><small>130%</small></div></a>`:''}<div class="metric">
  <div class="row"><b>${n}</b><span class="notice" id="${s}note"></span><span class="value" id="${s}value">—</span></div>
  <div class="meter" id="${s}meter"><div class="fill" id="${s}fill"></div><div class="mark" id="${s}mark"></div></div>
  ${readOnly?`<div class="row set"><span>Limite &nbsp;<output id="${s}out"></output></span><span>Disparar após <strong id="${s}delay"></strong></span></div>`:`
@@ -586,6 +598,18 @@ function show(cs){
   }
   if(api){
    stack(i,c.incidents||[])
+   const mod=c.modulation||{},valid=connected&&Number.isFinite(mod.total)
+   const pct=x=>Math.max(0,Math.min(100,x/1.3))+'%'
+   $('ml'+i).textContent=mod.limit?'Limite '+mod.limit+'%':''
+   $('mv'+i).textContent=valid?fixedPt(mod.total,1)+'%':'—'
+   $('mv'+i).style.color=valid&&mod.total>mod.limit?'#ff8797':''
+   $('mh'+i).textContent=valid?'Pico '+mod.hold+' s · '+fixedPt(mod.peak,1)+'%':mod.quality||'Sem leitura'
+   $('mb'+i).style.setProperty('--safe',pct(mod.limit-10))
+   $('mb'+i).style.setProperty('--bound',pct(mod.limit))
+   $('mb'+i).style.clipPath='inset(0 '+(valid?100-parseFloat(pct(mod.total)):100)+'% 0 0)'
+   $('mt'+i).style.left=pct(mod.limit||100)
+   $('mp'+i).hidden=!valid
+   if(valid)$('mp'+i).style.left=pct(mod.peak)
    $('ppm'+i).current=c
    paintCarrier(c,i)
   }

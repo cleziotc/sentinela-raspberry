@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modulação · FM Sentinela</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#50e5bd;--fg:#bacadd;--edge:#26374a;--pad:1.875vw;--gap:1.04vw}
+body{margin:0;background:#080e18;color:#f3f7ff;font:clamp(14px,1vw,23px) system-ui,sans-serif}
+[hidden]{display:none!important}
+header,.brand,nav,.toolbar,.station,button,.audioBar,.audioBar label,#list{display:flex;align-items:center;gap:.85em}
+header{background:#0d1725;border-bottom:1px solid var(--edge);padding:0 var(--pad);white-space:nowrap;flex-wrap:wrap;min-height:4.27vw;gap:1.2em}
+.brand{font-weight:750;letter-spacing:-.035em;font-size:1.43em;gap:.5em;padding-right:1em;border-right:1px solid var(--edge)}
+.brand svg{background:#113739;border:1px solid #225653;border-radius:27%;padding:.25em;width:1.65em;height:1.65em;color:var(--mint)}
+nav{margin-right:auto;gap:1.5em}
+nav a{color:var(--fg);text-decoration:none;line-height:4.1em;border-bottom:3px solid transparent}
+a:hover,nav a[aria-current]{border-color:var(--mint);color:var(--mint)}
+nav a[aria-current]{font-weight:700}
+#mode{font-size:.79em;font-weight:750;color:#ffca67}
+#mode.ok{color:var(--mint)}
+#deemph{color:#78bafd;border:1px solid #27415a;background:#122336;font-weight:650;border-radius:.5em;font-size:.91em;padding:.34em 1em}
+time{font:1.28em monospace}
+main{padding:0 var(--pad) var(--pad)}
+.toolbar{min-height:5.3vw;padding:.8em 0;flex-wrap:wrap}
+.station{position:relative;min-width:0}
+#number{padding:.3em .58em;border:1px solid #225653;background:#103537;color:var(--mint);border-radius:.48em;font-weight:bold}
+#name{font-size:1.7em;letter-spacing:-.035em;max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#frequency{font-size:1.25em;color:var(--mint);white-space:nowrap}
+.station select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.station:focus-within{outline:2px solid white}
+button,input,select{color:inherit;font:inherit;border-radius:.55em;border:1px solid #344b62;padding:.49em .95em;background:#162638}
+button{cursor:pointer;gap:.5em;justify-content:center;font-weight:650;font-size:.9em}
+button:disabled{cursor:default;opacity:.65}
+button:hover:enabled{border-color:var(--mint)}
+.listen,#save{color:var(--mint);background:#103537;border-color:#297264}
+.listen:after{content:'Ouvir'}.listen[data-on=true]:after{content:'Parar'}
+.listen rect,.listen[data-on=true] path{display:none}.listen[data-on=true] rect{display:block}
+.audioBar{color:var(--fg);justify-content:center;flex-wrap:wrap;padding:0 0 1em}
+input[type=range]{accent-color:var(--mint);padding:0}
+#list{margin-left:auto;background:#0e1928;border:1px solid var(--edge);border-radius:.72em;padding:.26em;gap:.2em;flex:0 1 49.5%}
+#list button{min-width:0;flex:1;background:transparent;border-color:transparent;color:var(--fg);padding:.53em}
+#list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#list button:before{content:'';background:var(--color);width:.5em;height:.5em;border-radius:50%;flex:none;box-shadow:0 0 9px var(--color)}
+#list button[aria-pressed=true],#list button:hover{color:var(--color);background:color-mix(in srgb,var(--color) 15%,#0e1928);border-color:#315054}
+.top,.bottom{display:grid;gap:var(--gap);align-items:center}
+.top{grid-template-columns:1226fr 602fr}
+.bottom{grid-template-columns:684fr 522fr 602fr;margin-top:var(--gap)}
+canvas{display:block;width:100%;min-width:0}
+#graphBox{position:relative;min-width:0}
+#expand{position:absolute;right:1.6%;top:3.5%;background:transparent;padding:.55em;border-color:transparent;color:var(--fg)}
+#expand:hover{color:white;border-color:#39566b}
+#graphBox.large{position:fixed;inset:0;z-index:4;background:#080e18;display:grid;align-content:center;padding:1vw}
+#graphBox.large canvas{max-height:95vh;object-fit:contain}
+#graphBox.large #expand{background:#192c40}
+dialog{width:min(94vw,480px);background:#101d2c;border:1px solid #35475c;color:inherit;border-radius:18px;font-size:16px;padding:1.4em}
+dialog::backdrop{background:#030813c9}
+dialog h2{font-size:1.3em;margin:0;overflow-wrap:anywhere}
+dialog p{font-size:.9em;line-height:1.5;color:var(--fg)}
+dialog label,dialog footer{display:flex;align-items:center;justify-content:space-between;margin-top:.9em;gap:10px}
+dialog input,dialog select{width:8em}
+dialog footer{justify-content:flex-end}
+.warn,#notice,#error{color:#ffca67}
+#notice{padding:1em 0;text-align:center}
+@media(max-width:1500px){header,nav{gap:.94em}#account .identity{display:none!important}}
+@media(max-width:1190px){
+ header{padding-top:10px}nav{order:5;width:100%;overflow:auto;gap:1.6em}nav a{line-height:2.9}
+ .brand{margin-right:auto}.toolbar{gap:.6em}#list{flex-basis:100%}
+ .top{grid-template-columns:1fr 1fr}.bottom{grid-template-columns:1fr 1fr}
+ #graphBox{grid-column:1/-1}#dial{grid-column:1}#meter{grid-column:2}
+ #cards{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);align-items:center}
+ .top,.bottom{display:contents}
+}
+@media(max-width:750px){
+ :root{--pad:10px;--gap:10px}
+ header{gap:.6em}.brand{font-size:1.18em;border:0;padding:0}time{display:none}
+ #mode{order:4}#deemph{order:3}nav{gap:1.15em}#account{margin-left:auto}
+ #cards{display:flex;flex-direction:column}#graphBox{width:100%}
+ .station{width:100%;margin-bottom:.3em}#name{font-size:1.42em}
+ #list{flex-wrap:wrap}#list button{flex-basis:45%}
+ #expand{top:2%;right:1%}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="2"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-12v16m4-10v4"/></svg>FM Sentinela</div>
+<nav aria-label="Principal"><a href="/">Monitor</a><a href="/modulacao" aria-current="page">Modulação</a><a href="/analiticos">Dados analíticos</a><a href="/logs">Logs</a><a id="configLink" href="/configuracoes" hidden>Configurações</a><a id="updatesLink" href="/atualizacoes" hidden>Atualizações</a></nav>
+<span id="deemph" hidden></span><span id="mode">CONECTANDO</span><time id="clock"></time>
+</header>
+<main>
+<div id="notice" role="status" hidden></div>
+<section id="content" hidden>
+<div class="toolbar">
+<div class="station"><span id="number"></span><b id="name"></b><b id="frequency"></b>⌄<select aria-label="Emissora" id="choose"></select></div>
+<div id="listen"></div>
+<button id="settings" title="Ajustes de modulação"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 6H21M3 18H21M3 12H21M8 3V9M15 9V15M11 15V21"/></svg><span id="limitText"></span></button>
+<div id="list" aria-label="Canais"></div>
+</div>
+<div id="volume"></div>
+<div id="cards">
+<div class="top">
+<div id="graphBox"><canvas id="graph" width="1226" height="526" role="img"></canvas>
+<button id="expand" aria-label="Ampliar ou reduzir histórico" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg></button></div>
+<canvas id="dial" width="602" height="526" role="img"></canvas></div>
+<div class="bottom">
+<canvas id="meter" width="684" height="314" role="img"></canvas>
+<canvas id="injection" width="522" height="314" role="img" title="Energia estimada nas bandas. A presença de dados válidos não é verificada."></canvas>
+<canvas id="confidence" width="602" height="314" role="img"></canvas>
+</div>
+</div>
+</section>
+</main>
+<dialog id="edit">
+<form id="form">
+<h2 id="editName"></h2>
+<p>100% corresponde a um desvio de 75 kHz. O limite é visual e não dispara notificações.</p>
+<label>Limite normal (%)<input type="number" id="limit" min="90" max="110" required></label>
+<label>Deênfase do áudio<select id="us"><option value="50">50 µs</option><option value="75">75 µs</option></select></label>
+<label>Retenção do pico<select id="hold"><option value="1">1 s</option><option value="3">3 s</option><option value="5">5 s</option></select></label>
+<label>Correção de amplitude (%)<input type="number" id="trim" min="-10" max="10" step=".1" required></label>
+<p>Ajuste a correção somente com referência conhecida. Ela altera a modulação e as injeções estimadas e reinicia o gráfico deste canal. A deênfase afeta o áudio, inclusive a medição de L+R.</p>
+<div role="alert" id="error"></div>
+<footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="save">Salvar ajustes</button></footer>
+</form>
+</dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const escapeHTML=value=>String(value).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let rows=[], c
+// SHARED LISTEN
+const edge='#26374a',white='#f3f7ff',fg='#b8c7da',dim='#92a7bf',grid='#223245',mint='#50e5bd',blue='#73baff',aqua='#42d8f5',gold='#ffca67',coral='#ff667d',pink='#fb80ca'
+const tau=2*Math.PI,{sin,cos,abs,min,max,round}=Math, clamp=(a,b=0,d=1)=>min(max(a,b),d),f=(s,d=1)=>s.toFixed(d).replace('.',','),pi=Math.PI
+function font(sz,b=0){c.font=(b===2?'400 '+sz+'px "DM Mono",monospace':(b?'700 ':'400 ')+sz+'px "Inter",system-ui,sans-serif')}
+function txt(s,x,y,sz=20,col=white,b=0,align='left'){font(sz,b);c.textAlign=align;c.textBaseline='middle';c.fillStyle=col;c.fillText(s,x,y)}
+function center(s,x,y,sz,col,b){txt(s,x,y,sz,col,b,'center')}
+function right(s,x,y,sz,col,b){txt(s,x,y,sz,col,b,'right')}
+function rect(x,y,w,h,col,r=0,str='',lw=1){c.beginPath();r?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h);if(col){c.fillStyle=col;c.fill()}if(str){c.strokeStyle=str;c.lineWidth=lw;c.stroke()}}
+function circ(x,y,r,col,str='',lw=1){c.beginPath();c.arc(x,y,r,0,tau);if(col){c.fillStyle=col;c.fill()}if(str){c.strokeStyle=str;c.lineWidth=lw;c.stroke()}}
+function line(x,y,a,b,col=edge,l=1,d=[]){c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle=col;c.lineWidth=l;c.setLineDash(d);c.stroke();c.setLineDash([])}
+function grad(x,y,X,Y,...stops){let g=c.createLinearGradient(x,y,X,Y);stops.forEach((v,i)=>g.addColorStop(i/(stops.length-1),v));return g}
+function card(x,y,w,h){rect(x,y,w,h,grad(0,y,0,y+h,'#122031','#0e1928'),18,edge,1.5)}
+function dot(x,y,col,r=5){circ(x,y,r+5,col+'19');circ(x,y,r,col)}
+function icon(n,x,y,col=dim,s=22){
+const paths={'pulse': 'M1 12 H6 L9 3 L14 21 L17 12 H23', 'wave': 'M2 10 V14 M6 6 V18 M10 2 V22 M14 8 V16 M18 4 V20 M22 10 V14', 'dial': 'M3 17a10 10 0 1 1 18 0 M12 14l5-7M14 14a2 2 0 1 1-4 0a2 2 0 1 1 4 0', 'radio': 'M3 5Q-2 12 3 19M7 8Q4 12 7 16M17 8Q20 12 17 16M21 5Q26 12 21 19M14 12a2 2 0 1 1-4 0a2 2 0 1 1 4 0M12 14v8', 'chart': 'M2 20h20 M3 16l5-7 4 4 6-9 3 3'}
+c.save();c.translate(x-s/2,y-s/2);c.scale(s/24,s/24);c.lineCap='round';c.lineJoin='round';c.strokeStyle=col;c.lineWidth=2;c.stroke(new Path2D(paths[n]));c.restore()}
+function title(x,y,ic,label,col=mint){icon(ic,x+13,y,col,24);txt(label,x+38,y,24,white,1)}
+function tag(x,y,w,h,label,col=fg,size=17,sel=false){rect(x,y-h/2,w,h,sel?col+'10':'#162638',9,sel?col+'53':'#304257');center(label,x+w/2,y,size,col,1)}
+function arc(x,y,r,a,b,col,l){c.beginPath();c.arc(x,y,r,a,b);c.strokeStyle=col;c.lineWidth=l;c.stroke()}
+function readout(x,y,l,v,u,col=white){center(l,x,y,18,dim);font(30,1);let w=c.measureText(v).width;font(18,0);let a=x-(w+c.measureText(u).width+7)/2;txt(v,a,y+39,30,col,1);txt(u,a+w+7,y+42,18,fg)}
+const valid=Number.isFinite
+const value=(v,unit='',signed=false,n=1)=>valid(v)?(signed&&v>0?'+':'')+f(v,n).replace('-','−')+unit:'—'
+function start(id,description){
+ const el=$(id), w=el.width,h=el.height
+ el.setAttribute('aria-label',description)
+ c=el.getContext('2d')
+ c.clearRect(0,0,w,h)
+ card(1,1,w-2,h-2)
+}
+// Preservar lacunas no fluxo I/Q.
+function trace(series,get,x,y,w,h,lo,hi,col,area){
+ const X=age=>x+w*(1-age/60),Y=v=>y+h*clamp((hi-v)/(hi-lo))
+ const fill=grad(0,y,0,y+h,col+'55',col+'00')
+ let last=null,first=null,point=null
+ function finish(){
+  if(!last)return
+  if(first===last)circ(last.x,last.y,2,col)
+  else{
+   c.lineWidth=2;c.strokeStyle=col;c.stroke()
+   if(area){c.lineTo(last.x,y+h);c.lineTo(first.x,y+h);c.closePath();c.fillStyle=fill;c.fill()}
+  }
+  last=null
+ }
+ for(const row of series){
+  const v=get(row),age=row[0]
+  if(!valid(v)){finish();point=null;continue}
+  if(last&&last.age-age>.6)finish()
+  point={x:X(age),y:Y(v),age,v}
+  if(!last){c.beginPath();c.moveTo(point.x,point.y);first=point}
+  else c.lineTo(point.x,point.y)
+  last=point
+ }
+ finish()
+ if(area&&point&&point.age<.6)dot(point.x,point.y,col,5)
+}
+function historyChart({series,settings}){
+ const small=$('graphBox').clientWidth<690, w=small?680:1226,h=526
+ if($('graph').width!==w)$('graph').width=w
+ const all=series.map(r=>r[1]).filter(valid), count=all.length
+ const low=count?min(...all):null,high=count?max(...all):null
+ const mean=count?all.reduce((a,b)=>a+b,0)/count:null
+ const limit=settings.limit
+ start('graph','Modulação nos últimos 60 s. Mínima '+value(low,'%')+', média '+value(mean,'%')+', máxima '+value(high,'%'))
+ title(26,42,'chart','Histórico de modulação')
+ tag(w-278,42,185,36,'Últimos 60 s',fg,17)
+ const x=small?85:96,y=104,d=w-x-55,g=275
+ const ceiling=max(120,Math.ceil((high+3)/10)*10)
+ const step=max(10,Math.ceil((ceiling-max(0,(low??60)-5))/60)*10)
+ const base=max(0,ceiling-6*step)
+ const Y=v=>y+g*(ceiling-v)/(ceiling-base)
+ for(let v=ceiling;v>=base;v-=step){
+  right(v+'%',x-15,Y(v),17,v===limit?gold:dim,2)
+  line(x,Y(v),x+d,Y(v),grid)
+ }
+ for(let j=0;j<=6;j++){
+  const a=x+d*j/6
+  line(a,y,a,y+g,grid,1,[4,6])
+  if(!small||j%2===0)txt(j===6?'Agora':'−'+(60-j*10)+' s',a,y+g+30,17,dim,2,j===0?'left':j===6?'right':'center')
+ }
+ line(x,Y(limit),x+d,Y(limit),gold,1.5,[8,6])
+ right('Limite '+limit+'%',x+d-4,Y(limit)-20,17,gold,1)
+ trace(series,r=>r[1],x,y,d,g,base,ceiling,mint,true)
+ if(count){
+  const a=x+d*(1-series.find(r=>r[1]===high)[0]/60),b=Y(high)
+  const labelX=clamp(a,x+63,x+d-63)
+  dot(a,b,white,3.5)
+  if(a<x+d-160||abs(Y(limit)-b)>52)tag(labelX-62,b-24,124,30,value(high,'%'),fg,16)
+ }else center('Aguardando medição válida',x+d/2,y+g*.6,22,fg)
+ line(26,436,w-26,436)
+ ;[['Mínima',low,blue],['Média',mean,mint],['Máxima',high,white]].forEach(([name,v,col],i)=>{
+  const a=w*(i+.5)/3
+  if(i)line(w*i/3,456,w*i/3,502)
+  if(small){center(name,a,458,18,fg);center(value(v,'%'),a,494,26,col,1)}
+  else{txt(name,a-120,482,19,fg);right(value(v,'%'),a+120,482,28,col,1)}
+ })
+}
+function gauge({settings:{limit,hold},current:{total,peak,positive,negative}}){
+ const over=total>limit
+ start('dial','Modulação total '+value(total,'%')+'. Pico em '+hold+' s '+value(peak,'%')+'. Limite '+limit+'%')
+ $('dial').title='Traço branco · pico em '+hold+' s · '+value(peak,'%')
+ title(26,42,'dial','Modulação total')
+ tag(386,42,190,36,(over?'Acima de ':'Normal até ')+limit+'%',over?coral:mint,17,true)
+ const x=301,y=254,r=176,theta=v=>pi*(.795+1.41*clamp(v/130))
+ function mark(v,a,b,color,width){
+  const k=theta(v)
+  line(x+a*cos(k),y+a*sin(k),x+b*cos(k),y+b*sin(k),color,width)
+ }
+ for(let u=0;u<130;u++){
+  const col=u<limit-10?mint:u<limit?gold:coral
+  arc(x,y,r,theta(u),theta(u+.78),u<total?col:col+'42',18)
+ }
+ for(let u=0;u<=130;u+=5){
+  const a=theta(u),major=u%20===0||u===130
+  mark(u,r-16,major?r-29:r-22,major?fg:'#415268',1.4)
+  if(major&&u!==120)center(u,x+128*cos(a),y+128*sin(a),18,u===100?gold:dim,2)
+ }
+ mark(limit,r+12,r+26,coral,5)
+ if(valid(peak))mark(peak,r-19,r+16,white,4)
+ center(value(total),x-13,y+2,total>=100?55:63,over?coral:white,1)
+ txt('%',x+78,y+12,26,over?coral:mint,1)
+ center('MODULAÇÃO',x,y+56,17,fg,1)
+ line(27,417,575,417);line(x,437,x,503)
+ readout(151,449,'Pico positivo',value(positive,'',true),'kHz',mint)
+ readout(451,449,'Pico negativo',value(negative),'kHz',blue)
+}
+let recent=[]
+function levels({signal,gain,settings}){
+ const {audio,rf}=signal||{},now=performance.now()
+ recent=signal?recent.filter(s=>now-s.time<settings.hold*1000):[]
+ if(signal)recent.push({time:now,audio,rf})
+ start('meter','Áudio L+R '+value(audio,' dBr')+', RF '+value(rf,' dBFS'))
+ title(26,41,'wave','Áudio e RF')
+ tag(453,41,203,36,gain==null?'Ganho automático':'Ganho  '+value(gain,' dB'),fg,17)
+ function vu(y,label,key,v,unit,span,col){
+  const x=29,w=624
+  txt(label,x,y,19,white,1);right(value(v,unit),x+w,y,21,col,2)
+  const held=max(...recent.map(r=>r[key]).filter(valid))
+  const peak=valid(held)?round(77*clamp(1+held/span)):-1
+  for(let j=0;j<78;j++){
+   const fill=j===peak?white:valid(v)&&j/78<1+v/span?col:'#27374b'
+   rect(x+8*j,y+22,6,23,fill,1)
+  }
+  for(let i=0;i<=6;i++)txt(String((i-6)*span/6).replace('-','−'),x+i*w/6,y+64,15,dim,2,i===0?'left':i===6?'right':'center')
+ }
+ vu(103,'Áudio L+R','audio',audio,' dBr',48,mint)
+ vu(214,'Sinal de RF','rf',rf,' dBFS',60,blue)
+}
+function injections({current,series}){
+ const labels=['Piloto','RDS','RDS2 · 1','RDS2 · 2','RDS2 · 3']
+ const freq=['19','57','66,5','71,25','76']
+ const values=labels.map((s,i)=>value(current.injection?.[i],'%'))
+ start('injection','Injeção estimada. '+labels.map((s,i)=>s+' '+values[i]).join(', '))
+ title(26,41,'radio','Injeção');right('Níveis estimados',497,41,16,dim)
+ labels.forEach((s,i)=>{
+  const y=91+47*i,col=[gold,pink,aqua,aqua,aqua][i]
+  dot(34,y,col,4);txt(s,50,y,17,white,1);txt(freq[i]+' kHz',162,y,17,fg)
+  const samples=series.map(r=>r[2]?.[i]).filter(valid)
+  if(samples.length){
+   const avg=(min(...samples)+max(...samples))/2
+   const span=max(.5,max(...samples)-min(...samples))
+   trace(series,r=>r[2]?.[i],268,y-14,132,28,avg-span*.55,avg+span*.55,col,true)
+  }
+  right(values[i],496,y,23,col,1)
+ })
+}
+function confidence({acquisition:a,current,signal,carrier,live}){
+ const q=current.quality
+ const usb=live?(a.receiving?'Recebendo':'Sem leitura'):'Simulação'
+ start('confidence','Confiança '+q+', aquisição '+usb+', interrupções '+a.gaps)
+ title(26,41,'pulse','Confiança da medição')
+ const w=q.length<10?124:202
+ tag(576-w,41,w,36,q,q==='Alta'?mint:gold,17,true)
+ ;[['Aquisição USB',usb,a.receiving?mint:gold],['Interrupções',String(a.gaps),white],
+   ['Amostras saturadas',value(signal?.clip,'%',false,2),white],
+   ['Desvio estimado',value(carrier?.ppm,' ppm',true,2),mint]].forEach(([s,v,col],j)=>{
+   const y=103+j*55
+   if(j)line(28,y-27,574,y-27)
+   txt(s,28,y,19,fg);right(v,574,y,21,col,j?2:1)
+ })
+}
+const api=(...args)=>(globalThis.fmFetch||fetch)(...args)
+let selected=null,signature='',pending=null,timer,request
+let slot=Number(location.hash.slice(1).split('-')[0])||0
+let openSettings=location.hash==='#'+slot+'-ajustes'
+function draw(data){
+ historyChart(data);gauge(data);levels(data);injections(data);confidence(data)
+}
+function reset(){
+ stopListening()
+ selected=null;signature='';recent=[]
+ $('content').hidden=$('deemph').hidden=true
+ if($('edit').open)$('edit').close()
+}
+function change(number){
+ if(number===slot)return
+ reset()
+ slot=number
+ history.replaceState(null,'','#'+number)
+ refresh()
+}
+function show(data){
+ const admin=!data.read_only
+ $('configLink').hidden=$('updatesLink').hidden=!admin
+ $('updatesLink').textContent=data.update_tag?'Atualizações · '+data.update_tag:'Atualizações'
+ $('updatesLink').style.color=data.update_tag?gold:''
+ if(!data.slot){
+  reset()
+  $('mode').textContent='SEM CANAIS'
+  $('notice').hidden=false
+  $('notice').textContent='Nenhuma emissora ativa disponível para esta conta.'
+  return
+ }
+ const item=data.stations.find(s=>s.slot===data.slot)
+ const key=JSON.stringify([data.stations,data.slot,data.identity])
+ if(key!==signature){
+  reset()
+  slot=data.slot
+  signature=key
+  rows=[item]
+  const color=hues[slot-1]
+  $('name').textContent=item.name
+  $('number').textContent=String(slot).padStart(2,'0')
+  $('frequency').textContent=value(item.mhz,' MHz')
+  $('frequency').style.color=$('number').style.color=color
+  $('list').replaceChildren();$('choose').replaceChildren()
+  for(const row of data.stations){
+   const btn=document.createElement('button'),label=document.createElement('span')
+   label.textContent=row.name
+   btn.append(label)
+   btn.style.setProperty('--color',hues[row.slot-1])
+   btn.setAttribute('aria-pressed',String(row.slot===slot))
+   btn.title=row.name+' · '+value(row.mhz,' MHz')
+   btn.onclick=()=>change(row.slot)
+   $('list').append(btn)
+   $('choose').add(new Option(btn.title,row.slot,false,row.slot===slot))
+  }
+  $('listen').innerHTML=listenButton(0)
+  $('volume').innerHTML=listenPanel(0)
+  setupAudio(0)
+ }
+ selected=data
+ $('mode').textContent=!item.enabled?'DESATIVADA':!data.live?'●  DADOS SIMULADOS':data.acquisition.receiving?'●  AO VIVO':'SEM LEITURA'
+ $('mode').className=data.live&&data.acquisition.receiving?'ok':''
+ $('content').hidden=false
+ $('notice').hidden=true
+ $('deemph').hidden=false
+ $('deemph').textContent='Deênfase  ·  '+data.settings.us+' µs'
+ $('limitText').textContent='Limite '+data.settings.limit+'%'
+ $('settings').disabled=!admin
+ canListen=data.can_listen&&item.enabled
+ $('play0').disabled=!canListen||!data.signal
+ if($('play0').disabled)stopListening('Escuta interrompida.')
+ draw(data)
+ if(openSettings){
+  openSettings=false
+  if(admin&&location.hash==='#'+slot+'-ajustes')editSettings()
+  history.replaceState(null,'','#'+slot)
+ }
+}
+async function refresh(){
+ clearTimeout(timer)
+ request?.abort()
+ const controller=request=new AbortController()
+ const timeout=setTimeout(()=>controller.abort(),4000)
+ try{
+  const r=await api('/api/modulation?slot='+slot,{cache:'no-store',signal:controller.signal})
+  if(!r.ok)throw Error()
+  const data=await r.json()
+  if(controller===request)show(data)
+ }catch(err){
+  if(controller!==request)return
+  reset()
+  $('mode').textContent='DESCONECTADO'
+  $('mode').className=''
+  $('notice').hidden=false
+  $('notice').textContent='Sem comunicação com o monitor. Tentando reconectar…'
+  console.error(err)
+ }finally{
+  clearTimeout(timeout)
+  if(controller===request)timer=setTimeout(refresh,document.hidden?2000:selected?250:1200)
+ }
+}
+function editSettings(){
+ if(!selected||selected.read_only)return
+ pending={slot,identity:selected.identity,before:{...selected.settings}}
+ for(const [id,v] of Object.entries(pending.before))$(id).value=v
+ $('editName').textContent='Modulação · '+rows[0].name
+ $('error').textContent=''
+ $('edit').showModal()
+}
+$('settings').onclick=editSettings
+$('cancel').onclick=()=>$('edit').close()
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ const edit=pending
+ const settings=Object.fromEntries(Object.keys(edit.before).map(id=>[id,Number($(id).value)]))
+ $('save').disabled=true
+ try{
+  const result=await api('/settings/modulation',{method:'POST',headers:{'Content-Type':'application/json','X-FM-Panel':'1'},
+    body:JSON.stringify({...edit,settings}),signal:AbortSignal.timeout(6000)})
+  if(!result.ok)throw Error((await result.json()).error||'Não foi possível salvar os ajustes.')
+  if(edit===pending)$('edit').close()
+  refresh()
+ }catch(err){if(edit===pending)$('error').textContent=err.message}
+ finally{$('save').disabled=false}
+}
+$('choose').onchange=e=>change(Number(e.target.value))
+$('expand').onclick=()=>{
+ $('expand').setAttribute('aria-pressed',String($('graphBox').classList.toggle('large')))
+ if(selected)historyChart(selected)
+}
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&$('graphBox').classList.contains('large'))$('expand').click()
+})
+window.addEventListener('pagehide',()=>stopListening())
+function clockTick(){$('clock').textContent=new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo'})}
+clockTick();setInterval(clockTick,1000)
+refresh()
+</script>
+</body>
+</html>

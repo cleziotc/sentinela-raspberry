@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import usb_radio
 from acquisition import Acquisition
+from modulation import DEFAULT_MOD, ModulationMeter, mod_settings, modulation
 import os
 import queue
 import select
@@ -26,7 +27,8 @@ STEP = BLOCK / FS
 MIX = np.tile(np.array([1, -1j, -1, 1j], dtype=np.complex64), BLOCK // 4)
 FIR = signal.firwin(101, 100000, fs=FS).astype('f')
 BAND = signal.butter(6, [60, 15000], 'bandpass', fs=RATE, output='sos')
-POLE = math.exp(-1 / (75e-6 * RATE))
+POLES = {us: math.exp(-1 / (us*1e-6 * RATE)) for us in (50,75)}
+POLE = POLES[75]
 N = RATE // 5
 WINDOW = np.hanning(N).astype('f')
 SCALE = 2 / (N * float(np.sum(WINDOW**2)))
@@ -121,9 +123,10 @@ def _demodulate(z):
     return mpx, float(center)*75000
 
 
-def _audio_level(mpx):
+def _audio_level(mpx, us=75):
+    pole = POLES[us]
     a = signal.sosfilt(BAND, mpx)
-    a = signal.lfilter([1-POLE], [1, -POLE], a)[4096:]
+    a = signal.lfilter([1-pole], [1, -pole], a)[4096:]
     return db(np.mean(a*a))
 
 
@@ -137,7 +140,8 @@ def inspect(raw, audio=None):
     fading = float(envelope.std() / max(float(envelope.mean()),1e-12))
     return dict(rf=db(np.mean(envelope**2)), offset_hz=offset,
                 floor=spectral_floor(iq) if clip<.1 else None, fading=fading,
-                audio=_audio_level(mpx), clip=round(100*float(clip), 4),
+                mpx=modulation(mixed) if clip<.001 else None,
+                audio=_audio_level(mpx, audio.us if audio else 75), clip=round(100*float(clip), 4),
                 **_multiplex_levels(mpx))
 
 
@@ -164,7 +168,8 @@ class Mono:
         self.zi = np.zeros((len(self.filters), 2))
         self.deemph = np.zeros(1)
 
-    def pcm(self, first, tail, base):
+    def pcm(self, first, tail, base, us=75):
+        pole = POLES[us]
         # Recalcular só as 25 amostras que dependem do bloco anterior.
         edge = len(self.tail)//4
         head = signal.upfirdn(FIR, np.concatenate((self.tail, first)), down=4)
@@ -173,7 +178,7 @@ class Mono:
         self.last = z[-1]
         mpx = np.angle(z[1:] * z[:-1].conj()) * (RATE / (2*np.pi*75000))
         mono, self.zi = signal.sosfilt(self.filters, mpx, zi=self.zi)
-        mono, self.deemph = signal.lfilter([1-POLE], [1, -POLE], mono, zi=self.deemph)
+        mono, self.deemph = signal.lfilter([1-pole], [1, -pole], mono, zi=self.deemph)
         return (np.clip(mono[::8], -1, 1)*32767).round().astype('<i2').tobytes()
 
 
@@ -251,6 +256,7 @@ class AudioFeed:
         self.lock = threading.Lock()
         self.source = None
         self.listeners = set()
+        self.us = 75
         self.cpu_seconds = 0.0
         self.recorder = None
 
@@ -324,7 +330,7 @@ class AudioFeed:
             decoder = Mono()
             while (block := source.get()) is not None:
                 begin = time.thread_time()
-                packet = decoder.pcm(*block[:3])
+                packet = decoder.pcm(*block[:3], us=self.us)
                 elapsed = time.thread_time() - begin
                 ring,seq = block[3:]
                 with self.lock:

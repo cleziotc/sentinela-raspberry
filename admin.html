@@ -92,7 +92,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#c8d9eb;margi
 main nav{display:flex;flex-wrap:wrap;gap:0 26px;margin:0 -1px;border-bottom:1px solid #28394f;font-size:14px;line-height:1.5}
 main nav a{padding:11px 0 12px}
 @media(max-width:735px){.network #lan{display:none}main nav{gap:0 15px;font-size:13px}.signature{font-size:18px}.network{gap:6px}}
-@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(n+4){grid-column:span 3}}
+@media(max-width:530px){.network #version{display:none}.network #mode{font-size:10px}.signature{gap:7px}.signature svg{width:33px}.mast{gap:5px}main nav{display:grid;grid-template-columns:repeat(6,1fr);gap:0}main nav a{text-align:center;grid-column:span 2;padding:8px 0;font-size:12px}main nav a:nth-child(4):nth-last-child(2),main nav a:nth-child(5):last-child{grid-column:span 3}}
 #storage h2{display:flex;align-items:center;gap:9px}
 #storage svg{color:var(--green)}
 #storage .row strong{font-size:15px;font-variant-numeric:tabular-nums}
@@ -161,7 +161,7 @@ main nav a{padding:11px 0 12px}
  <span>FM Sentinela</span></a>
  <div class="network"><span id="lan" hidden></span><span id="mode" class="badge warn">Simulação local</span><span id="version"></span></div>
 </header>
-<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
+<nav aria-label="Principal"><a id="homeLink" href="/">Monitor</a><a id="modLink" href="/modulacao">Modulação</a><a id="chartsLink" href="/analiticos">Dados analíticos</a><a id="logsLink" href="/logs">Logs</a><a id="configLink" href="/configuracoes">Configurações</a><a id="updatesLink" href="/atualizacoes">Atualizações</a></nav>
 <div id="releaseNotice" role="status" hidden>
  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
  <span>Atualização disponível <b id="releaseTag"></b></span>
@@ -393,6 +393,7 @@ function fillRadio(){
  <div><small>RDS por bloco</small><b id="raw${i}">—</b></div><div><small>RDS no monitor</small><b id="avg${i}">—</b></div>
  <div><small>Piso estimado de RDS</small><b id="floor${i}">—</b></div><div><small>Piso local · 1 kHz</small><b id="noise${i}">—</b></div>
  <div><small>Desvio estimado · 30 s</small><b id="offset${i}">—</b></div><div><small>Ganho configurado</small><b id="mode${i}">—</b></div></div>
+ <div class="actions"><a style="color:var(--green,#51e0b8)" href="/modulacao#${i+1}-ajustes">Modulação · limite, deênfase, pico e calibração →</a></div>
  <p class="hint" id="reading${i}"></p></div></article>`).join('')
  config.rows.forEach((r,i)=>{
   txt('station'+i,r.name)
@@ -1102,7 +1103,7 @@ function restoreOptions(u){
   const v=select.value
   $('rollback').disabled=select.disabled||!versions.includes(v)
   $('rollback').textContent=older&&v===u.base?'Voltar à instalada':'Restaurar versão'
-  txt('restoreWarning',v==='0.3.0'?'Sem diagnóstico de frequência e de aquisição USB.':v==='0.3.1'?'Sem diagnóstico de aquisição USB.':'')
+  txt('restoreWarning',v&&v!==u.base?'Esta versão não inclui a tela de modulação.':'')
  }
  select.onchange=refresh
  refresh()

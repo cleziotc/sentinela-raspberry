@@ -245,6 +245,7 @@ class Channel:
         self.notify = notify
         self.generation = 0
         self.audio = radio.AudioFeed()
+        self.mod = radio.ModulationMeter()
         self.acquisition = radio.Acquisition(radio.FS, radio.BLOCK)
         self.rds = deque(maxlen=12)
         self.m = None
@@ -388,6 +389,7 @@ class Channel:
         self.trace.append((time.monotonic(),{'sdr':0}))
         self.reset()
         self.carrier.suspend('unavailable')
+        self.mod.clear('Saturação' if text==SATURATION else 'Sem leitura')
         self.m = None
         self.at = stamp()
         if self.error != text:
@@ -425,6 +427,9 @@ class Channel:
         self.trace.append((block[0],levels))
         suspend = m['rf'] < self.p['limits']['rf'] or 'rf' in self.active
         diag = self.carrier.observe(m,self.p,tick,suspend)
+        self.mod.observe(m,tick,suspend)
+        if 'mpx' in m:
+            m = {k:v for k,v in m.items() if k!='mpx'}
         if self.error:
             self.incidents.finish('sdr')
             self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
@@ -472,7 +477,8 @@ class Channel:
 
     def state(self):
         return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below,
-                    carrier=self.carrier.current, acquisition=self.acquisition.snapshot())
+                    carrier=self.carrier.current, acquisition=self.acquisition.snapshot(),
+                    modulation=dict(self.mod.current, **self.mod.settings))
 
 
 def station_keys(rows):
@@ -598,7 +604,7 @@ class Viewers:
 
 
 IDLE_SECONDS = 15 * 60
-WEB_PAGES = ('/', '/analiticos', '/logs', '/configuracoes', '/atualizacoes')
+WEB_PAGES = ('/', '/modulacao', '/analiticos', '/logs', '/configuracoes', '/atualizacoes')
 
 
 class Sessions:
@@ -1210,8 +1216,75 @@ class Monitor:
             self.rows = overlay(self.rows, json.loads(self.rf_path.read_text(encoding='utf8')))
         self.channels = [Channel(p, self.note, i, history) for i,p in enumerate(self.rows, 1)]
 
+        # Arquivo separado para manter o formato dos receptores nas reversões.
+        self.mod_path = config.with_suffix('.modulation.json') if config else None
+        self.mod_configs = {}
+        if self.mod_path and self.mod_path.exists():
+            try:
+                records = json.loads(self.mod_path.read_text())
+                self.mod_configs = {k:radio.mod_settings(v) for k,v in records.items()}
+            except (OSError, ValueError, AttributeError):
+                print('Ajustes de modulação inválidos. Usando padrões.', flush=True)
+        for c in self.channels:
+            self.load_mod(c)
+
         self.panels = RemotePanels(self,config.with_suffix('.panels.json')) if live and config else None
         self.clips = ClipStore(self,config) if live and config else None
+
+    @staticmethod
+    def mod_key(c):
+        return json.dumps([c.slot,c.p['name'],float(c.p['mhz']),c.p['port']],ensure_ascii=False)
+
+    def load_mod(self,c):
+        settings = self.mod_configs.get(self.mod_key(c))
+        c.mod = radio.ModulationMeter(settings)
+        c.audio.us = c.mod.settings['us']
+
+    def set_mod(self,data):
+        with self.lock:
+            if not isinstance(data,dict) or set(data)!={'slot','identity','before','settings'}:
+                raise ValueError('Ajustes incompletos.')
+            slot = data['slot']
+            if type(slot) is not int or not 1<=slot<=len(self.channels):
+                raise ValueError('Canal inválido.')
+            c = self.channels[slot-1]
+            if data['identity']!=self.mod_key(c) or data['before']!=c.mod.settings:
+                raise ValueError('O canal mudou. Reabra os ajustes.')
+            settings = radio.mod_settings(data['settings'])
+            records = dict(self.mod_configs)
+            records[self.mod_key(c)] = settings
+            if self.mod_path:
+                write_json(self.mod_path,records)
+            self.mod_configs = records
+            if settings['trim']!=c.mod.settings['trim']:
+                self.load_mod(c)
+            else:
+                c.mod.settings = settings
+                c.mod.hold = deque(c.mod.hold,maxlen=settings['hold']*4)
+                c.audio.us = settings['us']
+            return (f"Canal {slot:02} · {c.p['name']} · Limite {settings['limit']}% · "
+                    f"Deênfase {settings['us']} µs · Pico {settings['hold']} s · "
+                    f"Correção {settings['trim']:+g}%")
+
+    def modulation_view(self, slot, scope=None):
+        with self.lock:
+            stations, selected = [], None
+            for c,key in zip(self.channels,station_keys(self.rows)):
+                if (not c.p['enabled'] and slot!=c.slot) or (scope is not None and key not in scope):
+                    continue
+                stations.append(dict(slot=c.slot,name=c.p['name'],mhz=c.p['mhz'],enabled=c.p['enabled']))
+                if selected is None or c.slot==slot:
+                    selected = c
+            data = dict(stations=stations,live=self.live,version=appliance.VERSION)
+            if selected is not None:
+                c = selected
+                now = time.monotonic()
+                data.update(slot=c.slot,identity=self.mod_key(c),gain=None if c.p['agc'] else c.p['gain'],
+                            settings=c.mod.settings,current=c.mod.current,carrier=c.carrier.current,
+                            signal=c.m, acquisition=c.acquisition.snapshot(),series=c.mod.window(now))
+                if self.live and not data['acquisition']['receiving'] and not c.error:
+                    data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={})
+            return data
 
     def usb_devices(self):
         if not self.live:
@@ -1319,6 +1392,8 @@ class Monitor:
                     c.reset_timer('rds')
                 reset_audio = retune or c.p['name']!=p['name']
                 c.p = p
+                if reset_audio:
+                    self.load_mod(c)
                 if self.clips and reset_audio:
                     self.clips.attach(i,c)
             self.rows = new
@@ -3100,6 +3175,7 @@ def telegram(monitor, token, owner, offset=0, active=lambda:True, stations=None,
 
 AUDIT_ROUTES = {
     '/api/logs.pdf':'Exportação PDF', '/api/audit.pdf':'Exportação PDF',
+    '/modulacao':'Modulação', '/settings/modulation':'Modulação',
     '/':'Monitor', '/logs':'Logs', '/analiticos':'Dados analíticos', '/login':'Login',
     '/settings/panels':'Painéis', '/settings/recordings':'Gravações', '/api/recording':'Escuta',
     '/settings/hdmi':'HDMI', '/limits':'Limites', '/receivers':'Receptores', '/viewers':'Usuários',
@@ -3172,7 +3248,12 @@ def handler(monitor, password, box=None, display=False):
     can_listen = bool(not display and password and monitor.live)
     viewers = monitor.viewers if password and not display else None
     sessions = Sessions(password, viewers, monitor.audit) if password and not display else None
-    panel = (ROOT/'painel.html').read_bytes().replace(b'data-api="off"', b'data-api="on"')
+    panel, _, modulation_page = (ROOT/'painel.html').read_bytes().partition(b'<!-- FM-MODULATION -->')
+    panel = panel.replace(b'data-api="off"', b'data-api="on"')
+    if not modulation_page:
+        modulation_page = (ROOT/'modulacao.html').read_bytes()
+    listener = panel.split(b'// BEGIN LISTEN',1)[1].split(b'// END LISTEN',1)[0]
+    modulation_page = modulation_page.replace(b'// SHARED LISTEN',listener)
     if display:
         panel = panel.replace(b'data-display="off"', b'data-display="on"')
     readonly = panel.replace(b'data-display="off"', b'data-display="off" data-viewer="on"')
@@ -3405,9 +3486,20 @@ def handler(monitor, password, box=None, display=False):
             if not self.allowed():
                 return
             route, _, query = self.path.partition('?')
-            if self.viewer and route not in ('/', '/state', '/analiticos', '/logs', '/thermal',
+            if self.viewer and route not in ('/', '/modulacao','/api/modulation','/state', '/analiticos', '/logs', '/thermal',
                                              '/api/series', '/api/logs', '/api/logs.pdf', '/api/recording', '/api/audio/1', '/api/audio/2', '/api/audio/3', '/api/audio/4'):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
+            if not display and route=='/api/modulation':
+                try:
+                    slot = int(dict(parse_qsl(query,max_num_fields=1)).get('slot','0'))
+                except ValueError:
+                    return self.reply(400,b'{}')
+                data = monitor.modulation_view(slot,self.scope)
+                if self.viewer:
+                    data.pop('identity',None)
+                data.update(read_only=bool(self.viewer),can_listen=can_listen,
+                            update_tag=getattr(box,'update_tag',None))
+                return self.reply(200,json.dumps(data,allow_nan=False,separators=(',',':')).encode())
             if can_listen and monitor.clips and route=='/api/recording':
                 if self.headers.get('X-FM-Panel')!='1':
                     return self.reply(403,b'{}')
@@ -3466,7 +3558,10 @@ def handler(monitor, password, box=None, display=False):
                 finally:
                     archive.readers.release()
                 return self.reply(200, encoded)
-            if self.path == '/' or (not display and self.path in ('/analiticos','/logs')):
+            if not display and route=='/modulacao':
+                self.record('Modulação','Página aberta')
+                self.page(modulation_page)
+            elif self.path == '/' or (not display and self.path in ('/analiticos','/logs')):
                 self.record(AUDIT_ROUTES[route], 'Página aberta')
                 self.page(readonly if self.viewer else panel)
             elif not display and self.path in ('/configuracoes','/atualizacoes'):
@@ -3570,7 +3665,7 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403,b'{}')
             if self.path == '/settings/hdmi' and (not box or not sessions):
                 return self.reply(403,b'{}')
-            if self.path not in ('/settings/panels','/settings/recordings','/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
+            if self.path not in ('/settings/modulation','/settings/panels','/settings/recordings','/settings/hdmi','/limits','/receivers','/telegram','/telegram/test','/viewers'):
                 return self.reply(403,b'{}')
             try:
                 n = int(self.headers.get('Content-Length',0))
@@ -3578,7 +3673,10 @@ def handler(monitor, password, box=None, display=False):
                     raise ValueError()
                 data = json.loads(self.rfile.read(n))
                 result = {}
-                if self.path == '/settings/panels':
+                if self.path == '/settings/modulation':
+                    detail = monitor.set_mod(data)
+                    self.record('Modulação',detail)
+                elif self.path == '/settings/panels':
                     if not (can_listen and monitor.panels):
                         return self.reply(403,b'{}')
                     detail = monitor.panels.change(data)

@@ -1,0 +1,124 @@
+"""Sinais FM sintetizados, limites isolados por emissora e acesso pelo painel."""
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+
+import numpy as np
+
+import monitor
+import radio
+from test_sessions import call, login
+
+
+def fm(tones, offset=0):
+    t = np.arange(radio.BLOCK)/radio.FS
+    deviation = sum(a*np.sin(2*np.pi*hz*t) for a,hz in tones)
+    phase = 2*np.pi*((radio.RATE+offset)*t+np.cumsum(deviation)/radio.FS)
+    iq = (.65*np.exp(1j*phase)).astype('complex64').view('f')
+    return np.rint(127.5*(1+iq)).astype('u1').tobytes()
+
+
+class Deviation(unittest.TestCase):
+    def test_scale_and_sign(self):
+        for hz in (37500,75000,82500):
+            x = radio.inspect(fm([(hz,1000)],offset=1400))['mpx']
+            for sign,k in [(1,'positive'),(-1,'negative')]:
+                self.assertAlmostEqual(x[k],sign*hz/750,delta=1.2)
+
+    def test_injections_and_deemphasis(self):
+        raw = fm([(28000,8000),(6750,19000),(2250,57000),(1500,66500),
+                  (1125,71250),(750,76000)])
+        feed = radio.AudioFeed()
+        a = radio.inspect(raw,feed)
+        feed.us = 50
+        b = radio.inspect(raw,feed)
+        self.assertEqual(a['mpx'],b['mpx'])
+        self.assertGreater(b['audio']-a['audio'],2.5)
+        for v,expected in zip(a['mpx']['injection'],[9,3,2,1.5,1]):
+            self.assertAlmostEqual(v,expected,delta=.18)
+        self.assertEqual(radio.inspect(radio.synthetic())['mpx']['injection'][2:],[None]*3)
+
+    def test_hold_invalid_and_gaps(self):
+        meter=radio.ModulationMeter(dict(radio.DEFAULT_MOD,hold=1,trim=2))
+        m=radio.inspect(radio.synthetic())
+        m['mpx'].update(positive=92,negative=-100)
+        meter.observe(m,0,False)
+        self.assertEqual(meter.current['negative'],-76.5)
+        m['mpx'].update(negative=-91)
+        meter.observe(m,.25,False)
+        self.assertEqual(meter.current['peak'],102)
+        meter.observe(m,1.5,False)
+        self.assertEqual(meter.current['peak'],93.8)
+        for i,bad in enumerate([dict(m,fading=.5),dict(m,mpx=None),dict(m,floor=-22),m]):
+            meter.observe(bad,2+i,i==3)
+            self.assertNotIn('total',meter.current)
+        self.assertIsNone(meter.window(6)[-1][1])
+        for i in range(300):
+            meter.observe(m,6+i*.25,False)
+        self.assertEqual(len(meter.window(80.8)),240)
+        self.assertFalse(meter.window(141))
+
+    def test_validation(self):
+        for key,bad in [('trim',11),('trim',-10.1),('trim',float('nan')),('hold',True),
+                        ('us',60),('limit',111),('limit',89),('limit',100.2)]:
+            with self.assertRaises(ValueError):
+                radio.mod_settings(dict(radio.DEFAULT_MOD,**{key:bad}))
+
+
+class Web(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg=Path(tmp.name)/'local.json'
+        self.rows=json.loads(Path('tests/dupla.json').read_text())
+        self.app=monitor.Monitor(self.rows,lambda _:None,True,self.cfg)
+        server=monitor.ThreadingHTTPServer(('127.0.0.1',0),monitor.handler(self.app,'admin'))
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever,args=(.02,),daemon=True).start()
+        self.addr=server.server_address
+        self.h={**login(self.addr,'admin'),'X-FM-Panel':'1'}
+        self.data=json.loads(call(self.addr,'/api/modulation?slot=1',self.h)[2])
+        self.edit=dict(slot=1,identity=self.data['identity'],before=self.data['settings'],
+                       settings=dict(limit=110,us=50,trim=1.5,hold=5))
+
+    def test_page_and_scope(self):
+        page=call(self.addr,'/modulacao',self.h)[2]
+        self.assertIn(b'function toggleListening',page)
+        self.assertNotIn(b'// SHARED LISTEN',page)
+        self.assertEqual(call(self.addr,'/api/modulation')[0],401)
+        self.assertEqual(call(self.addr,'/viewers',self.h,dict(action='create',name='plantao',
+                         password='7',scope=monitor.station_keys(self.rows)[1:]))[0],200)
+        h={**login(self.addr,'7','plantao'),'X-FM-Panel':'1'}
+        data=json.loads(call(self.addr,'/api/modulation?slot=1',h)[2])
+        self.assertEqual(data['slot'],2)
+        self.assertNotIn('identity',data)
+        self.assertTrue(data['read_only'])
+        self.assertNotIn(self.rows[0]['name'],str(data))
+        self.assertEqual(call(self.addr,'/settings/modulation',h,self.edit)[0],403)
+
+    def test_change_and_reload(self):
+        def save(edit):
+            return call(self.addr,'/settings/modulation',self.h,edit)[0]
+        self.assertEqual(save(self.edit),200)
+        self.assertEqual(save(self.edit),400)
+        other=monitor.Monitor(self.rows,lambda _:None,True,self.cfg)
+        self.assertEqual(other.channels[0].audio.us,50)
+        self.assertEqual(other.modulation_view(1)['settings'],self.edit['settings'])
+        self.assertEqual(other.modulation_view(2)['settings'],radio.DEFAULT_MOD)
+        channel=other.channels[0]
+        channel.update(radio.inspect(radio.synthetic()))
+        self.assertIn('total',channel.state()['modulation'])
+        self.assertNotIn('mpx',channel.m)
+        self.assertNotIn('total',other.modulation_view(1)['current'])
+        channel.fault('USB desconectada')
+        self.assertNotIn('total',channel.state()['modulation'])
+        rows=[monitor.receiver(r) for r in other.rows]
+        rows[0]['name']='Outra FM'
+        other.receivers(rows)
+        self.assertEqual(other.modulation_view(1)['settings'],radio.DEFAULT_MOD)
+        self.assertFalse(other.modulation_view(1)['series'])
+        with self.assertRaises(ValueError):
+            other.set_mod(self.edit)
