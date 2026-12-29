@@ -1,5 +1,6 @@
 """Receptores com números de série idênticos nos dois controladores do Pi."""
 import ctypes
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -114,7 +115,9 @@ class Portas(unittest.TestCase):
         for c in self.app.channels[:3]:
             c.update(sample)
         (self.bus/'3-2').unlink()
-        def recovered(*args):
+        self.app.channels[3].acquisition.received(os.getpid(), None)
+        def recovered(preset, audio, acquisition):
+            acquisition.received(os.getpid(), audio)
             yield sample
             raise KeyboardInterrupt
         waits=[]
@@ -131,6 +134,12 @@ class Portas(unittest.TestCase):
         self.assertIn(self.ports[3], self.events[0])
         self.assertIn('NORMALIZADO', self.events[1])
         self.assertTrue(all(c.m and not c.error for c in self.app.channels))
+        health = [c['acquisition'] for c in self.app.state()['channels']]
+        self.assertEqual([a['gaps'] for a in health], [0,0,0,1])
+        self.assertTrue(health[3]['receiving'])
+        refs = monitor.station_keys(self.app.rows)
+        view = self.app.state(web=True, scope=refs[:3])
+        self.assertEqual([c['acquisition']['gaps'] for c in view['channels']], [0,0,0])
 
 
 class LibUSB(unittest.TestCase):

@@ -30,7 +30,7 @@ except BrokenPipeError:
     counts=[0]*4
     def run(c):
         listener=c.audio.subscribe()
-        g=radio.stream(c.p,c.audio)
+        g=radio.stream(c.p,c.audio,c.acquisition)
         try:
             for i in range(41):
                 v=next(g)
@@ -46,6 +46,9 @@ except BrokenPipeError:
     for t in threads:t.start()
     for t in threads:t.join()
     assert counts==[41]*4, counts
+    for channel in m.channels:
+        health = channel.acquisition.snapshot()
+        assert health['blocks']==41 and health['gaps']==0 and health['cpu'] is not None, health
     print('Escuta simultânea OK · 41 blocos por canal')
     print(sent, m.command('/status'))
     assert len(sent)==1 and 'silêncio' in sent[0] and 'Classic Pan' in sent[0]

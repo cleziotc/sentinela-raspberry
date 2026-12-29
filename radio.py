@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import sys
 import usb_radio
+from acquisition import Acquisition
 import os
 import queue
 import select
@@ -101,7 +102,7 @@ class CarrierEstimate:
         return out
 
 
-def inspect(raw, audio=None):
+def _rf_input(raw):
     if len(raw) != 2 * BLOCK:
         raise ValueError("Bloco I/Q incompleto")
     u = np.frombuffer(raw, np.uint8)
@@ -109,15 +110,38 @@ def inspect(raw, audio=None):
     iq = ((u.astype('f') - 127.5) / 127.5).view(np.complex64)
     mixed = iq * MIX
     base = signal.upfirdn(FIR, mixed, down=4)
+    return iq, mixed, base, clip
+
+
+def _demodulate(z):
+    """MPX normalizado a 75 kHz, sem o deslocamento médio da portadora."""
+    mpx = np.angle(z[1:] * z[:-1].conj()) * (RATE / (2*np.pi*75000))
+    center = mpx.mean()
+    mpx -= center
+    return mpx, float(center)*75000
+
+
+def _audio_level(mpx):
+    a = signal.sosfilt(BAND, mpx)
+    a = signal.lfilter([1-POLE], [1, -POLE], a)[4096:]
+    return db(np.mean(a*a))
+
+
+def inspect(raw, audio=None):
+    iq, mixed, base, clip = _rf_input(raw)
     if audio is not None and clip < .1:
         audio.offer(mixed, base)
     z = base[40:-40]
-    mpx = np.angle(z[1:] * z[:-1].conj()) * (RATE / (2*np.pi*75000))
-    # Antes de remover a componente contínua do discriminador de FM.
-    center = mpx.mean()
-    mpx -= center
-    a = signal.sosfilt(BAND, mpx)
-    a = signal.lfilter([1-POLE], [1, -POLE], a)[4096:]
+    mpx, offset = _demodulate(z)
+    envelope = abs(z)
+    fading = float(envelope.std() / max(float(envelope.mean()),1e-12))
+    return dict(rf=db(np.mean(envelope**2)), offset_hz=offset,
+                floor=spectral_floor(iq) if clip<.1 else None, fading=fading,
+                audio=_audio_level(mpx), clip=round(100*float(clip), 4),
+                **_multiplex_levels(mpx))
+
+
+def _multiplex_levels(mpx):
     # Densidade integrada por bin de 5 Hz. Referência de amplitude de 75 kHz.
     p = abs(np.fft.rfft(mpx[-N:] * WINDOW))**2 * SCALE
     pilot = p[3795:3806].sum()  # 19 kHz ± 25 Hz
@@ -125,12 +149,7 @@ def inspect(raw, audio=None):
     floor = np.median(np.r_[p[10700:10850], p[11950:12100]]) / math.log(2)
     # Manter o sinal da diferença até a integração temporal (inclusive se negativa).
     rds = float(p[10920:11881].sum() - 961 * floor)
-    envelope = abs(z)
-    fading = float(envelope.std() / max(float(envelope.mean()),1e-12))
-    return dict(rf=db(np.mean(envelope**2)), offset_hz=float(center)*75000,
-                floor=spectral_floor(iq) if clip<.1 else None, fading=fading, audio=db(np.mean(a*a)),
-                pilot=db(pilot), rds=db(rds), rds_power=rds, rds_floor=db(961*floor),
-                clip=round(100 * float(clip), 4))
+    return dict(pilot=db(pilot), rds=db(rds), rds_power=rds, rds_floor=db(961*floor))
 
 
 class Mono:
@@ -232,6 +251,7 @@ class AudioFeed:
         self.lock = threading.Lock()
         self.source = None
         self.listeners = set()
+        self.cpu_seconds = 0.0
         self.recorder = None
 
     def record(self, ring):
@@ -303,11 +323,14 @@ class AudioFeed:
         try:
             decoder = Mono()
             while (block := source.get()) is not None:
+                begin = time.thread_time()
                 packet = decoder.pcm(*block[:3])
+                elapsed = time.thread_time() - begin
                 ring,seq = block[3:]
                 with self.lock:
                     if source is not self.source:
                         return
+                    self.cpu_seconds += elapsed
                     if ring and ring is self.recorder:
                         ring.accept(seq,packet)
                     for listener in tuple(self.listeners):
@@ -328,14 +351,18 @@ class AudioFeed:
 def read_block(fd):
     buf = bytearray()
     deadline = time.monotonic() + 2
-    while len(buf) < BLOCK * 2:
-        timeout = deadline - time.monotonic()
-        if timeout <= 0 or not select.select([fd], [], [], timeout)[0]:
-            raise TimeoutError('SDR sem dados')
-        data = os.read(fd, BLOCK * 2 - len(buf))
-        if not data:
-            raise IOError('Fluxo I/Q interrompido')
-        buf.extend(data)
+    try:
+        while len(buf) < BLOCK * 2:
+            timeout = deadline - time.monotonic()
+            if timeout <= 0 or not select.select([fd], [], [], timeout)[0]:
+                raise TimeoutError('SDR sem dados')
+            data = os.read(fd, BLOCK * 2 - len(buf))
+            if not data:
+                raise IOError('Fluxo I/Q interrompido')
+            buf.extend(data)
+    except OSError as exc:
+        exc.discarded_samples = len(buf)//2
+        raise
     return buf
 
 
@@ -347,7 +374,7 @@ def command(preset):
             '0' if preset.get('agc') else str(preset['gain']), str(preset.get('ppm',0))]
 
 
-def stream(preset, audio=None):
+def stream(preset, audio=None, acquisition=None):
     with subprocess.Popen(command(preset), stdout=subprocess.PIPE, bufsize=0) as proc:
         try:
             fd = proc.stdout.fileno()
@@ -359,8 +386,13 @@ def stream(preset, audio=None):
                 raw = read_block(fd)
                 blocks += 1
                 if time.monotonic()-origin > blocks*STEP + 1.0:
-                    raise TimeoutError('Atraso excessivo de aquisição')
-                yield inspect(raw, audio)
+                    error = TimeoutError('Atraso excessivo de aquisição')
+                    error.discarded_samples = BLOCK
+                    raise error
+                metrics = inspect(raw, audio)
+                if acquisition is not None:
+                    acquisition.received(proc.pid, audio)
+                yield metrics
         finally:
             if proc.poll() is None:
                 proc.terminate()

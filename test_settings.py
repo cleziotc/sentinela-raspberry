@@ -107,16 +107,18 @@ class Settings(unittest.TestCase):
 
     def test_discard_previous_frequency(self):
         calls=[]
-        def stream(p, audio):
+        def stream(p, audio, acquisition):
             calls.append(p['mhz'])
             if len(calls)>1:
                 raise KeyboardInterrupt()
             self.rf[0]['mhz']=98.1
             self.m.receivers(self.rf)
+            acquisition.interrupted(OSError("Fluxo I/Q interrompido"))
             yield {}  # Esta leitura pertence à frequência anterior.
         with patch.object(self.m,'usb_devices',return_value={self.rf[0]['port']: {}}), patch.object(radio,'stream',stream),self.assertRaises(KeyboardInterrupt):
             monitor.worker(self.m,0)
         self.assertEqual(calls,[88.3,98.1])
+        self.assertIsNone(self.m.channels[0].state()["acquisition"]["reason"])
         self.assertIsNone(self.m.channels[0].m)
 
     def test_rds(self):

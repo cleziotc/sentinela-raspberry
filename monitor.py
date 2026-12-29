@@ -236,6 +236,7 @@ class Channel:
         self.notify = notify
         self.generation = 0
         self.audio = radio.AudioFeed()
+        self.acquisition = radio.Acquisition(radio.FS, radio.BLOCK)
         self.rds = deque(maxlen=12)
         self.m = None
         self.at = None
@@ -462,7 +463,7 @@ class Channel:
 
     def state(self):
         return dict(m=self.m, at=self.at, error=self.error, active=self.active, below=self.below,
-                    carrier=self.carrier.current)
+                    carrier=self.carrier.current, acquisition=self.acquisition.snapshot())
 
 
 def station_keys(rows):
@@ -1302,6 +1303,7 @@ class Monitor:
                     c.generation += 1
                     c.audio.stop()
                     c.audio = radio.AudioFeed()
+                    c.acquisition = radio.Acquisition(radio.FS, radio.BLOCK)
                     changed.append(i+1)
                 elif p['window'] != c.p['window']:
                     c.rds.clear()
@@ -1545,6 +1547,7 @@ def worker(monitor, i):
     while True:
         with monitor.lock:
             preset, generation, audio = c.p, c.generation, c.audio
+            acquisition = c.acquisition
             if demo and preset['enabled']:
                 c.update(demo)
         if not preset['enabled'] or demo:
@@ -1554,7 +1557,7 @@ def worker(monitor, i):
         try:
             if port not in monitor.usb_devices():
                 raise OSError('Sem receptor na porta vinculada')
-            source = radio.stream(preset, audio)
+            source = radio.stream(preset, audio, acquisition)
             with contextlib.closing(source) as stream:
                 for m in stream:
                     with monitor.lock:
@@ -1565,6 +1568,7 @@ def worker(monitor, i):
             with monitor.lock:
                 if generation != c.generation:
                     continue
+                acquisition.interrupted(exc)
                 detail = f'Sem leitura do receptor na USB {port}'
                 if c.error != detail:
                     print(f'Canal {i+1} · {detail} · {exc!r}', flush=True)

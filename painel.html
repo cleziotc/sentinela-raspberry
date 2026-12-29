@@ -112,9 +112,10 @@ main nav a{padding:11px 0 12px}
 .ppm{font:600 13px ui-monospace,monospace;white-space:nowrap;border-radius:7px;border:1px solid #344c62;background:#0b1929;padding:6px 8px}
 .ppm[aria-expanded=true]{border-color:var(--color)}
 .freqPanel{padding:13px 14px;margin-top:12px;background:#0c1827;border:1px solid #2a4058;border-radius:11px}
-.freqPanel dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.freqPanel dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere;gap:12px;margin:12px 0}
 .freqPanel dt{color:var(--muted);font-size:12px}
 .freqPanel dd{margin:1px 0 0;font-size:14px;font-variant-numeric:tabular-nums;font-weight:650}
+.freqPanel .aqHead{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin:16px 0 8px;border-top:1px solid #293b50;padding-top:12px}
 .freqPanel small{display:block;border-top:1px solid #293b50;padding-top:9px}
 @media(max-width:510px),(min-width:821px) and (max-width:970px){.tuneValues{flex-direction:column-reverse;align-items:flex-end;gap:3px}.ppm{font-size:12px;padding:4px 6px}}
 .chart.paired{grid-column:1/-1;padding:13px 16px}
@@ -467,9 +468,13 @@ function ppmText(d){
 }
 function freqPanel(i){
  const fields=[['measured','Frequência estimada'],['delta','Desvio médio · 30 s'],['correction','Correção manual'],['scatter','Dispersão · 30 s'],['lowest','Mínimo · 24 h'],['highest','Máximo · 24 h'],['floor','Piso local estimado'],['quality','Confiança estimada']]
+ const acquisition=[['cpu','CPU do receptor'],['age','Último bloco'],['blocks','Blocos de 250 ms'],['gaps','Interrupções'],['discarded','Amostras descartadas'],['missing','Amostras ausentes (est.)'],['last','Última interrupção · Brasília'],['reason','Motivo registrado']]
  return `<div class="freqPanel" hidden id="freqPanel${i}">
  <b>Diagnóstico de frequência</b><dl>${fields.map(([k,title])=>`<div><dt>${title}</dt><dd id="df${k}${i}">—</dd></div>`).join('')}</dl>
  <small>Desvio da portadora recebida em relação à frequência nominal. Inclui efeitos do transmissor, da recepção e do receptor. As cores indicam magnitude, sem acionar alarmes. Até 2 ppm em verde, acima de 2 em amarelo e acima de 5 em vermelho.</small>
+ <div class="aqHead"><b>Aquisição USB</b><span id="dfstream${i}">—</span></div>
+ <dl>${acquisition.map(([k,title])=>`<div><dt>${title}</dt><dd id="df${k}${i}">—</dd></div>`).join('')}</dl>
+ <small>CPU em relação a um núcleo. Contadores desde o início da captura nesta sintonia. A estimativa cobre o tempo sem leitura até a retomada. Não some os descartes à estimativa.</small>
  </div>`
 }
 async function readRange(i){
@@ -494,7 +499,7 @@ function paintCarrier(c,i){
  const status={low:'RF baixa',weak:'Sinal insuficiente',unstable:'Sinal instável',stable:'Alta',moderate:'Moderada',waiting:'Coletando · '+(d?.seconds||0)+'/30 s'}[d?.status]||'Sem leitura'
  const text=ppmText(d)
  if(btn.textContent!==text)btn.textContent=text
- btn.title='Desvio estimado · '+status+' · Ver diagnóstico'
+ btn.title='Desvio estimado · '+status+' · Ver frequência e aquisição'
  btn.className='ppm '+(!valid?'muted':Math.abs(v)>5?'bad':Math.abs(v)>2?'warn':'ok')
  if($('freqPanel'+i).hidden)return
  const put=(k,t)=>{$('df'+k+i).textContent=t}
@@ -504,6 +509,16 @@ function paintCarrier(c,i){
  put('scatter',valid?fixedPt(d.spread,1)+' Hz':'—')
  put('correction',signPt(rows[i].ppm||0,0)+' ppm')
  put('floor',Number.isFinite(c.m?.floor)?fixedPt(c.m.floor,1)+' dBFS/1 kHz':'—')
+ const a=c.acquisition
+ const state=!connected?'Sem conexão':!a?'—':a.receiving?'Recebendo':a.gaps?'Interrompida':a.reason?'Sem leitura':'Aguardando'
+ put('stream',state)
+ $('dfstream'+i).className=!connected||!a?'muted':a.receiving?'ok':a.reason?'bad':'warn'
+ const live=connected&&a
+ put('cpu',live&&Number.isFinite(a.cpu)?fixedPt(a.cpu,1)+'%':'—')
+ put('age',live&&Number.isFinite(a.age)?fixedPt(a.age,2)+' s':'—')
+ for(const k of ['blocks','gaps','discarded','missing'])put(k,live&&Number.isFinite(a[k])?a[k].toLocaleString('pt-BR'):'—')
+ put('last',live&&a.last_gap?new Date(a.last_gap*1000).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—')
+ put('reason',live&&a.reason||'—')
  if(connected)readRange(i)
 }
 
@@ -515,7 +530,7 @@ function build(){
  $('cards').className='grid'+(n===1?' single':'')
  $('cards').innerHTML=rows.map((r,i)=>`<section class="card" ${r.enabled===false?'hidden':''} style="--color:${hues[(r.slot||i+1)-1]}">
  <div class="head"><div class="row"><span class="label">Canal 0${r.slot||i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
- <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><div class="tuneValues">${api?`<button type="button" class="ppm muted" id="ppm${i}" aria-controls="freqPanel${i}" aria-expanded="false" aria-label="Diagnóstico de frequência · ${escapeHTML(r.name)}">— ppm</button>`:''}<span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div></div>
+ <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><div class="tuneValues">${api?`<button type="button" class="ppm muted" id="ppm${i}" aria-controls="freqPanel${i}" aria-expanded="false" aria-label="Diagnóstico de frequência e aquisição · ${escapeHTML(r.name)}">— ppm</button>`:''}<span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div></div>
  ${api?freqPanel(i):''}
  ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
  ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `<div class="metric">

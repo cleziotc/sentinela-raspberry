@@ -66,3 +66,22 @@ Execute `python3 -m unittest test_timing -v` para simular as sequências com rel
 ### Troca de emissora na v0.1.7
 
 Execute `python3 -m unittest test_swap test_audit -v`. O teste usa um banco temporário e simula o Telegram. No aparelho de bancada, troque a emissora de um canal com alerta aberto e confira os vínculos propostos, a confirmação, a auditoria e o filtro **Fim do monitoramento**. Compare o relatório de 24 h com `/status` e `/falhas`. Verifique após reinício se os limites, filtros e destinos correspondem às escolhas salvas.
+
+## Ensaio de 24 horas com quatro receptores
+
+Em **Monitor**, toque em **ppm** ao lado da frequência de cada canal. O bloco **Aquisição USB** aparece mesmo enquanto a estimativa de frequência ainda está em formação.
+
+1. Confirme a emissora, a frequência e a porta dos quatro canais. Anote o horário inicial, a CPU global, a temperatura e a RAM.
+2. Anote os valores por canal no início e depois de 1, 6, 12 e 24 horas. Use o HDMI e a escuta pelo navegador durante parte do ensaio. Observe se a contagem de blocos cresce em torno de quatro por segundo.
+3. Exija 24 horas sem interrupções imprevistas, sem novos descartes, sem troca de emissora e sem reinícios. Verifique os registros de falha, inclusive se o contador reiniciar. Se houver falha, anote a hora e o canal para comparar com o diário do sistema.
+4. Em bancada separada, retire um receptor e recoloque-o na mesma porta. Os outros três devem continuar recebendo. O canal afetado deve contar uma interrupção, mesmo com várias tentativas de reconexão. Confira a normalização e a escuta da emissora original.
+
+### Interpretação
+
+- A CPU é uma estimativa relativa a um núcleo. Soma o processo de captura, a thread de análise e o tempo de decodificação de áudio do canal. Pode ultrapassar 100% com tarefas em paralelo. A CPU geral inclui outras tarefas e tem uma escala diferente. O primeiro valor leva cerca de dois segundos. Um traço indica leitura indisponível.
+- Cada bloco válido contém 256 mil pares I/Q em 250 ms. A idade é o intervalo desde o último bloco processado. Interrupções contam transições depois de a captura começar. Um receptor ausente na partida aparece sem leitura.
+- **Descartadas** contabiliza pares I/Q completos lidos em blocos incompletos rejeitados e nos blocos recusados por atraso excessivo. Os dois blocos normais de estabilização por abertura ficam de fora.
+- **Ausentes (est.)** usa o intervalo entre blocos válidos antes e depois da falha, descontando um bloco e multiplicando o tempo por 1.024.000 pares/s. Durante a interrupção a estimativa continua crescendo. Inclui a recuperação da captura e pode incluir amostras descartadas. Não some as colunas. O fluxo do RTL não traz uma sequência que permita medir toda perda no barramento USB.
+- A causa exibida descreve o sintoma observado pelo software. Para investigar cabos, alimentação ou temperatura, compare os horários com os demais diagnósticos.
+
+Os contadores residem em memória. Reiniciar o serviço ou alterar frequência, porta, ganho efetivo, correção em ppm ou ativação inicia outra sessão. Mudar apenas um limite de alarme preserva a sessão.

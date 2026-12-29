@@ -1,0 +1,18 @@
+# FM Sentinela Raspberry • Plano de versões
+
+O monitor de transmissão deve continuar operando com até quatro receptores independentes. O processamento de modulação usará a captura existente de cada porta. Um cliente de visualização lento não deve atrasar o caminho de alarmes.
+
+| Versão prevista | Entrega | Verificação principal |
+| --- | --- | --- |
+| 0.3.2 | Diagnóstico e separação das etapas de processamento | [Ensaio de 24 horas](docs/bancada.md#ensaio-de-24-horas-com-quatro-receptores) |
+| 0.4.0 | Medições de modulação | Sinais de referência e limites por emissora |
+| 0.4.1 | Visão geral e Multicanal | Comparação com o [layout V3](DESIGN.md) e escuta |
+| 0.5.0 | Espectro MPX e Cascata | Conferir frequências e marcações RDS e RDS2 |
+| 0.5.1 | Potência MPX em dBr | Janela completa e lacunas de aquisição |
+| 0.6.0 | Análise estéreo e deênfase | Testes L/R e 50/75 µs |
+| 0.7.0 e 0.7.1 | Decodificação RDS e depois RDS2 | Dados conhecidos e perda de sincronismo |
+| 0.8.0 e 0.8.1 | Alarmes, históricos e relatórios | Rastreabilidade por emissora |
+| 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
+| 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
+
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.3.2 ainda estão planejados.
