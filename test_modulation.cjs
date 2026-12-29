@@ -43,6 +43,11 @@ const multiData={live:true,read_only:true,can_listen:true,channels:['Classic Pan
 }))}
 const encoded=Buffer.from(Array.from({length:3201},(_,k)=>k===760?158:Math.round(50+20*Math.sin(k)))).toString('base64')
 const waterData={...data,lr:[-8.5,-10.6],power:7.5,cascade:{base:0,lines:[[1,encoded],[2,encoded]]}}
+const phaseRow={serial:41,locked:true,us:75,rho:.85,balance:-1.2,mono:-.4,peaks:[-5.8,-7,-6.2,-15.4],
+ scope:Buffer.from(Array.from({length:1920},(_,k)=>k%2?63*Math.sin(k/8)+24*Math.cos(k/9):14*Math.cos(k/9)+15*Math.sin(k/19))).toString('base64'),
+ wave:Buffer.from(Array.from({length:200},(_,k)=>(k%2?1:-1)*(12+12*Math.cos(k*.3)+26*Math.abs(Math.sin(k*3))))).toString('base64')}
+const stereoData={...data,spectrum:multiData.channels[0].spectrum,power:7.5,
+ stereo:{last:5000000,rows:Array.from({length:20},(_,i)=>({...phaseRow,id:(1+i)*250000,serial:i+22}))}}
 let posted
 const ctx={document:{getElementById:id=>nodes[id],createElement:()=>new Element()},console,
  window:{addEventListener:noop},history:{replaceState:noop},location:{hash:'#1'},Option:class{},Path2D:canvas?.Path2D||class{},
@@ -199,6 +204,40 @@ async function test(){
  assert.equal(nodes.freeze['aria-pressed'],'false')
  assert.equal(nodes.spectStatus.textContent,'Sem leitura')
  assert.doesNotMatch(nodes.probe.textContent,/−40,0/)
+ const sc={...ctx,atob,location:{hash:'#estereo-1'},fetch:async url=>{
+  assert.equal(url,'/api/modulation?slot=1&stereo=0')
+  return {ok:true,json:async()=>stereoData}
+ }}
+ vm.runInNewContext(code,sc)
+ await turn()
+ assert.equal(nodes.stereoView.hidden,false)
+ assert.equal(nodes.analyzer.hidden,true)
+ assert.equal(nodes.cards.hidden,true)
+ assert.equal(nodes.play0.disabled,false)
+ assert.match(nodes.phase['aria-label'],/Correlação \+0,85/)
+ assert.match(nodes.waves['aria-label'],/1,2 dB L.*−0,4 dB/)
+ assert.match(nodes.stereoSubs['aria-label'],/RDS2.*71,25/)
+ assert.match(nodes.stereoPlot['aria-label'],/Espectro MPX/)
+ if(canvas){
+  const out=canvas.createCanvas(1848,860),g=out.getContext('2d')
+  g.fillStyle='#080e18';g.fillRect(0,0,1848,860)
+  for(const [id,x,y] of [['phase',0,0],['waves',823,0],['stereoPlot',823,403],['stereoSubs',823,786]])
+   g.drawImage(images[id],x,y)
+  fs.writeFileSync(process.env.FM_TEST_CANVAS+'.stereo.png',out.toBuffer('image/png'))
+ }
+ nodes.seePhase.onclick()
+ assert.match(nodes.stereoPlot['aria-label'],/60 segundos/)
+ assert.equal(nodes.seeMPX['aria-pressed'],'false')
+ vm.runInNewContext("player={ctx:{currentTime:10},i:0,side:true,shown:block};followSound(0,[-9,-28,72,-55],block,0);player=null",sc)
+ assert.equal(vm.runInNewContext('shownStereo.serial',sc),41)
+ sc.show({...stereoData,stereo:{last:5250000,rows:[{id:5250000,serial:42,locked:false}]}})
+ assert.match(nodes.phase['aria-label'],/Sem sincronismo/)
+ assert.doesNotMatch(nodes.phase['aria-label'],/0,85/)
+ sc.show({...stereoData,stereo:null,slot:4,signal:null,current:{quality:'Sem leitura'},spectrum:null})
+ assert.equal(nodes.play0.disabled,true)
+ assert.equal(vm.runInNewContext('stereoRows.length',sc),0)
+ assert.match(nodes.phase['aria-label'],/Sem leitura/)
+ console.log('Estéreo OK · fase, balanço, soma mono, histórico e perda de sincronismo')
  console.log('Cascata OK · cursor, zoom, média linear, pico, congelamento e troca de emissora')
  console.log('Multicanal OK · falha isolada, escuta, tela estreita e escopo')
  console.log('Modulação OK · gráfico, VUs, ajustes, troca de canal e falta de sinal')
@@ -232,12 +271,18 @@ function browserCheck(){
    'document.body.dataset.ready=String(!el("analyzer").hidden&&!el("play0").disabled&&el("probe").textContent.includes("−21,0 dB")&&'+
    'el("spectStatus").textContent.includes("Congelado")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
   fs.writeFileSync(dir+'/water.html',doc.replace(mock,()=>checkWater))
-  for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water']){
-   const url='file://'+(multi==='water'?dir+'/water.html#cascata-1':multi?dir+'/multi.html#multicanal':file)
+  const checkPhase='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(stereoData)+')});'+
+   'setTimeout(()=>{const el=id=>document.getElementById(id);el("seePhase").click();'+
+   'document.body.dataset.ready=String(!el("stereoView").hidden&&!el("play0").disabled&&el("phase").getAttribute("aria-label").includes("+0,85")&&'+
+   'el("stereoPlot").getAttribute("aria-label").includes("60 segundos")&&document.documentElement.scrollWidth<=innerWidth+1&&'+
+   '(innerWidth<1800||el("stereoSubs").getBoundingClientRect().bottom<=1080))},350)</script>'
+  fs.writeFileSync(dir+'/stereo.html',doc.replace(mock,()=>checkPhase))
+  for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water','stereo']){
+   const url='file://'+(multi==='stereo'?dir+'/stereo.html#estereo-1':multi==='water'?dir+'/water.html#cascata-1':multi?dir+'/multi.html#multicanal':file)
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=800','--dump-dom',url],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']})
    assert(out.includes('data-ready="true"'),url+' '+size+' '+out.match(/<body[^>]*>/)?.[0])
-   console.log('Chrome OK · '+(multi==='water'?'Cascata':multi?'Multicanal':'Modulação')+' · '+size)
+   console.log('Chrome OK · '+(multi==='stereo'?'Estéreo':multi==='water'?'Cascata':multi?'Multicanal':'Modulação')+' · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

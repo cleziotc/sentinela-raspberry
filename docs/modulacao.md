@@ -2,6 +2,18 @@
 
 Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
 
+## Análise estéreo
+
+Abra **Modulação → Estéreo** e selecione a emissora. O analisador usa o áudio decodificado com a deênfase configurada de 50 ou 75 µs. Funciona sem iniciar a escuta. Durante a reprodução, alterne entre **Mono** e **Estéreo** para comparar o som. A seleção e o volume do navegador não alteram os cálculos.
+
+- **Imagem estéreo** mostra a soma na vertical e a diferença na horizontal. Um sinal igual nos dois canais desenha uma linha vertical. Um canal isolado produz uma diagonal. Canais iguais com polaridade oposta produzem uma linha horizontal.
+- **Correlação de fase** compara os canais a cada 250 ms pela soma dos produtos L × R dividida pela raiz do produto das energias de L e R. Valores próximos de +1 indicam sinais semelhantes. Valores negativos persistentes merecem uma escuta em mono. Uma passagem breve abaixo de zero pode fazer parte da programação.
+- **Forma de onda** mostra o mínimo e o máximo de cada trecho de 5 ms nos últimos 5 segundos. Os VUs L e R e as leituras (L+R)/2 e (L−R)/2 mostram picos em dBFS. O **Balanço** mostra a diferença de nível RMS em dB e indica o lado mais forte.
+- **Soma mono** compara a potência de (L+R)/2 com a média das potências de L e R, em dB. Canais iguais resultam em 0 dB. Canais sem correlação dão cerca de −3 dB. A leitura fica vermelha abaixo de −6 dB para chamar atenção para um possível cancelamento. Esse destaque visual não gera alerta.
+- **Correlação · 60 s** alterna com **Espectro MPX**. O navegador acumula o histórico enquanto a tela está aberta. A troca de emissora reinicia a janela. O rodapé mantém as injeções estimadas de piloto, RDS e RDS2.
+
+As medições usam todas as amostras do bloco. Apenas os desenhos usam dados reduzidos. Sem sincronismo estéreo durante todo o bloco, as leituras estéreo ficam indisponíveis. Se um dos canais ficar abaixo de −60 dBFS RMS, o painel omite a correlação e o balanço. Se a potência média cair abaixo desse patamar, também omite a soma mono. Um traço indica leitura indisponível.
+
 ## Espectro e cascata
 
 Na tela **Modulação**, escolha a emissora e abra **Cascata**. O endereço direto do canal 1 é `/modulacao#cascata-1`. Os botões e a lista de emissoras respeitam as permissões da conta. O nome da estação, os ajustes, a escuta e a seleção de canal continuam no topo.

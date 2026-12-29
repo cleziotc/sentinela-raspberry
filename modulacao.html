@@ -159,6 +159,24 @@ dialog footer{justify-content:flex-end}
  .spectHead label{flex-basis:100%}#probe{font-size:13px}#tune{width:38vw}
  #content .toolbar{gap:6px}#content .multiLink,#content .toolbar button{padding:.55em .65em}
 }
+#stereoView{display:grid;grid-template-columns:minmax(0,803fr) minmax(0,1025fr);gap:1vw}
+#stereoDetails{display:grid;align-content:start;gap:1vw;min-width:0}
+#stereoChart{position:relative}
+#stereoChart div{position:absolute;top:5%;right:2.5%;display:flex;background:#0b1625;padding:3px;gap:3px;border-radius:.68em;border:1px solid var(--edge)}
+#stereoChart button{font-size:clamp(12px,.88vw,21px);color:var(--fg);border:1px solid transparent;background:transparent;white-space:nowrap;padding:.4em .75em}
+#stereoChart button[aria-pressed=true]{color:var(--mint);background:#163339;border-color:#315957}
+#list{flex-basis:38%}
+@media(max-width:1450px){#list{flex-basis:34%}}
+@media(max-width:1320px){#list{flex-basis:100%}}
+@media(max-width:1050px){
+ #stereoView{grid-template-columns:100%;gap:12px;justify-items:center}
+ #phase{max-width:690px}#stereoDetails{width:100%;gap:12px}
+}
+@media(max-width:650px){
+ #stereoChart{display:flex;flex-direction:column-reverse;gap:7px}
+ #stereoChart div{position:static;align-self:center}
+ #multi .views{flex-wrap:wrap;justify-content:center}
+}
 </style>
 </head>
 <body>
@@ -173,7 +191,7 @@ dialog footer{justify-content:flex-end}
  <div class="toolbar">
   <h1 id="multiTitle"></h1><span id="online"></span>
   <div id="multiAudio"></div>
-  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a><a href="#cascata">Cascata</a></div>
+  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a><a href="#cascata">Cascata</a><a href="#estereo">Estéreo</a></div>
  </div>
  <div id="multiGrid"></div>
 </section>
@@ -184,9 +202,24 @@ dialog footer{justify-content:flex-end}
 <button id="settings" title="Ajustes de modulação"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 6H21M3 18H21M3 12H21M8 3V9M15 9V15M11 15V21"/></svg><span id="limitText"></span></button>
 <a class="multiLink" href="#multicanal"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg>Multicanal</a>
 <a class="multiLink" id="cascadeLink" href="#cascata"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span id="cascadeLabel">Cascata</span></a>
+<a class="multiLink" id="stereoLink" href="#estereo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="12" r="7"/><circle cx="16" cy="12" r="7"/></svg><span id="stereoLabel">Estéreo</span></a>
 <div id="list" aria-label="Canais"></div>
 </div>
 <div id="volume"></div>
+<section id="stereoView" hidden>
+ <canvas id="phase" width="803" height="860" role="img" title="Vertical para sinais em fase e horizontal para oposição. Os VUs indicam picos de L e R antes do volume."></canvas>
+ <div id="stereoDetails">
+  <canvas id="waves" width="1025" height="383" role="img" title="Picos de soma e diferença normalizadas por 2. Balanço RMS entre os canais e variação de potência ao somar em mono."></canvas>
+  <div id="stereoChart">
+   <canvas id="stereoPlot" width="1025" height="363" role="img"></canvas>
+   <div role="group" aria-label="Gráfico da análise estéreo">
+    <button id="seeMPX" aria-pressed="true">Espectro MPX</button>
+    <button id="seePhase" aria-pressed="false">Correlação · 60 s</button>
+   </div>
+  </div>
+  <canvas id="stereoSubs" width="1025" height="74" role="img" title="Injeções estimadas de piloto, RDS e RDS2"></canvas>
+ </div>
+</section>
 <section id="analyzer" hidden>
  <div id="spectrumBox">
   <div class="spectHead">
@@ -517,7 +550,7 @@ function confidence({acquisition:a,current,signal,carrier,live}){
 }
 const api=(...args)=>(globalThis.fmFetch||fetch)(...args)
 let selected=null,signature='',pending=null,timer,request
-let slot=Number(location.hash.replace(/^#(cascata-?)?/,'').split('-')[0])||0
+let slot=Number(location.hash.replace(/^#((?:cascata|estereo)-?)?/,'').split('-')[0])||0
 let openSettings=location.hash==='#'+slot+'-ajustes'
 let visual={last:0,queue:[]},visibleSeries=null
 function cancelFrames(){
@@ -537,6 +570,14 @@ function drawInstant(sample,owner,now){
 }
 function followSound(i,sample,block,j){
  if(!selected)return
+ if(stereoPage){
+  if(player.rendered!==block){
+   player.rendered=block
+   player.reading={at:outputTime(player.ctx)}
+   playStereo(block)
+  }
+  return
+ }
  if(multi){
   const row=selected.channels[i]
   if(!valid(row?.current.total))return
@@ -872,12 +913,208 @@ function showSpectrum(data){
   verticalMeters(data.current,data.lr,data.settings,data.power)
 }
 
+// O áudio continua no servidor. A aba mantém só traços, envelopes e indicadores.
+let stereoPage=location.hash.startsWith('#estereo'),phaseHistory=false
+let stereoRows=[],stereoLast=0,shownStereo=null
+const stereoDB=[-48,-36,-24,-18,-12,-9,-6,-3,0]
+function stereoBar(x,v,rightSide){
+ const bottom=609,h=437
+ center(rightSide?'R':'L',x+26,133,23,white,1)
+ stereoDB.forEach((d,k)=>txt(d,x+(rightSide?-13:65),bottom-h*k/8,17,dim,2,rightSide?'right':'left'))
+ for(let k=0;k<60;k++){
+  const u=k*8/60,b=Math.floor(u)
+  const db=stereoDB[b]+(u-b)*(stereoDB[b+1]-stereoDB[b])
+  const color=db>=-3?coral:db>=-12?gold:mint
+  rect(x,bottom-h*(k+1)/60,52,h/60-2,valid(v)&&v>db?color:color+'24',1)
+ }
+ center(value(v),x+26,648,23,v>0?coral:white,2)
+}
+function phaseMeter(r,reason){
+ const status=!r?reason:!r.locked?'Sem sincronismo':valid(r.rho)?'Estéreo':'Nível insuficiente'
+ const L=r?.peaks?.[0],R=r?.peaks?.[1],rho=r?.rho
+ const score=value(rho,'',true,2),color=!valid(rho)?dim:rho<0?coral:mint
+ start('phase',[status,'L '+value(L,' dBFS'),'R '+value(R,' dBFS'),'Correlação '+score].join(' · '))
+ title(26,42,'radio','Imagem estéreo')
+ tag(524,42,250,39,status,r?.locked&&valid(rho)?mint:gold,18,true)
+ line(26,83,777,83)
+ const x=402,y=391,radius=216
+ circ(x,y,radius,'#081421','#344a5f',1.5)
+ for(let k=1;k<=3;k++)circ(x,y,k*radius/4,'','#21364a')
+ for(let k=0;k<8;k++)line(x,y,x+radius*cos(k*pi/4),y+radius*sin(k*pi/4),'#324961',1.5,[5,5])
+ for(let k=0;k<72;k++){
+  const a=tau*k/72
+  line(x+210*cos(a),y+210*sin(a),x+216*cos(a),y+216*sin(a),k%3?'#293f52':'#688399',1.6)
+ }
+ for(const [s,k] of [['L',5],['R',7],['M',6],['S',0]])
+  center(s,x+241*cos(k*pi/4),y+241*sin(k*pi/4),19,fg,1)
+ if(r?.scope){
+  c.save()
+  c.globalCompositeOperation='lighter'
+  c.lineWidth=1.45
+  for(let i=0;i<20;i++){
+   c.beginPath()
+   for(let j=0;j<48;j++){
+    const k=2*(i*48+j),a=x-radius*r.scope[k]/127,b=y-radius*r.scope[k+1]/127
+    if(j)c.lineTo(a,b);else c.moveTo(a,b)
+   }
+   c.strokeStyle=i<16?'#28c69e52':'#45f4bbac';c.stroke()
+  }
+  c.restore()
+ }else center('Aguardando estéreo',x,y,21,fg,1)
+ stereoBar(33,L,false);stereoBar(718,R,true)
+ center('dBFS',x,648,18,dim,2)
+ line(26,695,777,695)
+ txt('Correlação de fase',32,735,22,fg,1)
+ right(score,770,735,30,color,2)
+ rect(40,776,723,10,grad(40,0,763,0,coral,gold,'#7a9eb9','#53c8c9',mint),5)
+ if(valid(rho))circ(40+723*(1+rho)/2,781,11,white,'#10222c',3)
+ for(let j=0;j<3;j++)center(['−1','0','+1'][j],40+723*j/2,817,18,fg,2)
+}
+function stereoWave(r,history){
+ const b=r?.balance
+ const balance=valid(b)?abs(b)<.1?'Centro':value(abs(b),' dB')+(b<0?' L':' R'):'—'
+ const mono=r?.mono<=-120?'≤ −120 dB':value(r?.mono,' dB')
+ const labels=['(L+R)/2','(L−R)/2','Balanço','Soma mono']
+ const readings=[value(r?.peaks?.[2],' dBFS'),value(r?.peaks?.[3],' dBFS'),balance,mono]
+ start('waves','Forma de onda · 5 s · '+labels.map((v,i)=>v+' '+readings[i]).join(' · '))
+ title(26,40,'pulse','Forma de onda');right('Últimos 5 s',996,40,19,fg)
+ const w=919,x=69
+ for(let j=0;j<2;j++){
+  const y=111+91*j,col=j?blue:mint
+  txt(j?'R':'L',24,y,21,col,1)
+  rect(x,y-40,w,80,'#081421',6)
+  line(x,y,x+w,y,edge)
+  for(let k=0;k<=5;k++)line(x+w*k/5,y-40,x+w*k/5,y+40,grid)
+  c.beginPath()
+  for(const [age,row] of history){
+   if(age>=5||!row.wave)continue
+   for(let i=0;i<50;i++){
+    const at=x+w*(1-(age+(50-i)/200)/5),k=i*4+j*2
+    if(at<x)continue
+    c.moveTo(at,y-clamp(row.wave[k]/63,-1,1)*39+.5)
+    c.lineTo(at,y-clamp(row.wave[k+1]/63,-1,1)*39-.5)
+   }
+  }
+  c.strokeStyle=col;c.lineWidth=1.25;c.stroke()
+ }
+ for(let j=0;j<=5;j++)txt(j===5?'Agora':(j-5)+' s',x+w*j/5,264,17,dim,2,j===5?'right':j?'center':'left')
+ line(26,287,999,287)
+ labels.forEach((s,j)=>{
+  const mid=128+256*j
+  if(j)line(mid-128,301,mid-128,366)
+  center(s,mid,312,19,fg,1)
+  center(readings[j],mid,348,24,[mint,blue,white,r?.mono<-6?coral:mint][j],1)
+ })
+}
+function stereoHistory(history,points){
+ const x=76,w=889,y=99,h=205
+ start('stereoPlot',phaseHistory?'Correlação de fase nos últimos 60 segundos':'Espectro MPX de 0 a 80 kHz · piloto, RDS e RDS2')
+ title(26,42,'chart',phaseHistory?'Histórico de correlação':'Espectro MPX')
+ rect(x,y,w,h,'#091421',6)
+ if(phaseHistory){
+  rect(x,y+h/2,w,h/2,coral+'09')
+  for(let k=0;k<=4;k++){
+   const v=y+k*h/4,u=1-k/2
+   line(x,v,x+w,v,k===2?gold+'aa':grid,1.2,[5,5])
+   right(value(u,'',true,k%2?1:0),x-12,v,17,fg,2)
+  }
+  for(let k=0;k<=6;k++){
+   line(x+w*k/6,y,x+w*k/6,y+h,grid)
+   center(k===6?'Agora':(k*10-60)+' s',x+w*k/6,334,17,dim,2)
+  }
+  trace(history,row=>row[1].rho,x,y,w,h,-1,1,mint,false)
+  const last=history.at(-1)?.[1].rho
+  if(valid(last))dot(x+w,y+h*(1-last)/2,last<0?coral:mint)
+  if(!history.some(row=>valid(row[1].rho)))center('Aguardando correlação válida',512,190,20,fg,1)
+  return
+ }
+ const X=v=>x+w*v/80,Y=v=>y-h*clamp(v,-90,0)/90
+ for(let n=0;n<=80;n+=10){
+  line(X(n),y,X(n),y+h,grid)
+  center(n,X(n),333,17,dim,2)
+ }
+ right('kHz',1016,333,16,dim,2)
+ for(let v=0;v>=-90;v-=15){line(x,Y(v),x+w,Y(v),grid,1,[4,5]);right(v,x-14,Y(v),16,dim,2)}
+ txt('dB',27,79,16,dim,2)
+ for(const [hz,s,col] of [[7.5,'L+R',mint],[19,'19 kHz',gold],[38,'L−R',hues[3]],[57,'RDS',pink],[71.25,'RDS2',aqua]]){
+  center(s,X(hz),y+18,17,col,1)
+  if(hz===19||hz===57)line(X(hz),y+32,X(hz),y+h,col+'89',1,[4,4])
+ }
+ for(const k of [66.5,71.25,76]){
+  center(String(k).replace('.',','),X(k),y+42,15,aqua,2)
+  line(X(k),y+58,X(k),y+h,aqua+'89',1,[4,4])
+ }
+ if(!points){center('Sem medição',512,215,20,fg,1);return}
+ const bands=c.createLinearGradient(x,0,x+w,0)
+ for(const [k,color] of [[0,mint],[16,mint],[18,gold],[21,gold],[23,hues[3]],[53,hues[3]],[55,pink],[60,pink],[64,aqua],[80,aqua]])bands.addColorStop(k/80,color)
+ c.beginPath()
+ points.forEach((v,i)=>i?c.lineTo(X(i/5),Y(v)):c.moveTo(x,Y(v)))
+ c.strokeStyle=bands;c.lineWidth=1.8;c.stroke()
+ c.lineTo(x+w,y+h);c.lineTo(x,y+h);c.closePath()
+ c.save();c.globalAlpha=.14;c.fillStyle=bands;c.fill();c.restore()
+}
+function stereoStrip(injection=[]){
+ const labels=['Piloto','RDS','66,5','71,25','76']
+ start('stereoSubs','Injeções · Piloto, RDS e RDS2 · '+labels.map((s,i)=>s+' '+value(injection[i],'%')).join(' · '))
+ for(const [i,x] of [24,207,485,670,858].entries()){
+  txt(labels[i],x,37,20,fg,1)
+  right(value(injection[i],'%'),x+(i===0?157:140),37,23,i===0?gold:i===1?pink:aqua,1)
+ }
+ line(370,17,370,57);txt('RDS2',389,37,21,aqua,1)
+}
+function paintStereo(row,subs){
+ if(!stereoPage||!selected)return
+ shownStereo=row
+ const history=row?stereoRows.filter(a=>a.id<=row.id).map(a=>[(row.id-a.id)/1e6,a]).filter(([age])=>age<60):[]
+ phaseMeter(row,selected.spectrum?'Aguardando estéreo':selected.current.quality)
+ stereoWave(row,history)
+ stereoHistory(history,selected.spectrum)
+ stereoStrip(subs||selected.current.injection)
+}
+function playStereo(block){
+ const row=stereoRows.findLast(r=>r.serial===block.serial)
+ if(!row)return
+ const sub=block.injection.map(v=>valid(v)?v*(1+selected.settings.trim/100):null)
+ paintStereo(row,sub)
+}
+function showStereo(data){
+ const packet=data.stereo
+ if(!packet){
+  clearStereo()
+  paintStereo(null)
+  return
+ }
+ const decode=s=>Int8Array.from(atob(s),ch=>ch.charCodeAt(0))
+ for(const row of packet.rows){
+  if(row.id<=stereoLast)continue
+  stereoRows.push(row.locked?{...row,wave:decode(row.wave),scope:decode(row.scope)}:row)
+  stereoLast=row.id
+ }
+ if(stereoLast!==packet.last){clearStereo();paintStereo(null);return}
+ stereoRows=stereoRows.slice(-240)
+ if(player?.side&&player.shown&&player.rendered){
+  playStereo(player.rendered)
+ }else paintStereo(stereoRows.at(-1))
+}
+function clearStereo(){
+ stereoRows=[];stereoLast=0;shownStereo=null
+}
+function chooseStereoPlot(history){
+ phaseHistory=history
+ $('seeMPX').setAttribute('aria-pressed',String(!history))
+ $('seePhase').setAttribute('aria-pressed',String(history))
+ paintStereo(shownStereo)
+}
+$('seePhase').onclick=()=>chooseStereoPlot(true)
+$('seeMPX').onclick=()=>chooseStereoPlot(false)
+
 let multi=location.hash==='#multicanal'
 window.addEventListener('hashchange',()=>{
  reset()
  multi=location.hash==='#multicanal'
  cascade=location.hash.startsWith('#cascata')
- slot=Number(location.hash.replace(/^#(cascata-?)?/,'').split('-')[0])||0
+ stereoPage=location.hash.startsWith('#estereo')
+ slot=Number(location.hash.replace(/^#((?:cascata|estereo)-?)?/,'').split('-')[0])||0
  openSettings=location.hash==='#'+slot+'-ajustes'
  refresh()
 })
@@ -1020,8 +1257,8 @@ function showMulti(data){
 
 function reset(){
  stopListening()
- clearSpectrum()
- $('analyzer').hidden=true
+ clearSpectrum();clearStereo()
+ $('analyzer').hidden=$('stereoView').hidden=true
  cancelFrames();visibleSeries=null
  $('multi').hidden=true
  for(const id of ['multiGrid','multiAudio','listen','volume'])$(id).replaceChildren()
@@ -1034,7 +1271,7 @@ function change(number){
  if(number===slot)return
  reset()
  slot=number
- history.replaceState(null,'',(cascade?'#cascata-':'#')+number)
+ history.replaceState(null,'',(cascade?'#cascata-':stereoPage?'#estereo-':'#')+number)
  refresh()
 }
 function show(data){
@@ -1051,7 +1288,7 @@ function show(data){
   return
  }
  const item=data.stations.find(s=>s.slot===data.slot)
- const key=JSON.stringify([data.stations,data.slot,data.identity,cascade&&data.settings.us,cascade&&data.settings.trim])
+ const key=JSON.stringify([data.stations,data.slot,data.identity,(cascade||stereoPage)&&data.settings.us,(cascade||stereoPage)&&data.settings.trim])
  if(key!==signature){
   reset()
   slot=data.slot
@@ -1084,8 +1321,11 @@ function show(data){
  $('content').hidden=false
  $('cascadeLink').href=(cascade?'#':'#cascata-')+slot
  $('cascadeLabel').textContent=cascade?'Visão geral':'Cascata'
+ $('stereoLink').href=(stereoPage?'#':'#estereo-')+slot
+ $('stereoLabel').textContent=stereoPage?'Visão geral':'Estéreo'
  $('analyzer').hidden=!cascade
- $('cards').hidden=cascade
+ $('stereoView').hidden=!stereoPage
+ $('cards').hidden=cascade||stereoPage
  $('notice').hidden=true
  $('deemph').hidden=false
  $('deemph').textContent='Deênfase  ·  '+data.settings.us+' µs'
@@ -1094,7 +1334,8 @@ function show(data){
  canListen=data.can_listen&&item.enabled
  $('play0').disabled=!canListen||!data.signal
  if($('play0').disabled)stopListening('Escuta interrompida.')
- if(cascade)showSpectrum(data)
+ if(stereoPage)showStereo(data)
+ else if(cascade)showSpectrum(data)
  else draw(data)
  if(openSettings){
   openSettings=false
@@ -1108,7 +1349,7 @@ async function refresh(){
  const controller=request=new AbortController()
  const timeout=setTimeout(()=>controller.abort(),4000)
  try{
-  const suffix=cascade?'&after='+(water.at(-1)?.id||0):''
+  const suffix=stereoPage?'&stereo='+stereoLast:cascade?'&after='+(water.at(-1)?.id||0):''
   const r=await api('/api/modulation?slot='+(multi?'multi':slot)+suffix,{cache:'no-store',signal:controller.signal})
   if(!r.ok)throw Error()
   const data=await r.json()

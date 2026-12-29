@@ -1,10 +1,12 @@
 # FM Sentinela Raspberry
 
-Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.5.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
+Monitor de transmissão FM para **Raspberry Pi 5 de 4 GB**, com Raspberry Pi OS Lite de 64 bits, Ethernet e microSD de 32 GB. Versão de bancada **v0.6.0**. A captura com quatro rádios, a alimentação e a estabilidade contínua ainda precisam de validação no equipamento físico.
 
 Cada emissora usa um RTL-SDR dedicado em uma porta USB exclusiva. Os quatro canais começam desligados. A configuração, os dados e o mecanismo de atualização desta instalação são independentes do Sentinela para BTV.
 
-**Novo na v0.5.0** — [Modulação → Cascata](docs/modulacao.md#espectro-e-cascata) mostra o espectro MPX de 0 a 80 kHz e os últimos 30 segundos de cada canal. Use cursor, zoom, média, pico e congelamento para examinar o sinal. Os VUs de L/R e de desvio positivo e negativo ficam ao lado da cascata.
+**Novo na v0.6.0** — [Modulação → Estéreo](docs/modulacao.md#análise-estéreo) mostra o goniômetro, os picos L/R, as formas de onda e a compatibilidade mono por emissora. Alterne entre o espectro MPX e o histórico de correlação de 60 segundos.
+
+[Modulação → Cascata](docs/modulacao.md#espectro-e-cascata) mostra o espectro MPX de 0 a 80 kHz e os últimos 30 segundos de cada canal. Use cursor, zoom, média, pico e congelamento para examinar o sinal. Os VUs de L/R e de desvio positivo e negativo ficam ao lado da cascata.
 
 Em [Modulação → Multicanal](docs/modulacao.md#multicanal), compare até quatro emissoras autorizadas em uma grade. Cada cartão mostra o espectro MPX, potência, modulação, áudio L+R, RF e injeções. Clique em **Ouvir** para acompanhar um canal ou no nome da emissora para abrir os detalhes.
 
@@ -52,7 +54,7 @@ Em **Configurações → Gravações de ocorrências**, o administrador pode hab
 ```bash
 sudo apt update
 sudo apt install -y git ca-certificates
-git clone --depth 1 --branch v0.5.0 https://github.com/cleziotc/sentinela-raspberry.git
+git clone --depth 1 --branch v0.6.0 https://github.com/cleziotc/sentinela-raspberry.git
 cd sentinela-raspberry
 sudo bash scripts/install.sh eth0
 sudo systemctl is-active monitor-rf.service

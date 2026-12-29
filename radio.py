@@ -1,5 +1,6 @@
 """Uma cadeia de recepção contínua por dongle, em blocos de 250 ms."""
 from collections import deque
+import base64
 import math
 from pathlib import Path
 import sys
@@ -355,6 +356,36 @@ def stereo_peaks(framed):
     return [round(20*math.log10(max(float(abs(x).max()),1e-5)),1) for x in (mid+side,mid-side)]
 
 
+def stereo_analysis(framed):
+    """Resumo do PCM anterior ao volume e à seleção de escuta. Janela de 250 ms."""
+    _,mask,serial = FRAME.unpack_from(framed)[:3]
+    if mask!=1023:
+        return dict(serial=serial,locked=False)
+    mid,side = np.frombuffer(framed,'<i2',offset=FRAME.size).astype('f').reshape(2,-1)/32768
+    left,right = mid+side,mid-side
+    # As potências usam todas as amostras. O desenho é reduzido só depois.
+    l2,r2 = (float(np.mean(x*x)) for x in (left,right))
+    loud = min(l2,r2)>=1e-6
+    rho = float(np.mean(left*right))/math.sqrt(l2*r2) if loud else None
+    total = (l2+r2)/2
+    mono = min(1,float(np.mean(mid*mid))/total) if total>=1e-6 else None
+    peak = [db(float(abs(x).max())**2) for x in (left,right,mid,side)]
+    # Extremos reais de cada trecho de 5 ms. Cada ponto contém Lmin,Lmax,Rmin,Rmax.
+    wave = np.stack([left,right]).reshape(2,50,160)
+    limits = np.stack([wave.min(axis=2),wave.max(axis=2)],axis=-1).transpose(1,0,2)
+    # Vinte traços curtos com deslocamento alternado para evitar batimento visual.
+    pos = np.arange(20)*400
+    pos += (pos//400*137)%352
+    points = np.stack([side,mid],axis=1)[pos[:,None]+np.arange(48)]
+    def encode(x,scale):
+        return base64.b64encode(np.rint(x*scale).clip(-127,127).astype('i1').tobytes()).decode('ascii')
+    return dict(serial=serial,locked=True,peaks=peak,
+                rho=round(max(-1,min(1,rho)),4) if loud else None,
+                balance=db(r2/l2) if loud else None,
+                mono=db(mono) if mono is not None else None,
+                wave=encode(limits,63),scope=encode(points,127))
+
+
 class AudioFeed:
     """Um único filtro por sintonia, sob demanda. A captura nunca espera a rede."""
     def __init__(self):
@@ -368,7 +399,19 @@ class AudioFeed:
         self.cpu_seconds = 0.0
         self.recorder = None
         self.meter_until = 0
+        self.stereo_until = 0
+        self.stereo_rows = deque(maxlen=12)
         self.lr = None
+
+    def request_stereo(self, after):
+        # Uma janela curta cobre atrasos da rede e mantém a captura independente dos clientes.
+        with self.lock:
+            now = time.monotonic()
+            self.stereo_until = self.meter_until = now+1.5
+            rows = [r for r in self.stereo_rows if r['us']==self.us and now-r['id']/1e6<3]
+            if not rows or now-rows[-1]['id']/1e6>.6:
+                return None
+            return dict(last=rows[-1]['id'],rows=[r for r in rows if r['id']>after])
 
     def request_levels(self):
         # Aproveitar o decodificador compartilhado, sem abrir uma conexão de escuta.
@@ -416,6 +459,7 @@ class AudioFeed:
                 return
 
     def _stop(self):
+        self.stereo_rows.clear()
         self.lr = None
         if self.source is not None:
             self._end(self.source)
@@ -477,11 +521,26 @@ class AudioFeed:
                             *(x for a,r,_,_ in readings['fast'] for x in (a,r,math.nan,math.nan)),*([-1.]*5))+packet+bytes(16000)
                 else:
                     stereo = None
+                analysis = None
+                if framed and time.monotonic()<self.stereo_until:
+                    try:
+                        analysis = stereo_analysis(framed)
+                        analysis.update(id=time.monotonic_ns()//1000,us=us)
+                    except Exception as exc:
+                        # A escuta, as gravações e os alertas independem deste instrumento.
+                        print('Análise estéreo indisponível ·',type(exc).__name__,flush=True)
                 levels = stereo_peaks(framed) if framed and time.monotonic()<self.meter_until else None
                 elapsed = time.thread_time() - begin
                 with self.lock:
                     if source is not self.source:
                         return
+                    if analysis is not None:
+                        if self.stereo_rows and (self.stereo_rows[-1]['us']!=us or
+                                analysis['id']-self.stereo_rows[-1]['id']>600000):
+                            self.stereo_rows.clear()
+                        self.stereo_rows.append(analysis)
+                    else:
+                        self.stereo_rows.clear()
                     self.lr = (time.monotonic(),us,levels) if levels else None
                     self.cpu_seconds += elapsed
                     if ring and ring is self.recorder:

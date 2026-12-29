@@ -30,6 +30,7 @@ except BrokenPipeError:
     counts=[0]*4
     def run(c):
         listener=c.audio.subscribe(sync=True)
+        c.audio.request_stereo(0)
         g=radio.stream(c.p,c.audio,c.acquisition)
         try:
             for i in range(41):
@@ -42,6 +43,7 @@ except BrokenPipeError:
                     assert len(grid['channels'][c.slot-1]['spectrum'])==401
                     assert len(json.dumps(grid,allow_nan=False))<15000
                 packet=listener.get(timeout=2)
+                assert c.audio.request_stereo(i)["rows"][-1]["locked"]
                 assert len(packet)==32188
                 header=radio.FRAME.unpack_from(packet)
                 assert header[:3]==(b'FM41',1023,i+1), header[:3]

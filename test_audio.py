@@ -163,6 +163,8 @@ class Audio(unittest.TestCase):
                 self.assertEqual(np.max(abs(side)),0)
             else:
                 self.assertEqual(lock,1023)
+                levels=radio.stereo_analysis(data)['peaks']
+                self.assertGreater(levels[0 if left else 1],levels[1 if left else 0])
                 a,b=mid+side,mid-side
                 if not left:
                     a,b=b,a
@@ -186,6 +188,54 @@ class Audio(unittest.TestCase):
         radio.inspect(radio.synthetic('mono'),self.feed)
         self.assertIsNone(radio.stereo_peaks(q.get(timeout=2)))
         self.assertIsNone(self.feed.request_levels())
+
+    def test_stereo_instruments(self):
+        import base64
+        def analyze(left,right,mask=1023):
+            mid=(left+right)*.5
+            side=(left-right)*.5
+            raw=np.rint(np.stack((mid,side))*32768).astype('<i2').tobytes()
+            return radio.stereo_analysis(radio.FRAME.pack(b'FM41',mask,9,*([0]*45))+raw)
+        a=.5*np.sin(np.arange(8000)*np.pi/16)
+        same=analyze(a,a)
+        self.assertEqual(same['rho'],1)
+        self.assertEqual(same['mono'],0)
+        self.assertEqual(same['peaks'][:3],[-6,-6,-6])
+        self.assertEqual(same['balance'],0)
+        self.assertEqual(len(base64.b64decode(same['wave'])),200)
+        self.assertEqual(len(base64.b64decode(same['scope'])),1920)
+        inv=analyze(a,-a)
+        self.assertEqual(inv['rho'],-1)
+        self.assertEqual(inv['mono'],-120)
+        self.assertEqual(inv['peaks'][3],-6)
+        quad=analyze(a,np.roll(a,8))
+        self.assertAlmostEqual(quad['rho'],0,places=3)
+        self.assertEqual(quad['mono'],-3)
+        self.assertEqual(analyze(a,.5*a)['balance'],-6)
+        self.assertEqual(analyze(.5*a,a)['balance'],6)
+        self.assertIsNone(analyze(a,0*a)['rho'])
+        self.assertIsNone(analyze(a*.0001,a*.0001)['mono'])
+        self.assertEqual(analyze(a,a,1022),dict(serial=9,locked=False))
+
+    def test_stereo_shared_and_reset(self):
+        self.assertIsNone(self.feed.request_stereo(0))
+        q=self.feed.subscribe(sync=True)
+        radio.inspect(self.raw,self.feed)
+        q.get(timeout=2)
+        snap=self.feed.request_stereo(0)
+        self.assertTrue(snap['rows'][0]['locked'])
+        self.assertFalse(self.feed.request_stereo(snap['last'])['rows'])
+        self.assertEqual(len(self.feed.listeners),1)
+        radio.inspect(radio.synthetic('mono'),self.feed)
+        q.get(timeout=2)
+        new=self.feed.request_stereo(snap['last'])
+        self.assertEqual(len(new['rows']),1)
+        self.assertFalse(new['rows'][0]['locked'])
+        self.assertNotIn('scope',new['rows'][0])
+        self.feed.us=50
+        self.assertIsNone(self.feed.request_stereo(0))
+        self.feed.stop()
+        self.assertFalse(self.feed.stereo_rows)
 
     def test_stereo_dropout_inside_block(self):
         t=np.arange(radio.RATE//4)/radio.RATE

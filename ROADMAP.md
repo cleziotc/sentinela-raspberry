@@ -15,10 +15,10 @@ O monitor de transmissão deve continuar operando com até quatro receptores ind
 | 0.4.6 | Potência MPX e tempo acima dos limites | Janela de 60 s, lacunas e limites configuráveis |
 | 0.4.7 | Multicanal e refinamento da visão geral | Comparação com o [layout V3](DESIGN.md) e escuta |
 | 0.5.0 | [Espectro MPX e Cascata](docs/modulacao.md#espectro-e-cascata) | Conferir frequências e marcações RDS e RDS2 |
-| 0.6.0 | Análise estéreo com a deênfase configurada | Testes L/R e 50/75 µs |
+| 0.6.0 | [Análise estéreo](docs/modulacao.md#análise-estéreo) com a deênfase configurada | Testes L/R e 50/75 µs |
 | 0.7.0 e 0.7.1 | Decodificação RDS e depois RDS2 | Dados conhecidos e perda de sincronismo |
 | 0.8.0 e 0.8.1 | Alarmes, históricos e relatórios | Rastreabilidade por emissora |
 | 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
 | 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
 
-A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.5.0 ainda estão planejados.
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.6.0 ainda estão planejados.

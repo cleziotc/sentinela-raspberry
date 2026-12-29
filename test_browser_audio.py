@@ -30,6 +30,7 @@ PROBE = b"""<script>
    if(message==='OK'&&location.pathname==='/')location.replace('/modulacao')
    else if(message==='OK'&&!location.hash)location.replace('/modulacao?test=1#multicanal')
    else if(message==='OK'&&location.hash==='#multicanal')location.replace('/modulacao?test=2#cascata-1')
+   else if(message==='OK'&&location.hash==='#cascata-1')location.replace('/modulacao?test=3#estereo-1')
   })
  }
  window.addEventListener('error',e=>report(e.message))
@@ -50,6 +51,7 @@ PROBE = b"""<script>
   analyser.getFloatTimeDomainData(samples)
   if(!$('led0')||$('led0').dataset.lock!=='true'||!samples.some(x=>Math.abs(x)>.01))return
   if(!player.reading)return
+  if(location.hash==='#estereo-1'&&!shownStereo?.locked)return
   first??=player.reading.at
   if(player.reading.at-first>=.5){
    $('mono0').click()
@@ -105,7 +107,7 @@ class BrowserAudio(unittest.TestCase):
                 '--no-first-run','--user-data-dir='+folder,'--autoplay-policy=no-user-gesture-required',
                 f'http://127.0.0.1:{server.server_port}/start'],stderr=subprocess.DEVNULL)
             try:
-                for page in ('Monitor','Modulação','Multicanal','Cascata'):
+                for page in ('Monitor','Modulação','Multicanal','Cascata','Estéreo'):
                     self.assertEqual(results.get(timeout=20),'OK',page)
                     print('Chrome OK · Escuta e LED · '+page,flush=True)
             finally:

@@ -171,6 +171,34 @@ class Web(unittest.TestCase):
         self.assertEqual(grid['slot'],2)
         self.assertNotIn('privado',str(grid))
         self.assertNotIn('identity',grid)
+        stereo=json.loads(call(self.addr,'/api/modulation?slot=1&stereo=0',h)[2])
+        self.assertEqual(stereo['slot'],2)
+        self.assertNotIn('identity',stereo)
+        self.assertNotIn(self.rows[0]['name'],str(stereo))
+        self.assertIsNone(stereo['stereo'])
+
+    def test_stereo_access_and_fault(self):
+        url='/api/modulation?slot=1&stereo='
+        self.assertEqual(call(self.addr,url+'0')[0],401)
+        self.assertEqual(call(self.addr,url+'bad',self.h)[0],400)
+        c=self.app.channels[0]
+        self.addCleanup(c.audio.stop)
+        c.acquisition.received(os.getpid(),c.audio)
+        c.update(radio.inspect(radio.synthetic()))
+        def fetch():
+            return json.loads(call(self.addr,url+'0',self.h)[2])
+        self.assertIsNone(fetch()['stereo'])
+        q=c.audio.subscribe(sync=True)
+        c.update(radio.inspect(radio.synthetic(),c.audio))
+        q.get(timeout=2)
+        data=fetch()
+        self.assertTrue(data['stereo']['rows'][0]['locked'])
+        self.assertEqual(len(data['spectrum']),401)
+        self.assertNotIn('cascade',data)
+        self.assertNotIn('stereo',self.data)
+        c.fault('USB')
+        self.assertIsNone(fetch()['stereo'])
+        self.assertIsNone(fetch()['spectrum'])
 
     def test_cascade_lifecycle(self):
         def query(after):
