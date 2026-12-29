@@ -1305,7 +1305,7 @@ class Monitor:
                     spectrum=c.mod.spectrum if valid else None))
         return dict(channels=stations,live=self.live,version=appliance.VERSION)
 
-    def modulation_view(self, slot, scope=None):
+    def modulation_view(self, slot, scope=None, after=None):
         with self.lock:
             stations, selected = [], None
             for c,key in zip(self.channels,station_keys(self.rows)):
@@ -1320,8 +1320,15 @@ class Monitor:
                 now = time.monotonic()
                 data.update(slot=c.slot,identity=self.mod_key(c),gain=None if c.p['agc'] else c.p['gain'],
                             settings=c.mod.settings,current=c.mod.current,carrier=c.carrier.current,
-                            signal=c.m, acquisition=c.acquisition.snapshot(),series=c.mod.window(now),
-                            analysis=c.mod.analysis(now),frames=list(c.mod.frames))
+                            signal=c.m, acquisition=c.acquisition.snapshot())
+                if after is None:
+                    data.update(series=c.mod.window(now),analysis=c.mod.analysis(now),frames=list(c.mod.frames))
+                else:
+                    valid = (c.p['enabled'] and c.m and not c.error and c.mod.cascade
+                             and (not self.live or data['acquisition']['receiving']))
+                    data.update(cascade=c.mod.waterfall(after) if valid else dict(base=0,lines=[]),
+                                lr=c.audio.request_levels() if valid else None,
+                                power=c.mod.power if valid else None)
                 if self.live and not data['acquisition']['receiving'] and not c.error:
                     data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={},analysis=None,frames=[])
             return data
@@ -3542,13 +3549,15 @@ def handler(monitor, password, box=None, display=False):
                 return self.reply(403, 'Acesso exclusivo do administrador.'.encode(), 'text/plain')
             if not display and route=='/api/modulation':
                 try:
-                    slot = dict(parse_qsl(query,max_num_fields=1)).get('slot','0')
+                    params = dict(parse_qsl(query,max_num_fields=2))
+                    slot = params.get('slot','0')
+                    after = int(params['after']) if 'after' in params else None
                     if slot!='multi':
                         slot = int(slot)
                 except ValueError:
                     return self.reply(400,b'{}')
                 data = (monitor.multichannel_view(self.scope) if slot=='multi'
-                        else monitor.modulation_view(slot,self.scope))
+                        else monitor.modulation_view(slot,self.scope,after))
                 if self.viewer:
                     data.pop('identity',None)
                 data.update(read_only=bool(self.viewer),can_listen=can_listen,

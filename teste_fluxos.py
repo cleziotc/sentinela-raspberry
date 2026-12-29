@@ -54,6 +54,10 @@ except BrokenPipeError:
     for t in threads:t.join()
     assert counts==[41]*4, counts
     for channel in m.channels:
+        assert len(channel.mod.cascade)==41
+        last=channel.mod.cascade[-2][0]
+        update=channel.mod.waterfall(last)
+        assert len(update['lines'])==1 and len(json.dumps(update))<4500
         assert len(channel.mod.series)==41 and channel.mod.current['total']>0
         assert channel.mod.analysis(time.monotonic())['seconds'] > 10
         health = channel.acquisition.snapshot()

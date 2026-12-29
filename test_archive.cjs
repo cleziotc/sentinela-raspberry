@@ -7,7 +7,7 @@ for(const file of ['painel.html','admin.html']){
  for(const link of ['analiticos','logs','configuracoes','atualizacoes'])assert(text.includes('href="/'+link+'"'))
 }
 assert.doesNotMatch(html,/\/status|id="status"/)
-assert.match(html,/<h2>Histórico do Raspberry Pi<\/h2>/)
+assert.match(html,/<h2>Histórico do sistema<\/h2>/)
 async function test(pathname,viewer=false){
  const nodes={},calls=[]
  let blob,clicked

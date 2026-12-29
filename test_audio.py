@@ -168,6 +168,25 @@ class Audio(unittest.TestCase):
                     a,b=b,a
                 self.assertGreater(20*np.log10(np.linalg.norm(a)/np.linalg.norm(b)),27)
 
+    def test_analyzer_without_listener(self):
+        import time
+        self.assertIsNone(self.feed.request_levels())
+        self.assertFalse(self.feed.listeners)
+        radio.inspect(self.raw,self.feed)
+        for _ in range(100):
+            if self.feed.request_levels():
+                break
+            time.sleep(.01)
+        lr=self.feed.request_levels()
+        self.assertEqual(len(lr),2)
+        self.assertAlmostEqual(lr[0],lr[1],delta=.3)
+        self.assertLess(lr[0],0)
+        self.assertFalse(self.feed.listeners)
+        q=self.feed.subscribe(sync=True)
+        radio.inspect(radio.synthetic('mono'),self.feed)
+        self.assertIsNone(radio.stereo_peaks(q.get(timeout=2)))
+        self.assertIsNone(self.feed.request_levels())
+
     def test_stereo_dropout_inside_block(self):
         t=np.arange(radio.RATE//4)/radio.RATE
         x=.09*np.sin(2*np.pi*19000*t)

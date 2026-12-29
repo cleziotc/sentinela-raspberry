@@ -130,6 +130,35 @@ dialog footer{justify-content:flex-end}
  .channelHead .listen{padding:.45em .6em}
  .watts{flex-basis:55%;text-align:left}.health{margin-left:auto}
 }
+#analyzer{display:grid;grid-template-columns:minmax(0,1280fr) minmax(0,550fr);align-items:start;gap:var(--gap)}
+#spectrumBox{border:1px solid var(--edge);background:linear-gradient(#122031,#0e1928);border-radius:1vw;overflow:hidden;min-width:0}
+.spectHead,.spectTools,.spectHead h2,.spectHead label,.spectTools label{display:flex;align-items:center;gap:.6em}
+.spectHead,.spectTools{padding:1em 1.4em .42em;flex-wrap:wrap;font-size:clamp(13px,.87vw,22px);color:var(--fg)}
+.spectTools{padding:.42em 1.4em .75em;gap:1.2em}
+.spectHead h2{margin:0 auto 0 0;font-size:1.45em;color:white;letter-spacing:-.025em}
+.spectHead h2 svg,#probe{color:var(--mint)}
+.spectHead select,.spectHead button{font-size:1em;padding:.45em .63em;min-height:2.4em}
+.spectHead [aria-pressed=true]{background:#143534;border-color:#297264;color:var(--mint)}
+#average[aria-pressed=true]{color:#73baff;background:#132840;border-color:#335979}
+#freeze[aria-pressed=true],#maxima[aria-pressed=true],#spectStatus.warn{color:#ffca67;background:#282720;border-color:#665336}
+#probe{font-family:monospace;font-size:1.09em}
+#tune{width:clamp(110px,12vw,260px);cursor:crosshair}
+#spanHz{font-weight:650;color:var(--mint)}
+#spectStatus{margin-left:auto}
+#spectrum{touch-action:pan-y;cursor:crosshair}
+#spectrumBox.large{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:0;overflow:auto}
+#spectrumBox.large>*{width:min(100%,calc((100dvh - 145px)*1.73))}
+#spectrumBox.large canvas{flex:none}
+#list{flex-basis:42%}
+@media(max-width:1460px){#list{flex-basis:38%}.spectHead{gap:.36em}.spectHead h2{font-size:1.25em}}
+@media(max-width:1250px){#list{flex-basis:100%}#analyzer{grid-template-columns:100%}#vertical{width:min(100%,505px);margin:auto}}
+@media(max-width:740px){
+ #spectrumBox{border-radius:12px}#spectrumBox.large>*{width:100%}
+ .spectHead,.spectTools{gap:.55em;padding:10px 10px 0}.spectHead h2{font-size:1.22em}
+ #spectStatus{margin:0}.spectTools{padding-bottom:10px}#spanHz{margin-left:auto}
+ .spectHead label{flex-basis:100%}#probe{font-size:13px}#tune{width:38vw}
+ #content .toolbar{gap:6px}#content .multiLink,#content .toolbar button{padding:.55em .65em}
+}
 </style>
 </head>
 <body>
@@ -144,7 +173,7 @@ dialog footer{justify-content:flex-end}
  <div class="toolbar">
   <h1 id="multiTitle"></h1><span id="online"></span>
   <div id="multiAudio"></div>
-  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a></div>
+  <div class="views"><a href="#geral">Visão geral</a><a href="#multicanal" aria-current="page">Multicanal</a><a href="#cascata">Cascata</a></div>
  </div>
  <div id="multiGrid"></div>
 </section>
@@ -154,9 +183,32 @@ dialog footer{justify-content:flex-end}
 <div id="listen"></div>
 <button id="settings" title="Ajustes de modulação"><svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M3 6H21M3 18H21M3 12H21M8 3V9M15 9V15M11 15V21"/></svg><span id="limitText"></span></button>
 <a class="multiLink" href="#multicanal"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z"/></svg>Multicanal</a>
+<a class="multiLink" id="cascadeLink" href="#cascata"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span id="cascadeLabel">Cascata</span></a>
 <div id="list" aria-label="Canais"></div>
 </div>
 <div id="volume"></div>
+<section id="analyzer" hidden>
+ <div id="spectrumBox">
+  <div class="spectHead">
+   <h2><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Espectro e cascata</h2>
+   <span id="spanHz">80 kHz</span>
+   <label>Zoom <select id="magnify" aria-label="Zoom em torno do cursor">
+    <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+   </select></label>
+   <button id="average" aria-pressed="false" title="Média de potência dos últimos 2 segundos">Média 2 s</button>
+   <button id="maxima" aria-pressed="false" title="Máximo de cada banda nos últimos 30 segundos">Pico 30 s</button>
+   <button id="freeze" aria-pressed="false" title="Congelar o espectro e a cascata sem parar a escuta">Ⅱ Congelar</button>
+   <button id="widen" aria-label="Ampliar ou reduzir o espectro" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/></svg></button>
+  </div>
+  <div class="spectTools">
+   <label>Cursor <input id="tune" type="range" min="0" max="3200" step="1" value="760" aria-label="Frequência do cursor, em passos de 25 Hz"></label>
+   <output id="probe" for="tune"></output>
+   <span id="spectStatus" role="status"></span>
+  </div>
+  <canvas id="spectrum" width="1280" height="738" role="img" title="Clique ou arraste no espectro para medir. Na cascata, selecione uma linha anterior. Referência de 0 dB para um seno com 75 kHz de desvio."></canvas>
+ </div>
+ <canvas id="vertical" width="550" height="860" role="img" title="Picos de áudio L/R após a deênfase e antes do volume, somente com sincronismo estéreo. Desvios em relação a 75 kHz."></canvas>
+</section>
 <div id="cards">
 <div class="top">
 <div id="graphBox"><canvas id="graph" width="732" height="474" role="img"></canvas>
@@ -465,7 +517,7 @@ function confidence({acquisition:a,current,signal,carrier,live}){
 }
 const api=(...args)=>(globalThis.fmFetch||fetch)(...args)
 let selected=null,signature='',pending=null,timer,request
-let slot=Number(location.hash.slice(1).split('-')[0])||0
+let slot=Number(location.hash.replace(/^#(cascata-?)?/,'').split('-')[0])||0
 let openSettings=location.hash==='#'+slot+'-ajustes'
 let visual={last:0,queue:[]},visibleSeries=null
 function cancelFrames(){
@@ -493,6 +545,16 @@ function followSound(i,sample,block,j){
    player.paintAt=now
    live.injection=block.injection.map(v=>valid(v)?v*(1+row.settings.trim/100):null)
    paintChannel(i,row,live)
+  }
+  return
+ }
+ if(cascade){
+  if(!valid(selected.current.total))return
+  const now=outputTime(player.ctx),live=liveLevels(sample,selected.settings,player,now)
+  if(player.paintAt==null||now-player.paintAt>=.045||now<player.paintAt){
+   player.paintAt=now
+   const injection=block.injection.map(v=>valid(v)?v*(1+selected.settings.trim/100):null)
+   verticalMeters({...live.current,injection},block.lr,selected.settings,selected.power)
   }
   return
  }
@@ -554,11 +616,268 @@ function draw(data){
  }
  if(!visual.animation)animateMeters()
 }
+// Faixas de 25 Hz. O servidor envia 120 linhas na abertura e só as novas depois.
+let cascade=location.hash.startsWith('#cascata')
+let water=[],frozen=null,zoom=1,firstBin=0,bin=760,age=0,meanOn=false,peakOn=false
+let raster=null,stats=null
+const heatMap=Array.from({length:256},(_,v)=>{
+ const stops=[[5,15,30],[13,34,73],[19,77,135],[18,145,180],[55,218,199],[248,221,119],[255,120,74]]
+ const t=6*clamp((v-20)/144),k=min(5,Math.floor(t))
+ return stops[k].map((x,i)=>round(x+(t-k)*(stops[k+1][i]-x)))
+})
+function stereoPeaks(pcm){
+ if(!cascade||pcm.getUint16(4,true)!==1023)return null
+ let l=0,r=0
+ for(let k=188;k<16188;k+=2){
+  const mid=pcm.getInt16(k,true),side=pcm.getInt16(k+16000,true)
+  l=max(l,abs(mid+side));r=max(r,abs(mid-side))
+ }
+ return [l,r].map(x=>20*Math.log10(max(1e-5,x/32768)))
+}
+function verticalMeters(current,lr,settings,power){
+ const {positive,negative,injection=[],quality}=current
+ const dev=[positive,negative].map(v=>valid(v)?abs(v)/.75:null)
+ const audio=lr||[null,null]
+ const label=['L','R','+','−'].map((s,i)=>s+' '+value([...audio,...dev][i],i<2?' dBFS':'%'))
+ const subs=['Piloto','RDS','RDS2 66,5','RDS2 71,25','RDS2 76'].map((s,i)=>s+' '+value(injection[i],'%'))
+ start('vertical',['Medidores',...label,...subs].join(' · '))
+ title(24,41,'wave','Medidores')
+ const ok=valid(power)
+ tag(305,41,219,38,'MPX  '+(ok?value(power,' dBr',true):'—'),ok&&power>settings.power_limit?gold:blue,18,true)
+ line(24,82,526,82)
+ for(let j=0;j<2;j++){
+  const mid=140+270*j,scale=j?[0,20,40,60,80,100,120]:[-60,-48,-36,-24,-18,-12,-9,-6,-3,0]
+  center(j?'Desvio · %':'Áudio · dBFS',mid,122,20,fg,1)
+  const pos=v=>{
+   if(j)return clamp(v/120)
+   let i=1
+   while(i<scale.length-1&&v>scale[i])i++
+   return clamp((i-1+(v-scale[i-1])/(scale[i]-scale[i-1]))/(scale.length-1))
+  }
+  for(const v of scale){
+   const y=595-pos(v)*385
+   center(v,mid,y,16,dim,2);line(mid-35,y,mid-23,y,dim);line(mid+23,y,mid+35,y,dim)
+  }
+  for(let k=0;k<2;k++){
+   const x=mid+(k?43:-107),num=(j?dev:audio)[k]
+   center((j?['+','−']:['L','R'])[k],x+32,176,22,white,1)
+   for(let a=0;a<56;a++){
+    const t=a/56,high=j?settings.limit/120:pos(-3),warn=j?high-10/120:pos(-12)
+    const col=t>=high?coral:t>=warn?gold:mint
+    rect(x,595-(a+1)*385/56,64,5,valid(num)&&t<pos(num)?col:col+'25',1)
+   }
+   if(j)line(x-3,595-pos(settings.limit)*385,x+67,595-pos(settings.limit)*385,white,2)
+   center(value(num,j?'%':''),x+32,626,21,j&&num>settings.limit?coral:white,2)
+  }
+ }
+ line(275,106,275,642);line(23,657,527,657)
+ readout(139,691,'Piloto · 19 kHz',value(injection[0]),'%',gold)
+ readout(408,691,'RDS · 57 kHz',value(injection[1]),'%',pink)
+ line(23,757,527,757)
+ txt('RDS2',23,786,17,aqua,1)
+ for(const [j,freq] of ['66,5','71,25','76'].entries()){
+  const x=102+j*143
+  txt(freq,x,786,16,fg,2);right(value(injection[j+2],'%'),x+122,786,18,aqua,1)
+ }
+ center(!valid(dev[0])?quality||'Sem medição':lr?'Estéreo · '+settings.us+' µs':'L/R sem sincronismo estéreo',275,830,18,lr?mint:gold,1)
+}
+function mergeLines({base,lines}){
+ // Uma mudança de permissões pode reconstruir os cartões durante a consulta.
+ if(base&&base!==water.at(-1)?.id){clearSpectrum();return}
+ if(!base)water=[]
+ for(const [id,raw] of lines){
+  const bytes=atob(raw)
+  if(bytes.length!==3201)throw Error('Faixa de espectro inválida')
+  water.push({id,points:Uint8Array.from(bytes,ch=>ch.charCodeAt(0))})
+ }
+ water=water.slice(-120)
+ if(!frozen&&(lines.length||!base))raster=stats=null
+}
+function spectralStats(rows){
+ const peak=new Uint8Array(3201),avg=new Float32Array(3201)
+ const n=min(rows.length,8)
+ for(const [j,row] of rows.entries()){
+  const a=row.points
+  for(let k=0;k<a.length;k++){
+   if(a[k]>peak[k])peak[k]=a[k]
+   if(j>=rows.length-n)avg[k]+=10**((a[k]-200)/20)
+  }
+ }
+ if(n)for(let k=0;k<avg.length;k++)avg[k]=200+20*Math.log10(avg[k]/n)
+ return {peak,avg}
+}
+// Máximo por pixel para preservar linhas estreitas como a do piloto.
+function heatImage(rows,width,span){
+ const buf=document.createElement('canvas')
+ buf.width=width;buf.height=120
+ const g=buf.getContext('2d'),img=g.createImageData(width,120)
+ for(let j=0;j<rows.length;j++){
+  const pts=rows[rows.length-1-j].points
+  for(let x=0;x<width;x++){
+   const a=firstBin+Math.floor(x*span/width),end=firstBin+Math.ceil((x+1)*span/width)+(x===width-1?1:0)
+   let v=pts[a]
+   for(let k=a+1;k<end;k++)v=max(v,pts[k])
+   const rgb=heatMap[v],at=4*(j*width+x)
+   img.data[at]=rgb[0];img.data[at+1]=rgb[1];img.data[at+2]=rgb[2];img.data[at+3]=255
+  }
+ }
+ g.putImageData(img,0,0)
+ return buf
+}
+function spectrumGeometry(){
+ const compact=$('spectrum').clientWidth<720
+ return compact?{w:650,h:728,x:76,y:55,d:546,b:401,H:252,font:20}:
+                {w:1280,h:738,x:77,y:37,d:1146,b:437,H:272,font:17}
+}
+function drawSpectrum(){
+ if(!cascade||!selected)return
+ const rows=frozen||water,el=$('spectrum')
+ const {w,h,x,y,d,b,H,font:sz}=spectrumGeometry()
+ if(el.width!==w||el.height!==h){el.width=w;el.height=h;raster=null}
+ const span=3200/zoom,X=k=>x+(k-firstBin)*d/span,top=b-y-76
+ const Y=v=>y+top*clamp((200-v)/180),on=k=>k>=firstBin&&k<=firstBin+span
+ const latest=rows.at(-1),active=rows.at(-1-age),point=active?.points[bin]
+ const status=(frozen?'Congelado':selected.live?'Ao vivo':'Simulação')+' · '+f(rows.length/4,2).replace(/,00$/,'')+' / 30 s'
+ const probe=value(bin/40,' kHz',false,3)+'  ·  '+value(valid(point)?point/2-100:null,' dB')+(age?'  ·  −'+f(age/4,2)+' s':'')
+ $('probe').textContent=probe
+ $('spanHz').textContent=f(span/40,0)+' kHz'
+ $('tune').value=bin
+ $('tune').setAttribute('aria-valuetext',probe)
+ $('spectStatus').textContent=!latest?selected.current.quality||'Sem medição':status+(frozen&&!water.length?' · Sem sinal atual':'')
+ $('spectStatus').className=frozen||!latest?'warn':''
+ $('freeze').disabled=!latest
+ el.setAttribute('aria-label','Espectro MPX e cascata · '+probe+' · '+$('spectStatus').textContent)
+ c=el.getContext('2d');c.clearRect(0,0,w,h)
+ rect(x,y,d,top,'#081421',7);rect(x,b,d,H,'#081421',7)
+ txt('dB',x-50,y-19,sz,fg,2)
+ for(let level=0;level>=-90;level-=15){
+  const v=Y(200+level*2)
+  line(x,v,x+d,v,grid,1,[4,5]);right(level,x-13,v,sz,dim,2)
+ }
+ const count=w<800?4:8
+ for(let j=0;j<=count;j++){
+  const k=firstBin+j*span/count,a=X(k)
+  line(a,y,a,y+top,grid)
+  center(f(k/40,3).replace(/,?0+$/,'').replace(/^$/,'0'),clamp(a,x,x+d-15),y+top+26,sz-1,fg,2)
+ }
+ right('kHz',w-8,y+top+26,sz-2,dim,2)
+ const violet=hues[3],zones=[[0,15,mint],[17,21,gold],[23,53,violet],[54.6,59.4,pink],[64,78.5,aqua]]
+ for(const [lo,hi,color] of zones){
+  const start=max(x,X(lo*40)),end=min(x+d,X(hi*40))
+  if(end>start)rect(start,y,end-start,top,color+'0b')
+ }
+ if(latest){
+  if(!raster){raster=heatImage(rows,d,span);raster.start=firstBin}
+  c.imageSmoothingEnabled=false;c.drawImage(raster,x,b,d,H)
+  const trace=(points,col,lw)=>{
+   c.beginPath()
+   for(let k=firstBin;k<=firstBin+span;k++)k===firstBin?c.moveTo(x,Y(points[k])):c.lineTo(X(k),Y(points[k]))
+   c.strokeStyle=col;c.lineWidth=lw;c.stroke()
+   if(!col.addColorStop)return
+   c.lineTo(x+d,y+top);c.lineTo(x,y+top);c.closePath()
+   c.save();c.globalAlpha=.15;c.fillStyle=col;c.fill();c.restore()
+  }
+  if((meanOn||peakOn)&&!stats)stats=spectralStats(rows)
+  if(peakOn)trace(stats.peak,gold+'c0',1.4)
+  const bands=c.createLinearGradient(x,0,x+d,0)
+  for(const [k,col] of [[0,mint],[16,mint],[18,gold],[21,gold],[23,violet],[53,violet],[55,pink],[60,pink],[64,aqua],[80,aqua]])
+   bands.addColorStop(clamp((k*40-firstBin)/span),col)
+  trace((active||latest).points,bands,1.6)
+  if(meanOn)trace(stats.avg,blue,2)
+ }else{
+  center('Sem espectro válido',x+d/2,y+top/2,24,fg,1)
+  center('Aguardando sinal',x+d/2,b+H/2,22,dim)
+ }
+ for(let i=0;i<=3;i++){
+  const v=b+i*H/3
+  right(i?'−'+i*10+' s':'0 s',x-10,v,sz-1,fg,2)
+  line(x,v,x+d,v,'#ffffff25',1,[3,5])
+ }
+ for(let i=0;i<=count;i++)line(x+d*i/count,b,x+d*i/count,b+H,'#ffffff18')
+ const markers=[[7.5,'L+R',mint],[19,'19 kHz',gold],[38,'L−R',violet],[57,'RDS',pink],
+                [66.5,'66,5',aqua],[71.25,'71,25',aqua],[76,'76',aqua]]
+ let last=-100
+ for(const [freq,name,col] of markers){
+  if(!on(freq*40))continue
+  const a=X(freq*40),compact=w<800&&zoom===1
+  if(freq!==7.5){
+   line(a,y+27,a,y+top,col+'a8',1.3,[3,5]);line(a,b,a,b+H,col+'55',1,[3,5])
+  }
+  if(freq>=64&&compact)continue
+  const label=compact&&freq===19?'19':name
+  const at=clamp(a,x+30,x+d-30)
+  const v=freq>=64||at-last<64?y+45:y+17
+  center(label,at,v,sz-1,col,1);last=at
+ }
+ if(firstBin+span>=64*40&&firstBin<=78.5*40){
+  const mid=(max(x,X(64*40))+min(x+d,X(78.5*40)))/2
+  center('RDS2',clamp(mid,x+30,x+d-30),y+17,sz,aqua,1)
+ }
+ line(X(bin),y,X(bin),y+top,white+'a0',1.5)
+ line(X(bin),b,X(bin),b+H,white+'a0',1.2)
+ if(valid(point))dot(X(bin),Y(point),white,4)
+ if(age&&active)line(x,b+H*age/120,x+d,b+H*age/120,white,1.4)
+ line(x,y+top+53,x+d,y+top+53)
+ const bottom=b+H+39
+ txt('−90',x,bottom,sz,dim,2)
+ rect(x+53,bottom-6,d*.35,12,grad(x+53,0,x+53+d*.35,0,'#050f1e','#0d2249','#134d87','#1291b4','#37dac7','#f8dd77','#ff784a'),5)
+ txt('−18 dB',x+66+d*.35,bottom,sz,dim,2)
+ right(w<800?'25 Hz':'Bandas de 25 Hz  ·  250 ms por linha',x+d,bottom,sz,fg)
+}
+function focusBin(k,recenter=false){
+ const span=3200/zoom
+ bin=clamp(round(k),0,3200)
+ if(recenter||bin<firstBin||bin>firstBin+span)firstBin=clamp(bin-span/2,0,3200-span)
+ if(raster&&raster.start!==firstBin)raster=null
+ drawSpectrum()
+}
+$('magnify').onchange=e=>{zoom=Number(e.target.value);raster=null;focusBin(bin,true)}
+$('tune').oninput=e=>{age=0;focusBin(+e.target.value)}
+function inspectPoint(e){
+ const el=$('spectrum'),box=el.getBoundingClientRect()
+ const {x,y,d,w,h,b,H}=spectrumGeometry()
+ const a=(e.clientX-box.left)*w/box.width,v=(e.clientY-box.top)*h/box.height
+ if(a<x||a>x+d||v<y||v>b+H)return
+ age=v>=b?min(119,Math.floor((v-b)*120/H)):0
+ if(age>=(frozen||water).length)age=0
+ focusBin(firstBin+(a-x)*3200/(zoom*d))
+}
+$('spectrum').onpointerdown=inspectPoint
+$('spectrum').onpointermove=e=>{if(e.buttons===1)inspectPoint(e)}
+$('average').onclick=()=>{meanOn=!meanOn;$('average').setAttribute('aria-pressed',String(meanOn));drawSpectrum()}
+$('maxima').onclick=()=>{peakOn=!peakOn;$('maxima').setAttribute('aria-pressed',String(peakOn));drawSpectrum()}
+function freezeSpectrum(on){
+ frozen=on?water.slice():null
+ if(!on)age=0
+ raster=stats=null
+ $('freeze').setAttribute('aria-pressed',String(on))
+ $('freeze').textContent=on?'▶ Retomar':'Ⅱ Congelar'
+}
+$('freeze').onclick=()=>{freezeSpectrum(!frozen);drawSpectrum()}
+$('widen').onclick=()=>{
+ $('widen').setAttribute('aria-pressed',String($('spectrumBox').classList.toggle('large')))
+ drawSpectrum()
+}
+window.addEventListener('resize',()=>{if(cascade)drawSpectrum()})
+function clearSpectrum(){
+ water=[];freezeSpectrum(false)
+ $('spectrumBox').className=''
+ $('widen').setAttribute('aria-pressed','false')
+}
+function showSpectrum(data){
+ mergeLines(data.cascade)
+ if(!frozen&&age>=water.length)age=0
+ drawSpectrum()
+ if(!player?.side||!player.shown||!valid(data.current.total))
+  verticalMeters(data.current,data.lr,data.settings,data.power)
+}
+
 let multi=location.hash==='#multicanal'
 window.addEventListener('hashchange',()=>{
  reset()
  multi=location.hash==='#multicanal'
- slot=Number(location.hash.slice(1).split('-')[0])||0
+ cascade=location.hash.startsWith('#cascata')
+ slot=Number(location.hash.replace(/^#(cascata-?)?/,'').split('-')[0])||0
  openSettings=location.hash==='#'+slot+'-ajustes'
  refresh()
 })
@@ -701,6 +1020,8 @@ function showMulti(data){
 
 function reset(){
  stopListening()
+ clearSpectrum()
+ $('analyzer').hidden=true
  cancelFrames();visibleSeries=null
  $('multi').hidden=true
  for(const id of ['multiGrid','multiAudio','listen','volume'])$(id).replaceChildren()
@@ -713,7 +1034,7 @@ function change(number){
  if(number===slot)return
  reset()
  slot=number
- history.replaceState(null,'','#'+number)
+ history.replaceState(null,'',(cascade?'#cascata-':'#')+number)
  refresh()
 }
 function show(data){
@@ -730,7 +1051,7 @@ function show(data){
   return
  }
  const item=data.stations.find(s=>s.slot===data.slot)
- const key=JSON.stringify([data.stations,data.slot,data.identity])
+ const key=JSON.stringify([data.stations,data.slot,data.identity,cascade&&data.settings.us,cascade&&data.settings.trim])
  if(key!==signature){
   reset()
   slot=data.slot
@@ -761,6 +1082,10 @@ function show(data){
  $('mode').textContent=!item.enabled?'DESATIVADA':!data.live?'●  DADOS SIMULADOS':data.acquisition.receiving?'●  AO VIVO':'SEM LEITURA'
  $('mode').className=data.live&&data.acquisition.receiving?'ok':''
  $('content').hidden=false
+ $('cascadeLink').href=(cascade?'#':'#cascata-')+slot
+ $('cascadeLabel').textContent=cascade?'Visão geral':'Cascata'
+ $('analyzer').hidden=!cascade
+ $('cards').hidden=cascade
  $('notice').hidden=true
  $('deemph').hidden=false
  $('deemph').textContent='Deênfase  ·  '+data.settings.us+' µs'
@@ -769,7 +1094,8 @@ function show(data){
  canListen=data.can_listen&&item.enabled
  $('play0').disabled=!canListen||!data.signal
  if($('play0').disabled)stopListening('Escuta interrompida.')
- draw(data)
+ if(cascade)showSpectrum(data)
+ else draw(data)
  if(openSettings){
   openSettings=false
   if(admin&&location.hash==='#'+slot+'-ajustes')editSettings()
@@ -782,7 +1108,8 @@ async function refresh(){
  const controller=request=new AbortController()
  const timeout=setTimeout(()=>controller.abort(),4000)
  try{
-  const r=await api('/api/modulation?slot='+(multi?'multi':slot),{cache:'no-store',signal:controller.signal})
+  const suffix=cascade?'&after='+(water.at(-1)?.id||0):''
+  const r=await api('/api/modulation?slot='+(multi?'multi':slot)+suffix,{cache:'no-store',signal:controller.signal})
   if(!r.ok)throw Error()
   const data=await r.json()
   if(controller===request)show(data)
@@ -829,6 +1156,7 @@ $('expand').onclick=()=>{
  if(selected)historyChart({...selected,series:visibleSeries||selected.series})
 }
 window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&$('spectrumBox').classList.contains('large'))$('widen').click()
  if(e.key==='Escape'&&$('graphBox').classList.contains('large'))$('expand').click()
 })
 window.addEventListener('pagehide',()=>stopListening())

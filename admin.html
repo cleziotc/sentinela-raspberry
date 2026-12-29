@@ -1103,7 +1103,7 @@ function restoreOptions(u){
   const v=select.value
   $('rollback').disabled=select.disabled||!versions.includes(v)
   $('rollback').textContent=older&&v===u.base?'Voltar à instalada':'Restaurar versão'
-  txt('restoreWarning',!v||v===u.base?'':v==='0.4.6'?'Esta versão não inclui a tela Multicanal.':v==='0.4.5'?'Esta versão não exibe a potência MPX nem o tempo acima dos limites.':v==='0.4.4'?'Nesta versão, a confiança da medição pode oscilar rapidamente.':'Esta versão não inclui a tela de modulação.')
+  txt('restoreWarning',!v||v===u.base?'':v==='0.4.7'?'Esta versão não inclui a tela de espectro e cascata.':v==='0.4.6'?'Esta versão não inclui a tela Multicanal.':v==='0.4.5'?'Esta versão não exibe a potência MPX nem o tempo acima dos limites.':'Esta versão não inclui a tela de modulação.')
  }
  select.onchange=refresh
  refresh()

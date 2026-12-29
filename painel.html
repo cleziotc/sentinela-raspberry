@@ -191,7 +191,7 @@ nav{flex-wrap:wrap;row-gap:0}
 
 <div id="monitor">
 <div class="row" id="summary"><div><h1>Monitor de transmissão</h1><p id="lead">Aguardando leituras</p></div>
-<div id="systemStrip" hidden role="group" aria-label="Recursos do Raspberry Pi">
+<div id="systemStrip" hidden role="group" aria-label="Recursos do sistema">
  <div id="sysTemp"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0ZM12 9v9"/></svg>Temp. CPU</span>
  <b id="sysTempValue">—</b><i aria-hidden="true"><em id="sysTempBar"></em></i></div>
  <div id="sysCpu"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>Uso da CPU</span>
@@ -246,7 +246,7 @@ nav{flex-wrap:wrap;row-gap:0}
   <div class="row"><h2 id="seriesTitle"></h2><small id="resolution"></small></div>
   <p class="hint">Compare RF, desvio e piso no mesmo instante tocando em qualquer um dos três primeiros gráficos. A linha indica a média e a faixa mostra os extremos. O piso inclui possíveis interferências fora do canal. O desvio é relativo à frequência nominal.</p>
   <div class="grid" id="signalPlots"></div>
-  <div class="row heatTitle"><h2>Histórico do Raspberry Pi</h2><small>Dados do equipamento · todas as emissoras</small></div>
+  <div class="row heatTitle"><h2>Histórico do sistema</h2><small>Dados do equipamento · todas as emissoras</small></div>
   <section id="temps" aria-label="Temperaturas do sistema"></section>
   <p class="hint">Temperatura da CPU pelo pico do intervalo. Uso da CPU, RAM e microSD pela média. A faixa mostra mínimo e máximo.</p>
   <div id="heatPlots" class="grid"></div>
@@ -557,7 +557,7 @@ function scheduleAudio(p,bytes){
  p.side=sync
  if(sync){
   const values=Array.from({length:45},(_,k)=>pcm.getFloat32(8+4*k,true))
-  p.timeline.push({at:p.next,serial:pcm.getUint16(6,true),mask,
+  p.timeline.push({at:p.next,lr:typeof stereoPeaks==='function'?stereoPeaks(pcm):null,serial:pcm.getUint16(6,true),mask,
    samples:Array.from({length:10},(_,k)=>values.slice(k*4,k*4+4)),
    injection:values.slice(40).map(v=>v<0?null:v)})
   if(p.timeline.length>8)p.timeline.shift()
@@ -914,7 +914,7 @@ async function refresh(){
    }else if(!dirty){rows=data.rows;fillInputs()}
   }
   const n=rows.filter(r=>r.enabled!==false).length
-  $('lead').textContent=(n===1?'1 emissora ativa':n+' emissoras ativas')+' · Raspberry Pi 5'
+  $('lead').textContent=(n===1?'1 emissora ativa':n+' emissoras ativas')
   show(data.channels)
  }catch(e){
   if(heat)temperatures(null)

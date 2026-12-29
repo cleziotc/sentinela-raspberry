@@ -6,7 +6,7 @@ const code=page.split('<script>')[1].split('</script>')[0].replace('// SHARED LI
  panel.split('// BEGIN LISTEN')[1].split('// END LISTEN')[0])
 const noop=()=>{}
 const canvas=process.env.FM_TEST_CANVAS?require('@napi-rs/canvas'):null
-const stub=new Proxy({measureText:s=>({width:s.length*12}),createLinearGradient:()=>({addColorStop:noop})},{get:(o,k)=>o[k]||noop})
+const stub=new Proxy({createImageData:(w,h)=>({data:new Uint8Array(w*h*4)}),measureText:s=>({width:s.length*12}),createLinearGradient:()=>({addColorStop:noop})},{get:(o,k)=>o[k]||noop})
 const nodes={},images={}
 class Element{
  constructor(){this.style={setProperty:noop};this.children=[];this.dataset={}}
@@ -41,6 +41,8 @@ const multiData={live:true,read_only:true,can_listen:true,channels:['Classic Pan
  signal:i===3?null:data.signal,current:i===3?{quality:'Sem leitura'}:data.current,
  spectrum:i===3?null:Array.from({length:401},(_,j)=>-65+15*Math.sin(j))
 }))}
+const encoded=Buffer.from(Array.from({length:3201},(_,k)=>k===760?158:Math.round(50+20*Math.sin(k)))).toString('base64')
+const waterData={...data,lr:[-8.5,-10.6],power:7.5,cascade:{base:0,lines:[[1,encoded],[2,encoded]]}}
 let posted
 const ctx={document:{getElementById:id=>nodes[id],createElement:()=>new Element()},console,
  window:{addEventListener:noop},history:{replaceState:noop},location:{hash:'#1'},Option:class{},Path2D:canvas?.Path2D||class{},
@@ -154,6 +156,50 @@ async function test(){
  mc.show({...multiData,channels:[]})
  assert.equal(nodes.multi.hidden,true)
  assert.equal(nodes.notice.hidden,false)
+ const wc={...ctx,atob,location:{hash:'#cascata-1'},fetch:async url=>{
+  assert.equal(url,'/api/modulation?slot=1&after=0')
+  return {ok:true,json:async()=>waterData}
+ }}
+ if(canvas)wc.document={...ctx.document,createElement:t=>t==='canvas'?canvas.createCanvas(1,1):new Element()}
+ nodes.spectrum.clientWidth=1280
+ vm.runInNewContext(code,wc)
+ await turn()
+ assert.equal(nodes.analyzer.hidden,false)
+ assert.equal(nodes.cards.hidden,true)
+ assert.equal(nodes.play0.disabled,false)
+ assert.match(nodes.probe.textContent,/19,000 kHz.*−21,0 dB/)
+ assert.match(nodes.vertical['aria-label'],/−8,5 dBFS.*−10,6 dBFS/)
+ if(canvas){
+  const pic=canvas.createCanvas(1850,860),g=pic.getContext('2d')
+  g.fillStyle='#101c2c';g.fillRect(0,0,1850,860)
+  g.drawImage(images.spectrum,0,118)
+  g.drawImage(images.vertical,1300,0)
+  fs.writeFileSync(process.env.FM_TEST_CANVAS+'.cascade.png',pic.toBuffer('image/png'))
+ }
+ nodes.magnify.onchange({target:{value:'8'}})
+ assert.equal(nodes.spanHz.textContent,'10 kHz')
+ nodes.average.onclick();nodes.maxima.onclick()
+ assert.equal(nodes.maxima['aria-pressed'],'true')
+ const stats=wc.spectralStats([{points:new Uint8Array(3201).fill(200)},{points:new Uint8Array(3201).fill(100)}])
+ assert.equal(stats.peak[0],200)
+ assert(Math.abs(stats.avg[0]/2-100+3.01)<.02)
+ nodes.freeze.onclick()
+ wc.show({...waterData,cascade:{base:2,lines:[[3,Buffer.alloc(3201,120).toString('base64')]]}})
+ assert.match(nodes.spectStatus.textContent,/Congelado/)
+ assert.match(nodes.probe.textContent,/−21,0 dB/)
+ nodes.spectrum.clientWidth=390
+ nodes.freeze.onclick()
+ assert.equal(nodes.spectrum.width,650)
+ assert.match(nodes.probe.textContent,/−40,0 dB/)
+ nodes.tune.oninput({target:{value:'2850'}})
+ assert.match(nodes.probe.textContent,/71,250 kHz/)
+ nodes.freeze.onclick()
+ wc.show({...waterData,slot:4,signal:null,current:{quality:'Sem leitura'},lr:null,cascade:{base:0,lines:[]}})
+ assert.equal(nodes.play0.disabled,true)
+ assert.equal(nodes.freeze['aria-pressed'],'false')
+ assert.equal(nodes.spectStatus.textContent,'Sem leitura')
+ assert.doesNotMatch(nodes.probe.textContent,/−40,0/)
+ console.log('Cascata OK · cursor, zoom, média linear, pico, congelamento e troca de emissora')
  console.log('Multicanal OK · falha isolada, escuta, tela estreita e escopo')
  console.log('Modulação OK · gráfico, VUs, ajustes, troca de canal e falta de sinal')
 }
@@ -181,12 +227,17 @@ function browserCheck(){
    'el("scope0").getAttribute("aria-label").includes("102,2%")&&document.documentElement.scrollWidth<=innerWidth+1&&'+
    '(innerWidth<1800||cards[3].getBoundingClientRect().bottom<=1080))},350)</script>'
   fs.writeFileSync(dir+'/multi.html',doc.replace(mock,()=>checkGrid))
-  for(const size of ['1920,1080','520,840'])for(const multi of [false,true]){
-   const url='file://'+(multi?dir+'/multi.html#multicanal':file)
+  const checkWater='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(waterData)+')});'+
+   'setTimeout(()=>{const el=id=>document.getElementById(id);el("freeze").click();el("average").click();el("maxima").click();'+
+   'document.body.dataset.ready=String(!el("analyzer").hidden&&!el("play0").disabled&&el("probe").textContent.includes("−21,0 dB")&&'+
+   'el("spectStatus").textContent.includes("Congelado")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'
+  fs.writeFileSync(dir+'/water.html',doc.replace(mock,()=>checkWater))
+  for(const size of ['1920,1080','520,840'])for(const multi of [false,true,'water']){
+   const url='file://'+(multi==='water'?dir+'/water.html#cascata-1':multi?dir+'/multi.html#multicanal':file)
    const out=execFileSync(chrome,['--headless','--disable-gpu','--no-first-run','--user-data-dir='+dir+'/profile',
     '--window-size='+size,'--virtual-time-budget=800','--dump-dom',url],{encoding:'utf8',timeout:25000,stdio:['ignore','pipe','pipe']})
    assert(out.includes('data-ready="true"'),url+' '+size+' '+out.match(/<body[^>]*>/)?.[0])
-   console.log('Chrome OK · '+(multi?'Multicanal':'Modulação')+' · '+size)
+   console.log('Chrome OK · '+(multi==='water'?'Cascata':multi?'Multicanal':'Modulação')+' · '+size)
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true})}
 }

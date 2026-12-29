@@ -1,5 +1,6 @@
 """Estimativas de modulação em blocos de 250 ms. Não gera alarmes."""
 from collections import deque
+import base64
 import math
 import numpy as np
 from scipy import fft, signal
@@ -83,6 +84,17 @@ def _mpx_block(samples, trim):
     return len(samples), energy, counts, trim
 
 
+_CASCADE_BINS = np.r_[0,3:16000:5]
+
+
+def _spectrum_line(psd, trim):
+    # Cinco linhas de 5 Hz por banda, centradas em 0, 25, ... 80000 Hz.
+    # Referência igual à do espectro compacto. Um byte por nível em passos de 0,5 dB.
+    power = np.add.reduceat(psd[:16001], _CASCADE_BINS)*(2*(1+trim/100)**2)
+    levels = np.rint(200+20*np.log10(np.maximum(power,1e-10)))
+    return base64.b64encode(levels.clip(0,255).astype('u1')).decode('ascii')
+
+
 def _mini_spectrum(psd, trim):
     # Reusar a FFT das injeções. Centros de 0 a 80 kHz em passos de 200 Hz.
     # Cada banda soma potências lineares. Seno de 75 kHz de desvio = 0 dB.
@@ -138,7 +150,7 @@ def modulation(mixed, path=None, trim=0):
     neg = np.minimum.reduceat(composite,edges)
     return dict(positive=100*float(pos.max()), negative=100*float(neg.min()),
                 robust=robust, transition=transition,
-                spectrum=_mini_spectrum(psd,trim),
+                spectrum=_mini_spectrum(psd,trim),line=_spectrum_line(psd,trim),
                 integral=_mpx_block(composite[first:],trim),
                 peaks=list(zip((75*pos).tolist(),(75*neg).tolist())),
                 injection=[pilot,rds,*streams])
@@ -160,6 +172,7 @@ class ModulationMeter:
     def clear(self, reason='Aguardando sinal'):
         self.current = dict(quality=reason)
         self.spectrum = None
+        self.cascade = deque(maxlen=120)
         self.integrals = deque(maxlen=240)
         self.power = None
         self.frames = deque(maxlen=3)
@@ -248,6 +261,13 @@ class ModulationMeter:
                 self.clear()
             self._integrate(raw,tick)
             self.spectrum = raw.get('spectrum')
+            block = raw.get('integral')
+            if not raw.get('line') or not block or block[3]!=self.settings['trim']:
+                self.cascade.clear()
+            else:
+                if block[0]!=_MOD_N:
+                    self.cascade.clear()
+                self.cascade.append((round(tick*1000000),raw['line']))
             if 'fast' in m:
                 self.frames.append((round(tick*1000),m['fast']))
             self.hold.append((tick,total,round(raw['robust']*factor,1)))
@@ -261,6 +281,14 @@ class ModulationMeter:
                                            for v in raw['injection']])
         self.series.append((tick,self.current.get('total'),self.current.get('injection'),
                             self.current.get('robust')))
+
+    def waterfall(self, after):
+        # Enviar só linhas novas. Se a base expirou ou houve perda, reconstruir o quadro.
+        lines = list(self.cascade)
+        for j in range(len(lines)-1,-1,-1):
+            if lines[j][0]==after:
+                return dict(base=after,lines=lines[j+1:])
+        return dict(base=0,lines=lines)
 
     def window(self, now):
         return [[round(now-at,3),v,sub,r] for at,v,sub,r in self.series if 0<=now-at<60]

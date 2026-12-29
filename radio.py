@@ -218,7 +218,7 @@ FRAME = struct.Struct('<4sHH45f')
 
 
 class Stereo:
-    """Recuperação síncrona do piloto em janelas de 5 ms, só durante escuta."""
+    """Recuperação síncrona do piloto em janelas de 5 ms, durante escuta ou análise L/R."""
     size = RATE//200
     window = np.hanning(size)
     ref = (2j*window/window.sum()) * np.exp(-2j*np.pi*19000*np.arange(size)/RATE)
@@ -348,6 +348,13 @@ class ClipRing:
             self.submit(meta, packets)
 
 
+def stereo_peaks(framed):
+    if FRAME.unpack_from(framed)[1]!=1023:
+        return None
+    mid,side = np.frombuffer(framed,'<i2',offset=FRAME.size).astype('f').reshape(2,-1)/32768
+    return [round(20*math.log10(max(float(abs(x).max()),1e-5)),1) for x in (mid+side,mid-side)]
+
+
 class AudioFeed:
     """Um único filtro por sintonia, sob demanda. A captura nunca espera a rede."""
     def __init__(self):
@@ -360,6 +367,16 @@ class AudioFeed:
         self.serial = 0
         self.cpu_seconds = 0.0
         self.recorder = None
+        self.meter_until = 0
+        self.lr = None
+
+    def request_levels(self):
+        # Aproveitar o decodificador compartilhado, sem abrir uma conexão de escuta.
+        with self.lock:
+            now = time.monotonic()
+            self.meter_until = now+1.5
+            if self.lr and now-self.lr[0]<.6 and self.lr[1]==self.us:
+                return self.lr[2]
 
     def record(self, ring):
         with self.lock:
@@ -399,6 +416,7 @@ class AudioFeed:
                 return
 
     def _stop(self):
+        self.lr = None
         if self.source is not None:
             self._end(self.source)
             self.source = None
@@ -413,14 +431,15 @@ class AudioFeed:
     def offer(self, mixed, base, readings):
         with self.lock:
             ring = self.recorder
+            measuring = time.monotonic()<self.meter_until
             if self.source is None:
-                if not ring:
+                if not ring and not measuring:
                     return
                 self._start()
             seq = ring.advance() if ring else 0
             n = len(FIR)-1
             try:
-                sync = any(q.sync for q in self.listeners)
+                sync = measuring or any(q.sync for q in self.listeners)
                 if sync:
                     self.serial = (self.serial+1) & 65535
                     readings['serial'] = self.serial
@@ -458,10 +477,12 @@ class AudioFeed:
                             *(x for a,r,_,_ in readings['fast'] for x in (a,r,math.nan,math.nan)),*([-1.]*5))+packet+bytes(16000)
                 else:
                     stereo = None
+                levels = stereo_peaks(framed) if framed and time.monotonic()<self.meter_until else None
                 elapsed = time.thread_time() - begin
                 with self.lock:
                     if source is not self.source:
                         return
+                    self.lr = (time.monotonic(),us,levels) if levels else None
                     self.cpu_seconds += elapsed
                     if ring and ring is self.recorder:
                         ring.accept(seq,packet)
@@ -472,7 +493,7 @@ class AudioFeed:
                         except queue.Full:
                             self.listeners.remove(listener)
                             self._end(listener)
-                    if not self.listeners and not self.recorder:
+                    if not self.listeners and not self.recorder and time.monotonic()>=self.meter_until:
                         self._stop()
                         return
         finally:

@@ -22,6 +22,10 @@ No painel Full HD, o histórico fica à esquerda, o instrumento circular ao cent
 
 No painel Full HD, a grade V3 exibe até quatro cartões em duas colunas. Cada cartão tem identificação, escuta, potência MPX e estado no topo. O espectro de 0 a 80 kHz fica à esquerda e os VUs à direita. O rodapé separa as três injeções RDS2, o piloto e o RDS. Enquanto a análise estéreo e a decodificação de dados estão em desenvolvimento, a faixa de informações mostra confiança, pico, desvio e deênfase. Os dois VUs inferiores mostram L+R e RF.
 
+## Cascata na v0.5.0
+
+O painel principal segue a divisão 1280 × 550 do V3. À esquerda ficam os controles, o espectro colorido de 0 a 80 kHz, a cascata de 30 segundos e a escala de intensidade. À direita ficam os quatro VUs verticais, a potência MPX, as injeções e o estado estéreo. A faixa superior mantém o seletor, a escuta, os limites e o acesso às outras telas. Em telas estreitas, os VUs passam para baixo. Monitor e Dados analíticos usam títulos independentes do modelo do equipamento.
+
 ## Atualizações a partir da v0.3.3
 
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.

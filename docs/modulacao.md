@@ -2,6 +2,25 @@
 
 Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
 
+## Espectro e cascata
+
+Na tela **Modulação**, escolha a emissora e abra **Cascata**. O endereço direto do canal 1 é `/modulacao#cascata-1`. Os botões e a lista de emissoras respeitam as permissões da conta. O nome da estação, os ajustes, a escuta e a seleção de canal continuam no topo.
+
+- **Cursor** mostra a frequência central e o nível da banda. Clique ou arraste no gráfico ou use as setas com o controle do cursor em foco. Na cascata, selecione uma linha para ler um instante anterior. A linha superior é a mais recente. Clique no espectro para voltar ao presente.
+- **Zoom** amplia a região do cursor de 1× a 16×. O controle do cursor permite percorrer a faixa completa. Para ampliar o painel, use o botão no canto direito. Esc sai da ampliação.
+- **Média 2 s** mostra em azul a média das potências lineares das últimas oito linhas válidas. **Pico 30 s** mostra em amarelo o maior valor de cada banda nas últimas 120 linhas. Durante a formação, ambos usam as linhas disponíveis. As duas curvas terminam no topo da cascata, mesmo com o cursor numa linha anterior.
+- **Congelar** mantém o espectro e a cascata para inspeção. A escuta, os VUs, os alertas e a aquisição continuam. **Retomar** exibe novamente a janela atual. A troca de emissora encerra o congelamento e a escuta.
+
+### Como interpretar
+
+A FFT usa 200 ms de MPX antes da deênfase com janela Hann a cada bloco de 250 ms. O Sentinela soma em potência linear cinco linhas de 5 Hz por banda de 25 Hz. Os centros vão de 0 a 80 kHz, com bandas parciais nas pontas. O cursor lê os valores em passos de 0,5 dB. A referência de 0 dB é um seno de desvio de pico de 75 kHz concentrado em uma banda. A leitura por banda difere da potência MPX integrada em dBr e das injeções calculadas em janelas próprias.
+
+A linha colorida identifica as regiões de L+R, piloto de 19 kHz, L−R centrado em 38 kHz, RDS de 57 kHz e RDS2 de 66,5, 71,25 e 76 kHz. A cor na cascata representa intensidade, do azul escuro ao laranja. Sinais abaixo de −90 dB e acima de −18 dB usam as cores extremas. Para verificar um pico estreito, amplie a região. Os marcadores indicam frequências esperadas e não confirmam a decodificação de dados.
+
+Os VUs de áudio mostram picos digitais em dBFS de L e R reconstruídos após a deênfase e antes do volume de escuta, somente com sincronismo estéreo durante o bloco inteiro. Mudar a escuta para mono não altera a medição. Os VUs de desvio mostram a magnitude de cada polaridade em percentual de 75 kHz. A linha branca indica o limite da emissora. Os VUs acompanham o áudio durante a escuta sincronizada. O espectro e a potência MPX continuam no tempo da captura.
+
+O histórico de até 30 segundos fica em memória por receptor. A página recebe primeiro o trecho disponível e depois apenas as linhas novas. Uma interrupção ou perda de validade reinicia a janela. Um equipamento calibrado é necessário para validar a precisão absoluta.
+
 ## Multicanal
 
 Em **Modulação → Multicanal**, cada cartão corresponde a um canal habilitado e autorizado para sua conta. A numeração e a cor são as do canal original. Clique no nome para abrir a medição individual. A grade se adapta à largura disponível. O endereço direto é `/modulacao#multicanal`.

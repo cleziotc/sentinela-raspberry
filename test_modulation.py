@@ -1,4 +1,5 @@
 """Sinais FM sintetizados, limites isolados por emissora e acesso pelo painel."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,32 @@ class Deviation(unittest.TestCase):
         for v,expected in zip(a['mpx']['injection'],[9,3,2,1.5,1]):
             self.assertAlmostEqual(v,expected,delta=.18)
         self.assertEqual(radio.inspect(radio.synthetic())['mpx']['injection'][2:],[None]*3)
+
+    def test_cascade_frequency_scale_and_window(self):
+        raw=fm([(28000,8000),(6750,19000),(2250,57000),(1500,66500),
+                (1125,71250),(750,76000)])
+        path=radio.ModulationPath()
+        meter=radio.ModulationMeter()
+        meter.observe(radio.inspect(raw,path=path),1,False)
+        m=radio.inspect(raw,path=path)
+        for i in range(1,125):
+            meter.observe(m,1+i/4,False)
+        frame=meter.waterfall(0)
+        self.assertEqual(len(frame['lines']),120)
+        a,b=frame['lines'][-2:]
+        self.assertEqual(meter.waterfall(a[0])['lines'],[b])
+        self.assertEqual(meter.waterfall(b[0])['lines'],[])
+        self.assertEqual(meter.waterfall(1)['base'],0)
+        points=base64.b64decode(b[1])
+        self.assertEqual(len(points),3201)
+        for hz,level in [(8000,-8.56),(19000,-20.92),(57000,-30.46),(66500,-33.98),(71250,-36.48),(76000,-40)]:
+            self.assertAlmostEqual(points[hz//25]/2-100,level,delta=.6)
+        meter.observe(m,50,False)
+        self.assertEqual(len(meter.cascade),1)
+        meter.observe(m,50.25,True)
+        self.assertFalse(meter.cascade)
+        meter.observe(radio.inspect(raw,trim=8),50.5,False)
+        self.assertFalse(meter.cascade)
 
     def test_hold_invalid_and_gaps(self):
         meter=radio.ModulationMeter(dict(radio.DEFAULT_MOD,hold=1,trim=2))
@@ -139,6 +166,32 @@ class Web(unittest.TestCase):
         self.assertNotIn(self.rows[0]['name'],str(multi))
         self.assertNotIn('port',multi['channels'][0])
         self.assertTrue(multi['read_only'])
+        self.app.channels[0].mod.cascade.append((1,'privado'))
+        grid=json.loads(call(self.addr,'/api/modulation?slot=1&after=0',h)[2])
+        self.assertEqual(grid['slot'],2)
+        self.assertNotIn('privado',str(grid))
+        self.assertNotIn('identity',grid)
+
+    def test_cascade_lifecycle(self):
+        def query(after):
+            return json.loads(call(self.addr,'/api/modulation?slot=1&after='+str(after),self.h)[2])
+        self.assertEqual(call(self.addr,'/api/modulation?slot=1&after=xyz',self.h)[0],400)
+        self.assertEqual(call(self.addr,'/api/modulation?slot=1&after=0')[0],401)
+        self.assertNotIn('cascade',self.data)
+        c=self.app.channels[0]
+        c.acquisition.received(os.getpid(),c.audio)
+        c.update(radio.inspect(radio.synthetic()))
+        self.assertNotIn('line',c.m)
+        self.assertNotIn('line',c.mod.current)
+        data=query(0)
+        self.assertNotIn('series',data)
+        self.assertIsNone(data['power'])
+        stamp,line=data['cascade']['lines'][0]
+        self.assertEqual(len(base64.b64decode(line)),3201)
+        self.assertEqual(query(stamp)['cascade'],dict(base=stamp,lines=[]))
+        c.acquisition.snapshot=lambda:dict(receiving=False)
+        self.assertEqual(query(stamp)['cascade'],dict(base=0,lines=[]))
+        self.assertIsNone(query(0)['lr'])
 
     def test_multichannel(self):
         def view():
