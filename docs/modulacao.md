@@ -1,10 +1,22 @@
 # Modulação por emissora
 
-Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta mono e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
+Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no menu. Escolha uma das emissoras disponíveis para sua conta. **Ouvir** inicia a escuta e **Parar** a encerra. A troca de canal também encerra a escuta. Há uma captura USB por canal, compartilhada por todos os usuários.
+
+## Escuta e sincronismo
+
+Em **Monitor** ou **Modulação**, inicie a escuta e selecione **Mono** ou **Estéreo**. A aba começa em estéreo automático e mantém a preferência ao alternar entre emissoras. A seleção atua localmente sobre o áudio e não muda a sintonia, os alarmes nem as gravações mono.
+
+O LED verde indica decodificação estéreo sincronizada no trecho que está tocando. O decodificador verifica a amplitude e a coerência de fase do piloto, recupera a referência de 38 kHz, demodula a diferença e aplica a mesma deênfase à soma e à diferença. A matriz reconstrói os dois canais no navegador. O LED pode estar aceso em uma locução centralizada com conteúdo idêntico em L e R. Ele não verifica o dispositivo de saída do ouvinte.
+
+A perda de sincronismo ou a recepção sem qualidade suficiente desliga o LED e suprime o canal de diferença. A escuta continua em mono quando há áudio disponível. O estéreo retorna automaticamente quando o sincronismo volta, salvo se **Mono** estiver selecionado. A interrupção do receptor encerra a escuta.
+
+O gráfico histórico mantém o pico de cada bloco de 250 ms. A agulha de modulação, os picos instantâneos e os VUs de áudio e RF usam dez janelas de 25 ms por bloco. O navegador pode descartar quadros visuais atrasados. A retenção e o histórico permitem conferir os picos. A injeção é estimada por bloco. Os indicadores de estado e alarmes continuam independentes da reprodução.
+
+O navegador usa o relógio de saída do áudio para mostrar os valores do canal ouvido. A reserva começa em 120 ms e pode subir até 350 ms após interrupções. Esses tempos não incluem a aquisição do bloco, rede, processamento ou latência dos alto-falantes e fones. A sincronização é aproximada. O fluxo usa cerca de 1,03 Mbit/s por ouvinte em ambos os modos, permitindo alternar sem reconexão. Sem escuta, a tela usa apenas as leituras enviadas em lotes.
 
 ## Interpretação
 
-- O mostrador indica o maior módulo dos picos positivo e negativo de cada bloco de 250 ms. A referência de 100% é 75 kHz. O traço branco marca o pico retido e a marca vermelha indica o limite escolhido. A escala termina em 130% e o número central continua mostrando o valor calculado.
+- O mostrador indica o maior módulo dos picos positivo e negativo na janela de 25 ms. A referência de 100% é 75 kHz. O traço branco marca o pico retido e a marca vermelha indica o limite escolhido. A escala termina em 130% e o número central continua mostrando o valor calculado.
 - O histórico em memória cobre até 60 segundos. Mínima, média aritmética e máxima consideram apenas os picos de blocos válidos. A média de picos é diferente da potência MPX em dBr. A troca de sintonia, a correção de amplitude e o reinício descartam a janela. O histórico de ocorrências permanece separado.
 - A demodulação usa um ramo de banda larga antes da deênfase. O receptor digitaliza a 1,024 MS/s. O processamento filtra o canal, reduz para 512 kS/s, calcula as diferenças de fase, retira a média e aplica transição de 80 a 92 kHz. Descarta 1 ms em cada extremidade para evitar transientes. Picos muito curtos nessa região podem passar despercebidos.
 - Uma janela Hann de 200 ms estima as injeções pelo desvio de pico de uma senoide de mesma potência, descontando o piso local. O piloto usa 19 kHz ±25 Hz. RDS e RDS2 usam ±2,25 kHz ao redor de 57, 66,5, 71,25 e 76 kHz. Um traço indica estimativa indisponível. Ruído e interferências também podem ocupar essas faixas. A confirmação de dados exige decodificação.

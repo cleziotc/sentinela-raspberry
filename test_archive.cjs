@@ -237,7 +237,7 @@ async function testAudio(ctx,nodes,state){
  first.push(bytes.slice(0,17))
  first.push(bytes.slice(17))
  await flush()
- assert.deepEqual(contexts[0].starts,[10.8,11.05])
+ assert.deepEqual(contexts[0].starts,[10.12,10.37])
  assert.equal(contexts[0].samples[0],-.5)
  assert.equal(nodes.audioNote0.textContent,'Ao vivo · Mono')
  nodes.volume0.value='23';nodes.volume0.oninput()
@@ -257,7 +257,53 @@ async function testAudio(ctx,nodes,state){
  await ctx.refresh()
  assert(nodes.play0.disabled&&contexts[2].closed)
  assert.equal(nodes.bar0.hidden,true)
- console.log('Escuta OK · troca, volume, blocos fragmentados e perda do receptor')
+ // Quadro FM41 fragmentado, relógio de saída atrasado e comutação local.
+ state.channels[0].m={audio:-21,rf:-25,pilot:-22,rds:-34}
+ state.channels[0].modulation={total:85,peak:85,limit:110,hold:3,trim:0}
+ await ctx.refresh()
+ let tick
+ ctx.requestAnimationFrame=fn=>{tick=fn;return 42}
+ ctx.cancelAnimationFrame=()=>{tick=null}
+ ctx.performance={now:()=>100}
+ ctx.window.AudioContext.prototype.createChannelMerger=()=>({connect(){}})
+ const old=ctx.fetch
+ ctx.fetch=async(...a)=>({...await old(...a),headers:{get:()=>'FM41'}})
+ nodes.play0.onclick()
+ await flush()
+ const stream=requests.at(-1),audio=contexts.at(-1)
+ const frame=new Uint8Array(32188),v=new DataView(frame.buffer)
+ v.setUint32(0,0x464d3431);v.setUint16(4,3,true)
+ for(let j=0;j<10;j++){
+  v.setFloat32(8+16*j,-17-j,true)
+  v.setFloat32(12+16*j,-24,true)
+  v.setFloat32(16+16*j,75-j,true)
+  v.setFloat32(20+16*j,-50,true)
+ }
+ stream.push(frame.slice(0,3));stream.push(frame.slice(3,190));stream.push(frame.slice(190))
+ await flush()
+ assert.deepEqual(audio.starts,[10.12,10.12])
+ audio.currentTime=10.21
+ let output=10.11
+ audio.getOutputTimestamp=()=>({contextTime:output,performanceTime:100})
+ tick()
+ assert.equal(nodes.led0.dataset.lock,'false')
+ output=10.124;tick()
+ assert.equal(nodes.led0.dataset.lock,'true')
+ assert.equal(nodes.mv0.textContent,'100,0%')
+ nodes.mono0.onclick()
+ assert.equal(nodes.led0.dataset.lock,'false')
+ nodes.stereo0.onclick()
+ output=10.15;tick()
+ assert.equal(nodes.led0.dataset.lock,'true')
+ assert.equal(nodes['0audiovalue'].textContent,'-18,0 dBr')
+ assert.equal(nodes.mv0.textContent,'98,7%')
+ output=10.18;tick()
+ assert.equal(nodes.led0.dataset.lock,'false')
+ assert.match(nodes.audioNote0.textContent,/Mono/)
+ assert.equal(requests.length,4)
+ nodes.play0.onclick()
+ assert(!tick&&stream.signal.aborted)
+ console.log('Escuta OK · troca, volume, blocos fragmentados, estéreo, LED e relógio de saída')
 }
 test('/').then(()=>test('/',true)).then(()=>test('/analiticos',true)).then(()=>test('/logs',true)).then(()=>test('/logs')).catch(e=>{console.error(e);process.exitCode=1})
 

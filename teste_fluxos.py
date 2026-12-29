@@ -29,7 +29,7 @@ except BrokenPipeError:
     m=monitor.Monitor(rows,sent.append)
     counts=[0]*4
     def run(c):
-        listener=c.audio.subscribe()
+        listener=c.audio.subscribe(sync=True)
         g=radio.stream(c.p,c.audio,c.acquisition)
         try:
             for i in range(41):
@@ -37,7 +37,9 @@ except BrokenPipeError:
                 with m.lock:
                     c.update(v)
                 packet=listener.get(timeout=2)
-                assert len(packet)==16000
+                assert len(packet)==32188
+                header=radio.FRAME.unpack_from(packet)
+                assert header[:3]==(b'FM41',1023,i+1), header[:3]
                 counts[c.slot-1]+=1
         finally:
             c.audio.unsubscribe(listener)

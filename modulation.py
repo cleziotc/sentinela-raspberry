@@ -56,8 +56,20 @@ def modulation(mixed):
     n1,n2 = median_noise(61500,63500),median_noise(78500,79900)
     streams = [_injection(psd,hz,2250,n1+(n2-n1)*ratio)
                for hz,ratio in [(66500,.25),(71250,.5),(76000,.8)]]
-    return dict(positive=100*float(composite.max()), negative=100*float(composite.min()),
+    # Dez janelas por bloco, preservando os cortes de borda de 1 ms.
+    edges = np.arange(10)*(_MOD_N//10)
+    edges[1:] -= 512
+    pos = np.maximum.reduceat(composite,edges)
+    neg = np.minimum.reduceat(composite,edges)
+    return dict(positive=100*float(pos.max()), negative=100*float(neg.min()),
+                peaks=list(zip((75*pos).tolist(),(75*neg).tolist())),
                 injection=[pilot,rds,*streams])
+
+
+def usable_mpx(m):
+    return (m.get('mpx') is not None and m.get('floor') is not None and
+            m.get('fading',1)<=.34 and m['rf']-m['floor']>=35 and
+            abs(m.get('offset_hz',0))<=25000)
 
 
 class ModulationMeter:
@@ -68,6 +80,7 @@ class ModulationMeter:
 
     def clear(self, reason='Aguardando sinal'):
         self.current = dict(quality=reason)
+        self.frames = deque(maxlen=3)
         self.hold = deque(maxlen=self.settings['hold']*4)
 
     def observe(self, m, tick, low):
@@ -76,8 +89,7 @@ class ModulationMeter:
             self.clear('RF baixa')
         elif not raw or m.get('floor') is None:
             self.clear('Sem medição')
-        elif (m.get('fading',1)>.34 or m['rf']-m['floor']<35 or
-              abs(m.get('offset_hz',0))>25000):
+        elif not usable_mpx(m):
             self.clear('Sinal instável')
         else:
             factor = 1+self.settings['trim']/100
@@ -85,6 +97,9 @@ class ModulationMeter:
             total = round(max(pos,-neg),1)
             if self.series and tick-self.series[-1][0]>.6:
                 self.hold.clear()
+                self.frames.clear()
+            if 'fast' in m:
+                self.frames.append((round(tick*1000),m['fast']))
             self.hold.append((tick,total))
             peak = max(v for at,v in self.hold if tick-at < self.settings['hold'])
             confidence = 'Alta' if m['rf']-m['floor']>=45 and m['fading']<.2 and m['clip']==0 else 'Moderada'

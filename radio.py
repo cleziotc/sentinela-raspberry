@@ -5,11 +5,12 @@ from pathlib import Path
 import sys
 import usb_radio
 from acquisition import Acquisition
-from modulation import DEFAULT_MOD, ModulationMeter, mod_settings, modulation
+from modulation import DEFAULT_MOD, ModulationMeter, mod_settings, modulation, usable_mpx
 import os
 import queue
 import select
 import subprocess
+import struct
 import threading
 import time
 
@@ -123,26 +124,44 @@ def _demodulate(z):
     return mpx, float(center)*75000
 
 
-def _audio_level(mpx, us=75):
+def _audio_level(mpx, us=75, windows=None):
     pole = POLES[us]
     a = signal.sosfilt(BAND, mpx)
     a = signal.lfilter([1-pole], [1, -pole], a)[4096:]
-    return db(np.mean(a*a))
+    power = a*a
+    if windows is not None:
+        windows.extend(_vu(power,4096+28))
+    return db(np.mean(power))
+
+
+def _vu(power, discarded):
+    # Mesmo nível e filtro do painel, mantendo a referência temporal do bloco.
+    edges = np.arange(10)*(RATE//40)
+    edges[1:] -= discarded
+    means = np.add.reduceat(power,edges) / np.diff(np.append(edges,len(power)))
+    return np.round(10*np.log10(np.maximum(means,1e-12)),1).tolist()
 
 
 def inspect(raw, audio=None):
     iq, mixed, base, clip = _rf_input(raw)
-    if audio is not None and clip < .1:
-        audio.offer(mixed, base)
     z = base[40:-40]
     mpx, offset = _demodulate(z)
     envelope = abs(z)
     fading = float(envelope.std() / max(float(envelope.mean()),1e-12))
-    return dict(rf=db(np.mean(envelope**2)), offset_hz=offset,
+    power = envelope**2
+    audio_vu = []
+    result = dict(rf=db(np.mean(power)), offset_hz=offset,
                 floor=spectral_floor(iq) if clip<.1 else None, fading=fading,
                 mpx=modulation(mixed) if clip<.001 else None,
-                audio=_audio_level(mpx, audio.us if audio else 75), clip=round(100*float(clip), 4),
+                audio=_audio_level(mpx, audio.us if audio else 75, audio_vu), clip=round(100*float(clip), 4),
                 **_multiplex_levels(mpx))
+    if result['mpx']:
+        peaks = result['mpx'].pop('peaks')
+        result['fast'] = [[a,r,round(p,3),round(n,3)]
+                          for a,r,(p,n) in zip(audio_vu,_vu(power,28),peaks)]
+    if audio is not None and clip < .001:
+        audio.offer(mixed, base, result)
+    return result
 
 
 def _multiplex_levels(mpx):
@@ -177,9 +196,78 @@ class Mono:
         z = np.concatenate(([self.last], head[edge:2*edge], base))
         self.last = z[-1]
         mpx = np.angle(z[1:] * z[:-1].conj()) * (RATE / (2*np.pi*75000))
+        self.mpx = mpx
         mono, self.zi = signal.sosfilt(self.filters, mpx, zi=self.zi)
         mono, self.deemph = signal.lfilter([1-pole], [1, -pole], mono, zi=self.deemph)
         return (np.clip(mono[::8], -1, 1)*32767).round().astype('<i2').tobytes()
+
+
+# FM41: assinatura, máscara de estéreo, sequência, 10 leituras (L+R, RF, +kHz, −kHz)
+# e 5 injeções. Seguem 8000 amostras M e 8000 S em PCM s16le a 32 kHz.
+FRAME = struct.Struct('<4sHH45f')
+
+
+class Stereo:
+    """Recuperação síncrona do piloto em janelas de 5 ms, só durante escuta."""
+    size = RATE//200
+    window = np.hanning(size)
+    ref = (2j*window/window.sum()) * np.exp(-2j*np.pi*19000*np.arange(size)/RATE)
+    phase38 = np.tile(2*np.pi*38000*np.arange(256)/RATE, RATE//4//256)
+    centers = (np.arange(50)+.5)*size-.5
+    positions = np.arange(RATE//4)
+    fade = np.linspace(0,1,96)
+
+    def __init__(self):
+        self.zi = np.zeros((len(Mono.filters), 2))
+        self.deemph = np.zeros(1)
+        self.locked = False
+        self.last = None
+
+    def side(self, mpx, us, good):
+        if not good:
+            self.__init__()
+            return 0, bytes(16000)
+        # Um piloto senoidal fornece a fase de referência de sin(2φ).
+        pilot = (mpx.reshape(50,self.size)*self.ref).sum(axis=1)
+        phase = np.unwrap(np.angle(pilot))
+        slope = np.diff(phase)
+        level = abs(pilot).reshape(10,5)
+        angles = phase.reshape(10,5)
+        # Margem para erro do relógio. Rejeitar energia sem coerência de fase.
+        valid = ((level.min(axis=1)>.035) & (level.max(axis=1)<.16) &
+                 (np.ptp(angles,axis=1)<.55) &
+                 (abs(np.diff(angles,axis=1)).max(axis=1)<.22))
+        valid[1:] &= abs(slope[4::5])<.22
+        if self.last is not None:
+            valid[0] &= abs(np.angle(pilot[0]*self.last.conjugate()))<.22
+        self.last = pilot[-1]
+        # Corrigir a fase dentro do bloco, inclusive com desvio do cristal.
+        tracked = np.interp(self.positions,self.centers,phase)
+        diff = 2*mpx*np.sin(self.phase38 + 2*tracked)
+        diff, self.zi = signal.sosfilt(Mono.filters,diff,zi=self.zi)
+        pole = POLES[us]
+        diff, self.deemph = signal.lfilter([1-pole],[1,-pole],diff,zi=self.deemph)
+        sub = diff[::8].reshape(10,800)
+        mask = 0
+        for j,ok in enumerate(valid):
+            if not ok:
+                sub[j].fill(0)
+            else:
+                mask |= 1 << j
+                if not self.locked:
+                    sub[j,:96] *= self.fade
+                if j<9 and not valid[j+1]:
+                    sub[j,-96:] *= self.fade[::-1]
+            self.locked = bool(ok)
+        return mask, (np.clip(sub,-1,1)*32767).round().astype('<i2').tobytes()
+
+    def frame(self, mpx, mono, us, m, rf_limit):
+        good = m['rf']>=rf_limit and usable_mpx(m)
+        mask,side = self.side(mpx,us,good)
+        samples = [v for a,r,p,n in m['fast'] for v in
+                   (a,r,p if good else math.nan,n if good else math.nan)]
+        injections = [v if good and v is not None else -1 for v in m['mpx']['injection']]
+        return FRAME.pack(b'FM41',mask,m['serial'],*samples,*injections)+mono+side
 
 
 class ClipRing:
@@ -257,6 +345,8 @@ class AudioFeed:
         self.source = None
         self.listeners = set()
         self.us = 75
+        self.rf_limit = -85
+        self.serial = 0
         self.cpu_seconds = 0.0
         self.recorder = None
 
@@ -271,13 +361,14 @@ class AudioFeed:
         threading.Thread(target=self._run, args=(source,), daemon=True).start()
         self.source = source
 
-    def subscribe(self):
+    def subscribe(self, sync=False):
         with self.lock:
             if len(self.listeners) >= 4:
                 return None
             if self.source is None:
                 self._start()
             listener = queue.Queue(4)
+            listener.sync = sync
             self.listeners.add(listener)
             return listener
 
@@ -308,7 +399,7 @@ class AudioFeed:
         with self.lock:
             self._stop()
 
-    def offer(self, mixed, base):
+    def offer(self, mixed, base, readings):
         with self.lock:
             ring = self.recorder
             if self.source is None:
@@ -318,7 +409,12 @@ class AudioFeed:
             seq = ring.advance() if ring else 0
             n = len(FIR)-1
             try:
-                self.source.put_nowait((mixed[:n].copy(), mixed[-n:].copy(), base[n//4:BLOCK//4], ring, seq))
+                sync = any(q.sync for q in self.listeners)
+                if sync:
+                    self.serial = (self.serial+1) & 65535
+                    readings['serial'] = self.serial
+                self.source.put_nowait((mixed[:n].copy(), mixed[-n:].copy(), base[n//4:BLOCK//4],
+                                        ring, seq, self.us, readings if sync else None))
             except queue.Full:
                 self._stop()
                 if ring:
@@ -328,11 +424,19 @@ class AudioFeed:
     def _run(self, source):
         try:
             decoder = Mono()
+            stereo = None
             while (block := source.get()) is not None:
                 begin = time.thread_time()
-                packet = decoder.pcm(*block[:3], us=self.us)
+                ring,seq,us,readings = block[3:]
+                packet = decoder.pcm(*block[:3], us=us)
+                framed = None
+                if readings is not None:
+                    if stereo is None:
+                        stereo = Stereo()
+                    framed = stereo.frame(decoder.mpx, packet, us, readings, self.rf_limit)
+                else:
+                    stereo = None
                 elapsed = time.thread_time() - begin
-                ring,seq = block[3:]
                 with self.lock:
                     if source is not self.source:
                         return
@@ -341,7 +445,8 @@ class AudioFeed:
                         ring.accept(seq,packet)
                     for listener in tuple(self.listeners):
                         try:
-                            listener.put_nowait(packet)
+                            if not listener.sync or framed is not None:
+                                listener.put_nowait(framed if listener.sync else packet)
                         except queue.Full:
                             self.listeners.remove(listener)
                             self._end(listener)

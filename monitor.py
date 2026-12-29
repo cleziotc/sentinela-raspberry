@@ -429,7 +429,7 @@ class Channel:
         diag = self.carrier.observe(m,self.p,tick,suspend)
         self.mod.observe(m,tick,suspend)
         if 'mpx' in m:
-            m = {k:v for k,v in m.items() if k!='mpx'}
+            m = {k:v for k,v in m.items() if k not in ('mpx','fast')}
         if self.error:
             self.incidents.finish('sdr')
             self.event('sdr', 'recovery', 'Receptor · leituras retomadas')
@@ -1239,6 +1239,7 @@ class Monitor:
         settings = self.mod_configs.get(self.mod_key(c))
         c.mod = radio.ModulationMeter(settings)
         c.audio.us = c.mod.settings['us']
+        c.audio.rf_limit = c.p['limits']['rf']
 
     def set_mod(self,data):
         with self.lock:
@@ -1281,9 +1282,10 @@ class Monitor:
                 now = time.monotonic()
                 data.update(slot=c.slot,identity=self.mod_key(c),gain=None if c.p['agc'] else c.p['gain'],
                             settings=c.mod.settings,current=c.mod.current,carrier=c.carrier.current,
-                            signal=c.m, acquisition=c.acquisition.snapshot(),series=c.mod.window(now))
+                            signal=c.m, acquisition=c.acquisition.snapshot(),series=c.mod.window(now),
+                            frames=list(c.mod.frames))
                 if self.live and not data['acquisition']['receiving'] and not c.error:
-                    data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={})
+                    data.update(current=dict(quality='Aguardando leitura'), signal=None, carrier={},frames=[])
             return data
 
     def usb_devices(self):
@@ -1448,6 +1450,7 @@ class Monitor:
                     if any(c.p[key][k] != new[key][k] for key in ('limits','delays')):
                         c.reset_timer(k)
                 c.p = new
+                c.audio.rf_limit = new['limits']['rf']
                 if c.audio.recorder:
                     c.audio.recorder.resize(max(new['delays'].values()))
             self.rows = candidate
@@ -3390,7 +3393,8 @@ def handler(monitor, password, box=None, display=False):
                     return self.reply(403,b'{}')
                 c = monitor.channels[index]
                 audio = c.audio
-                listener = audio.subscribe() if c.m and not c.error else None
+                sync = self.headers.get('X-FM-Audio') == 'FM41'
+                listener = audio.subscribe(sync=sync) if c.m and not c.error else None
             if listener is None:
                 return self.reply(503, b'{}')
             try:
@@ -3398,6 +3402,9 @@ def handler(monitor, password, box=None, display=False):
                 self.request.settimeout(2)
                 self.close_connection = True
                 self.send_response(200)
+                if sync:
+                    self.send_header('X-FM-Audio','FM41')
+                    self.send_header('X-Accel-Buffering','no')
                 self.send_header('Content-Type', 'application/octet-stream')
                 self.send_header('Cache-Control', 'private, no-store, no-transform')
                 self.send_header('Cross-Origin-Resource-Policy', 'same-origin')

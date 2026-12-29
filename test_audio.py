@@ -112,3 +112,70 @@ class Audio(unittest.TestCase):
         self.assertEqual(res.read(), b'')
         self.assertIsNone(self.feed.source)
         self.assertEqual(get().status, 503)
+
+
+    def test_frame_clock_and_fallback(self):
+        self.c.update(radio.inspect(self.raw))
+        get = self.server()
+        response = get(headers={**self.headers,'X-FM-Audio':'FM41'})
+        self.assertEqual(response.getheader('X-FM-Audio'),'FM41')
+        mono = self.feed.subscribe()
+        for serial,mode in enumerate(['normal','mono','normal','noise'],1):
+            readings = radio.inspect(radio.synthetic(mode), self.feed)
+            self.c.acquisition.received(1,self.feed)
+            self.c.update(readings)
+            data = response.read(32188)
+            magic,lock,n,*values = radio.FRAME.unpack_from(data)
+            self.assertEqual((magic,n),(b'FM41',serial))
+            self.assertEqual(self.c.m['serial'],n)
+            self.assertEqual(data[188:16188],mono.get(timeout=2))
+            if mode=='normal':
+                self.assertEqual(lock & 1022,1022)  # primeira janela pode estar readquirindo
+                view=self.app.modulation_view(1)
+                a=np.array(values[:40]).reshape(10,4)
+                np.testing.assert_allclose(a,view['frames'][-1][1],atol=.001)
+                self.assertAlmostEqual(a[:,2].max(),view['current']['positive'],delta=.051)
+                self.assertAlmostEqual(a[:,3].min(),view['current']['negative'],delta=.051)
+            else:
+                self.assertEqual(lock,0)
+                self.assertFalse(any(data[16188:]))
+        self.c.fault('Perda de leitura')
+        self.assertEqual(response.read(),b'')
+        self.assertFalse(self.c.mod.frames)
+
+    def test_stereo_separation_phase_and_loss(self):
+        t=np.arange(radio.BLOCK)/radio.FS
+        for hz,left,us in [(19000,True,75),(19000,False,50),(19002,True,50),(19017,True,75)]:
+            phase=2*np.pi*hz*t+.71
+            tone=.25*np.sin(2*np.pi*1000*t)
+            mpx=tone+.09*np.sin(phase)+(1 if left else -1)*tone*np.sin(2*phase)
+            z=.65*np.exp(2j*np.pi*((radio.RATE+1200)*t+75000*np.cumsum(mpx)/radio.FS))
+            raw=np.rint(127.5*(1+z.astype('complex64').view('f'))).astype('u1').tobytes()
+            self.feed.us=us
+            q=self.feed.subscribe(sync=True)
+            radio.inspect(raw,self.feed)
+            data=q.get(timeout=2)
+            self.feed.unsubscribe(q)
+            lock=radio.FRAME.unpack_from(data)[1]
+            mid,side=np.frombuffer(data[188:],'<i2').astype(float).reshape(2,-1)[:,500:]
+            if hz==19017:
+                self.assertEqual(lock,0)
+                self.assertEqual(np.max(abs(side)),0)
+            else:
+                self.assertEqual(lock,1023)
+                a,b=mid+side,mid-side
+                if not left:
+                    a,b=b,a
+                self.assertGreater(20*np.log10(np.linalg.norm(a)/np.linalg.norm(b)),27)
+
+    def test_stereo_dropout_inside_block(self):
+        t=np.arange(radio.RATE//4)/radio.RATE
+        x=.09*np.sin(2*np.pi*19000*t)
+        x[4*6400:6*6400]=0
+        stereo=radio.Stereo()
+        mask,pcm=stereo.side(x,75,True)
+        self.assertEqual(mask & 0b110000,0)
+        self.assertTrue(mask & 1)
+        self.assertTrue(mask & 512)
+        self.assertFalse(any(pcm[6400:9600]))
+        self.assertEqual(stereo.side(x,75,False),(0,bytes(16000)))

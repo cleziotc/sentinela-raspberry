@@ -80,6 +80,14 @@ dialog footer{justify-content:flex-end}
  #list{flex-wrap:wrap}#list button{flex-basis:45%}
  #expand{top:2%;right:1%}
 }
+
+.audioModes{display:inline-flex;align-items:center;border:1px solid #344b62;background:#0a1625;border-radius:8px;overflow:hidden;font-size:13px}
+.audioModes button{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:0;cursor:pointer;font:inherit;font-weight:600;background:transparent;color:#afc3d9;padding:6px 9px}
+.audioModes button[aria-pressed=true]{color:#f2f7ff;background:#253e55}
+.audioModes button:focus-visible{outline:2px solid #78bafd;outline-offset:-2px}
+.stereoLed{width:9px;height:9px;border-radius:50%;background:#08101b;box-shadow:0 0 0 1px #50627a}
+.stereoLed[data-lock=true]{background:#51efb7;box-shadow:0 0 8px #51efb799}
+.audioModes[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -313,11 +321,72 @@ const api=(...args)=>(globalThis.fmFetch||fetch)(...args)
 let selected=null,signature='',pending=null,timer,request
 let slot=Number(location.hash.slice(1).split('-')[0])||0
 let openSettings=location.hash==='#'+slot+'-ajustes'
+let visual={last:0,queue:[]},visibleSeries=null
+function cancelFrames(){
+ if(visual.animation)cancelAnimationFrame(visual.animation)
+ visual={last:0,queue:[]}
+}
+function drawInstant(sample,owner,now){
+ const live=liveLevels(sample,selected.settings,owner,now)
+ if(!valid(live.current.total))live.current={quality:'Sem medição'}
+ const data={...selected,...live}
+ gauge(data);levels(data)
+ return live.current
+}
+function followSound(i,sample,block,j){
+ if(!selected)return
+ if(visual.last)cancelFrames()
+ drawInstant(sample,player,outputTime(player.ctx))
+ if(player.rendered===block)return
+ player.rendered=block
+ // O histórico contém blocos completos. Não adiantar o pico do bloco em reprodução.
+ const serial=selected.signal?.serial
+ const ahead=serial==null?0:(serial-block.serial+65536)%65536
+ const drop=serial==null?1:ahead<=12?ahead+1:0
+ const series=drop?selected.series.slice(0,-drop):selected.series
+ const delay=series.at(-1)?.[0]||0
+ visibleSeries=series.map(([age,total,sub])=>[age-delay,total,sub])
+ const injection=block.injection.map(v=>valid(v)?v*(1+selected.settings.trim/100):null)
+ historyChart({...selected,series:visibleSeries})
+ injections({...selected,series:visibleSeries,current:{injection}})
+}
+// Sem escuta, consumir cada janela uma vez. Uma aba lenta descarta blocos antigos.
+function animateMeters(){
+ visual.animation=0
+ if(!selected||document.hidden||player?.side)return
+ const now=performance.now()
+ let sample
+ while(visual.queue.length&&visual.queue[0].at<=now)sample=visual.queue.shift().sample
+ if(sample)drawInstant(sample,visual,now/1000)
+ if(visual.queue.length)visual.animation=requestAnimationFrame(animateMeters)
+}
 function draw(data){
- historyChart(data);gauge(data);levels(data);injections(data);confidence(data)
+ confidence(data)
+ if(player?.side&&player.shown&&data.signal)return
+ visibleSeries=data.series
+ historyChart(data);injections(data)
+ if(!valid(data.current.total)||!data.frames?.length||document.hidden){
+  cancelFrames()
+  gauge(data);levels(data);return
+ }
+ const now=performance.now()
+ let batches=data.frames.filter(([id])=>id>visual.last)
+ if(!visual.last||batches.length>2||batches[0]?.[0]-visual.last>650){
+  cancelFrames()
+  batches=batches.slice(-1)
+ }
+ for(const [id,samples] of batches){
+  // Limitar a fila a poucos blocos mesmo após uma aba oculta ou rede lenta.
+  if(visual.queue.length>20)visual.queue=[]
+  const start=Math.max(now,(visual.queue.at(-1)?.at??now-25)+25)
+  samples.forEach((sample,i)=>visual.queue.push({at:start+i*25,sample}))
+  visual.last=id
+ }
+ if(!visual.animation)animateMeters()
 }
 function reset(){
  stopListening()
+ cancelFrames();visibleSeries=null
  selected=null;signature='';recent=[]
  $('content').hidden=$('deemph').hidden=true
  if($('edit').open)$('edit').close()
@@ -408,7 +477,7 @@ async function refresh(){
   console.error(err)
  }finally{
   clearTimeout(timeout)
-  if(controller===request)timer=setTimeout(refresh,document.hidden?2000:selected?250:1200)
+  if(controller===request)timer=setTimeout(refresh,document.hidden?2000:selected?215:1200)
  }
 }
 function editSettings(){
@@ -438,7 +507,7 @@ $('form').onsubmit=async e=>{
 $('choose').onchange=e=>change(Number(e.target.value))
 $('expand').onclick=()=>{
  $('expand').setAttribute('aria-pressed',String($('graphBox').classList.toggle('large')))
- if(selected)historyChart(selected)
+ if(selected)historyChart({...selected,series:visibleSeries||selected.series})
 }
 window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&$('graphBox').classList.contains('large'))$('expand').click()

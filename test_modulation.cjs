@@ -53,6 +53,22 @@ async function test(){
   for(const [id,x,y] of [['graph',0,0],['dial',1246,0],['meter',0,546],['injection',704,546],['confidence',1246,546]])g.drawImage(images[id],x,y)
   fs.writeFileSync(process.env.FM_TEST_CANVAS,out.toBuffer('image/png'))
  }
+ let advance,now=1000
+ ctx.performance={now:()=>now}
+ ctx.requestAnimationFrame=fn=>{advance=fn;return 1}
+ ctx.cancelAnimationFrame=()=>{advance=null}
+ const samples=Array.from({length:10},(_,i)=>[-12-i,-15,75-i,-42])
+ ctx.show({...data,frames:[[25,samples]]})
+ assert.match(nodes.dial['aria-label'],/100,0%/)
+ now+=51;advance()
+ assert.match(nodes.dial['aria-label'],/97,3%/)
+ assert.match(nodes.meter['aria-label'],/14,0 dBr/)
+ const block={serial:41,mask:1023,injection:[9,3,null,null,null]}
+ ctx.block=block
+ vm.runInNewContext("player={ctx:{currentTime:10},i:0,side:true,shown:block};followSound(0,[-9,-28,72,-55],block,0);player=null",ctx)
+ assert.match(nodes.dial['aria-label'],/96,0%/)
+ assert.match(nodes.meter['aria-label'],/28,0 dBFS/)
+ assert.match(nodes.injection['aria-label'],/Piloto 9,0%/)
  nodes.settings.onclick()
  nodes.us.value='50'
  await nodes.form.onsubmit({preventDefault:noop})
