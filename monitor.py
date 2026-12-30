@@ -238,9 +238,99 @@ class Incidents:
         return [item for _, item in sorted(items, key=lambda pair: pair[0])]
 
 
+class RDSGallery:
+    """Quatro recepções distintas por emissora. A aquisição nunca espera pelo disco."""
+    def __init__(self, config, live):
+        self.path = config.with_suffix('.rds2.sqlite' if live else '.demo-rds2.sqlite') if config else None
+        self.lock = threading.Lock()
+        self.active = {}
+        self.pending = deque()
+        self.thread = None
+
+    def bind(self, channel):
+        key = (channel.slot,channel.p['name'],float(channel.p['mhz']))
+        channel.gallery = self
+        channel.gallery_key = key
+        with self.lock:
+            if self.active.get(key[0],(None,))[0]==key:
+                return
+            self.active[key[0]] = (key,(),False)
+            if self.path and (self.thread or self.path.exists()):
+                self._schedule(key,None)
+
+    def get(self,key):
+        with self.lock:
+            station,entries,error = self.active[key[0]]
+            return (entries,error) if key==station else ((),False)
+
+    def receive(self,key,entry):
+        with self.lock:
+            station,entries,error = self.active[key[0]]
+            if key!=station or any(meta['id']==entry[0]['id'] for meta,_,_ in entries):
+                return
+            if not self.path:
+                self.active[key[0]] = (key,(entry,)+entries[:3],False)
+            else:
+                self._schedule(key,entry)
+
+    def _schedule(self,key,entry):
+        if len(self.pending)>=32:
+            self.active[key[0]] = (key,self.active[key[0]][1],True)
+            return
+        self.pending.append((key,entry))
+        if not self.thread:
+            self.thread = threading.Thread(target=self._drain,daemon=True,name='galeria-rds2')
+            self.thread.start()
+
+    def _drain(self):
+        while True:
+            with self.lock:
+                if not self.pending:
+                    self.thread = None
+                    return
+                key,entry = self.pending.popleft()
+            try:
+                entries = self._store(key,entry)
+            except (sqlite3.Error,OSError,ValueError,TypeError,KeyError) as exc:
+                print('Galeria RDS2 indisponível ·',type(exc).__name__,flush=True)
+                entries = None
+            with self.lock:
+                station,old,_ = self.active[key[0]]
+                if station==key:
+                    self.active[key[0]] = (key,old if entries is None else entries,entries is None)
+
+    def _store(self,key,entry):
+        station = json.dumps(key,ensure_ascii=False)
+        with contextlib.closing(sqlite3.connect(self.path,timeout=2)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS gallery(
+                seq INTEGER PRIMARY KEY, station TEXT NOT NULL, digest TEXT NOT NULL,
+                meta TEXT NOT NULL, mime TEXT NOT NULL, picture BLOB NOT NULL,
+                UNIQUE(station,digest))""")
+            if entry:
+                meta,mime,raw = entry
+                db.execute("""INSERT INTO gallery(station,digest,meta,mime,picture) VALUES(?,?,?,?,?)
+                              ON CONFLICT(station,digest) DO NOTHING""",
+                           (station,meta['id'],json.dumps(meta,allow_nan=False),mime,raw))
+                # Inserção e descarte são atômicos, inclusive se o cartão encher.
+                db.execute("""DELETE FROM gallery WHERE station=? AND seq NOT IN
+                              (SELECT seq FROM gallery WHERE station=? ORDER BY seq DESC LIMIT 4)""",
+                           (station,station))
+            entries = []
+            for digest,meta,mime,raw in db.execute(
+                    'SELECT digest,meta,mime,picture FROM gallery WHERE station=? ORDER BY seq DESC LIMIT 4',
+                    (station,)):
+                info = json.loads(meta)
+                if (mime not in ('image/png','image/jpeg') or len(raw)>163840
+                        or digest!=info['id'] or hashlib.sha256(raw).hexdigest()!=digest):
+                    raise ValueError('Imagem inválida na galeria')
+                entries.append((info,mime,raw))
+            return tuple(entries)
+
+
 class Channel:
     def __init__(self, p, notify, slot=1, history=None):
         self.slot, self.history = slot, history
+        self.gallery = None
         self.p = p
         self.notify = notify
         self.generation = 0
@@ -431,6 +521,9 @@ class Channel:
         diag = self.carrier.observe(m,self.p,tick,suspend)
         self.mod.observe(m,tick,suspend)
         self.broadcast = None if suspend else m.get('_broadcast')
+        if self.gallery and self.broadcast:
+            for receipt in self.broadcast.get('_completed',()):
+                self.gallery.receive(self.gallery_key,receipt)
         if 'mpx' in m or '_broadcast' in m:
             m = {k:v for k,v in m.items() if k not in ('mpx','fast','_broadcast')}
         if self.error:
@@ -1241,7 +1334,9 @@ class Monitor:
                         self.mod_configs[key] = radio.mod_settings(dict(self.mod_configs[key],power_limit=limit))
             except (OSError, ValueError, AttributeError):
                 print('Ajustes de potência MPX inválidos.',flush=True)
+        self.gallery = RDSGallery(config,live)
         for c in self.channels:
+            self.gallery.bind(c)
             self.load_mod(c)
 
         self.panels = RemotePanels(self,config.with_suffix('.panels.json')) if live and config else None
@@ -1315,6 +1410,9 @@ class Monitor:
             for c,station in zip(self.channels,station_keys(self.rows)):
                 if c.slot!=slot or (scope is not None and station not in scope):
                     continue
+                for meta,mime,picture in self.gallery.get(c.gallery_key)[0]:
+                    if key==meta['id']:
+                        return mime,picture
                 if (c.p['enabled'] and c.m and not c.error and c.broadcast
                         and (not self.live or c.acquisition.snapshot()['receiving'])):
                     return c.broadcast.get('_images',{}).get(key)
@@ -1340,7 +1438,9 @@ class Monitor:
                 service = c.broadcast if available else None
                 data['service'] = service['info'] if service else {}
                 if rds:
-                    data.update(broadcast={k:v for k,v in service.items() if k!='_images'} if service else None,
+                    entries,error = self.gallery.get(c.gallery_key)
+                    data.update(gallery=[meta for meta,_,_ in entries],galleryError=error,
+                                broadcast={k:v for k,v in service.items() if not k.startswith('_')} if service else None,
                                 spectrumLine=c.mod.cascade[-1][1] if available and c.mod.cascade else None,
                                 power=c.mod.power if available else None)
                 elif stereo is not None:
@@ -1468,6 +1568,7 @@ class Monitor:
                 reset_audio = retune or c.p['name']!=p['name']
                 c.p = p
                 if reset_audio:
+                    self.gallery.bind(c)
                     self.load_mod(c)
                 if self.clips and reset_audio:
                     self.clips.attach(i,c)

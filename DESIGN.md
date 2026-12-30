@@ -47,3 +47,9 @@ Mostrar na própria linha do arquivo a contagem exata de bytes e, abaixo da barr
 - Manter os cartões **Em execução** e **Última versão estável**, o estado da atualização, as notas e o histórico local.
 - Preservar o seletor **Restaurar versão local** com até três versões anteriores compatíveis presentes no equipamento. Atualizar os números a cada release e manter a seleção enquanto a página consulta o estado.
 - Representar também a lista vazia, a confirmação da troca e a opção **Voltar à instalada** quando uma versão restaurada estiver em execução. Manter visível o aviso sobre reinício, proteção dos logs e auditoria.
+
+## Galeria RDS2 na v0.7.3
+
+A faixa **Imagens recebidas** fica abaixo das duas colunas do RDS2. Cada miniatura indica o tipo, a hora e a data de conclusão. A primeira tem o destaque **Mais recente**. No computador há quatro posições lado a lado. Em telas menores a faixa passa para duas ou uma coluna.
+
+A ampliação mantém a tela e a escuta atuais. A janela reúne a imagem sem cortes, os dados técnicos, a identificação da emissora e uma fila de miniaturas. O efeito de abertura respeita a preferência de movimento reduzido. Se a imagem aberta sair da fila, ela continua visível até o usuário navegar ou fechar.

@@ -218,6 +218,7 @@ class BroadcastDecoder:
         self.clear_files()
 
     def clear_files(self):
+        self.completed = []
         self.pipes = {}
         self.latest = {}
         self.images = {}
@@ -280,6 +281,12 @@ class BroadcastDecoder:
             key = hashlib.sha256(raw).hexdigest()
             self.images[file.kind] = (mime,raw)
             self.latest[file.kind] = dict(id=key,width=w,height=h,format=mime[6:].upper(),crc=file.crc)
+            # Guardar o diagnóstico antes que outro grupo altere o canal RFT.
+            receipt = file.snapshot(pipe,now,None)
+            receipt.pop('image')
+            receipt.update({k:v for k,v in self.latest[file.kind].items() if k!='crc'})
+            receipt.update(kind=file.kind,at=int(time.time()),pi=self.pi)
+            self.completed.append((receipt,mime,raw))
             status = 'recebido com CRC' if file.crc else 'recebido sem CRC de arquivo'
             if file.recovered:
                 status += f' · recuperados {file.recovered}'
@@ -317,6 +324,8 @@ class BroadcastDecoder:
             files[f.kind] = f.snapshot(pipe,now,self.latest.get(f.kind))
         for k in set(self.images)-set(files):
             del self.images[k],self.latest[k]
+        if self.completed:
+            base['_completed'],self.completed = self.completed,[]
         base.update(upper=streams,events=list(self.events),files=files,
                     _images={self.latest[k]['id']:v for k,v in self.images.items() if k in files})
         return base

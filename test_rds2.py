@@ -8,11 +8,11 @@ import zlib
 from test_rds import composite, group, modulate, np, radio, station
 
 
-def png():
+def png(red=0):
     def chunk(name,data):
         return struct.pack('>I',len(data))+name+data+struct.pack('>I',binascii.crc32(name+data))
     return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',1,1,8,2,0,0,0))
-            +chunk(b'IDAT',zlib.compress(b'\0\0\xff\xdd'))+chunk(b'IEND',b''))
+            +chunk(b'IDAT',zlib.compress(bytes([0,red,255,221])))+chunk(b'IEND',b''))
 
 
 def transfer(blob,pipe=3,aid=0xff7f,crc=True):
@@ -51,8 +51,12 @@ class Upper(unittest.TestCase):
             bits = bits_for(file[:2]+file[2+i::3])
             x += composite(bits,16,ppm=19,level=.027,carrier=hz,start=34*i)
         path = radio.ModulationPath()
+        receipts = []
         for block in x:
             state = radio.inspect(modulate(block),path=path,decoder=self.decoder)['_broadcast']
+            receipts.extend(state.get('_completed',()))
+        self.assertTrue(receipts)
+        self.assertTrue(all(raw==png() and info['crc']=='OK' for info,_,raw in receipts))
         self.assertEqual(state['info']['ps'],'CLASSIC')
         for s in state['upper']:
             self.assertTrue(s['sync'])
@@ -148,6 +152,7 @@ class Upper(unittest.TestCase):
                     self.assertEqual(stats['fileId'],6)
                     self.assertEqual(stats['version'],0)
                     self.assertFalse(self.decoder.images)
+                    self.assertFalse(self.decoder.completed)
                     for row in rows[:prefix]:
                         self.decoder.receive(*row,81)
                     for i,row in enumerate(rows[prefix:]):
@@ -155,7 +160,11 @@ class Upper(unittest.TestCase):
                         if i==missing:
                             break
                     self.assertEqual(self.decoder.images['logo'],('image/jpeg',raw))
+                    [(receipt,mime,blob)] = self.decoder.completed
+                    self.assertEqual((mime,blob),('image/jpeg',raw))
                     stats = file.snapshot(4,200,None)
+                    for key in ('size','fileId','version','cycles','recovered','repeated','crc','seconds','speed'):
+                        self.assertEqual(receipt[key],stats[key])
                     self.assertEqual(stats['status'],'Recebido')
                     self.assertEqual(stats['received'],13294)
                     self.assertEqual(stats['recovered'],1)

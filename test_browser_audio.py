@@ -59,8 +59,17 @@ PROBE = b"""<script>
   if(!$('led0')||$('led0').dataset.lock!=='true'||!samples.some(x=>Math.abs(x)>.01))return
   if(!player.reading)return
   if(location.hash==='#estereo-1'&&!shownStereo?.locked)return
+  if(location.hash==='#rds-1'&&first===undefined){
+   $('gTile0').click()
+   if(!$('rViewer').open)return report('galeria')
+  }
   first??=player.reading.at
   if(player.reading.at-first>=.5){
+   if(location.hash==='#rds-1'){
+    if(!$('rViewer').open)return report('janela fechou')
+    if(!$('gFocusArt').querySelector('img')?.naturalWidth)return
+    $('gClose').click()
+   }
    $('mono0').click()
    if($('led0').dataset.lock!=='false')return report('LED mono')
    play.click()
@@ -76,6 +85,11 @@ class BrowserAudio(unittest.TestCase):
     def test_play_both_pages(self):
         app = monitor.Monitor(json.loads(Path('tests/dupla.json').read_text()), lambda _: None, True)
         channel = app.channels[0]
+        from test_rds2 import png, transfer
+        decoder = radio.BroadcastDecoder(radio.RDSDecoder)
+        for i,row in enumerate(transfer(png())):
+            decoder.receive(*row,i)
+        app.gallery.receive(channel.gallery_key,decoder.completed[0])
         self.addCleanup(channel.audio.stop)
         results = queue.Queue()
 

@@ -210,6 +210,77 @@ class Web(unittest.TestCase):
         self.assertIsNone(json.loads(call(self.addr,url,self.h)[2])['broadcast'])
         self.assertFalse(self.app.multichannel_view()['channels'][0]['service'])
 
+    def test_gallery(self):
+        from test_rds2 import png, sample_jpeg, transfer
+        from unittest.mock import patch
+        url='/api/modulation?slot=1&rds=1'
+        def data():
+            return json.loads(call(self.addr,url,self.h)[2])
+        def wait(app):
+            worker=app.gallery.thread
+            if worker:
+                worker.join(4)
+                self.assertFalse(worker.is_alive())
+        c=self.app.channels[0]
+        c.acquisition.received(os.getpid(),c.audio)
+        def save(blob,stamp,logo=False):
+            d=radio.BroadcastDecoder(radio.RDSDecoder)
+            d.pi=0xb8f3
+            for i,row in enumerate(transfer(blob,aid=0xff7f if logo else 0xff80,crc=not logo)):
+                d.receive(*row,10+i*.1)
+            self.assertEqual(len(d.completed),1)
+            d.completed[0][0]['at']=stamp
+            c.update(dict(radio.inspect(radio.synthetic()),_broadcast=dict(info={},_completed=d.completed)))
+            wait(self.app)
+            return '/api/rds2?slot=1&id='+d.completed[0][0]['id']
+        self.assertEqual(data()['gallery'],[])
+        self.assertNotIn('gallery',self.data)
+        first=save(png(),1)
+        logo=save(sample_jpeg(),2,True)
+        original=data()['gallery'][0]
+        self.assertEqual((original['pi'],original['kind'],original['crc']),(0xb8f3,'logo','Não anunciado'))
+        self.assertNotIn('_completed',str(data()))
+        save(png(3),3)
+        save(png(4),4)
+        save(sample_jpeg(),5,True)
+        self.assertEqual([r['at'] for r in data()['gallery']],[4,3,2,1])
+        self.assertEqual(call(self.addr,first,self.h)[2],png())
+        with patch.object(self.app.gallery,'_store',side_effect=OSError('sem espaço')):
+            save(png(5),6)
+        self.assertTrue(data()['galleryError'])
+        self.assertEqual([r['at'] for r in data()['gallery']],[4,3,2,1])
+        save(png(5),7)
+        self.assertFalse(data()['galleryError'])
+        c.fault('USB')
+        self.assertIsNone(data()['broadcast'])
+        history=data()['gallery']
+        self.assertEqual([r['at'] for r in history],[7,4,3,2])
+        self.assertEqual(history[-1],original)
+        self.assertEqual(call(self.addr,first,self.h)[0],404)
+        self.assertEqual(call(self.addr,logo,self.h)[2],sample_jpeg())
+        self.assertEqual(call(self.addr,logo)[0],401)
+        self.assertEqual(call(self.addr,logo.replace('slot=1','slot=2'),self.h)[0],404)
+        self.assertEqual(call(self.addr,'/viewers',self.h,dict(action='create',name='restrito',
+                        password='7',scope=monitor.station_keys(self.rows)[1:]))[0],200)
+        h={**login(self.addr,'7','restrito'),'X-FM-Panel':'1'}
+        self.assertEqual(call(self.addr,logo,h)[0],404)
+        self.assertEqual(json.loads(call(self.addr,url,h)[2])['gallery'],[])
+        app=monitor.Monitor(self.rows,lambda _:None,True,self.cfg)
+        wait(app)
+        self.assertEqual(app.modulation_view(1,rds=True)['gallery'],history)
+        self.assertEqual(app.rds_image(1,original['id'],None)[1],sample_jpeg())
+        changes=[monitor.receiver(p) for p in self.rows]
+        name=changes[0]['name']
+        changes[0]['name']='Outra FM'
+        app.receivers(changes)
+        wait(app)
+        self.assertFalse(app.modulation_view(1,rds=True)['gallery'])
+        self.assertIsNone(app.rds_image(1,original['id'],None))
+        changes[0]['name']=name
+        app.receivers(changes)
+        wait(app)
+        self.assertEqual(app.modulation_view(1,rds=True)['gallery'],history)
+
     def test_stereo_access_and_fault(self):
         url='/api/modulation?slot=1&stereo='
         self.assertEqual(call(self.addr,url+'0')[0],401)

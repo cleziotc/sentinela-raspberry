@@ -41,7 +41,7 @@ A recepção cobre anúncios pelo método 1 em canais RFT de 0 a 15, com AID FF7
 
 A interface exibe PNG estático ou JPEG direto, até 163.840 bytes e 2.048 pixels por dimensão, após verificar estrutura e dimensões. O navegador faz a leitura final da imagem. Sem CRC de arquivo, a tela informa essa limitação. Até a próxima imagem ficar pronta, o painel identifica a última completa. Sem transmissão compatível, a área fica em espera. Outros formatos, aplicações privadas e textos encapsulados nos fluxos adicionais não são interpretados nesta etapa.
 
-Arquivos e até 16 eventos por sintonia ficam na memória, restritos ao acesso da emissora. A perda dos três sincronismos limpa as imagens. Um canal de arquivo sem atividade expira em dois minutos. Mudanças de sintonia ou de PI reiniciam a recepção. O recurso não altera alarmes nem grava imagens no cartão.
+A montagem ao vivo e até 16 eventos por sintonia ficam em memória, restritos ao acesso da emissora. A perda dos três sincronismos limpa a recepção ao vivo. Um canal de arquivo sem atividade expira em dois minutos. Mudanças de sintonia ou de PI reiniciam a recepção. A galeria permanece disponível e os alarmes não mudam.
 
 A bancada usa sinais sintéticos com RDS clássico e três fluxos adicionais, incluindo remontagem entre fluxos, erros de CRC e perda de sinal. A interoperabilidade com cada codificador precisa ser verificada no ar. Referências de protocolo e interoperabilidade incluem o [RDS Forum](https://rds.org.uk/pages/rds2-receivers.html), [redsea](https://github.com/windytan/redsea) e [OnAir-SDR](https://github.com/adswill/OnAir-SDR).
 
@@ -58,6 +58,16 @@ Abra **Modulação → RDS → RDS2** e expanda **Diagnóstico RFT** abaixo da b
 O Sentinela conserva o progresso do logotipo entre ciclos quando a aplicação, o canal, o ID, a versão, o uso de CRC e o tamanho permanecem iguais. Se a emissora reenviar conteúdo divergente no mesmo endereço, mudar o descritor ou alterar um CRC já recebido, a montagem recomeça. **Últimos eventos** mostra o motivo. Para slides sem CRC, a alternância do marcador ainda indica uma nova imagem. Sem CRC de arquivo, o receptor depende da identificação enviada pelo codificador, da consistência dos segmentos repetidos e das verificações de formato.
 
 Se a barra parar em 99%, compare os índices pendentes em dois ciclos. A permanência de um índice aponta onde investigar a transmissão e a recepção. O painel não inventa bytes ausentes. Se a barra chegar a 100% e o estado for **Aguardando CRC**, todos os bytes chegaram e ainda faltam códigos de verificação.
+
+## Imagens recebidas
+
+Em **Modulação → RDS → RDS2**, a faixa abaixo do espectro e das aplicações reúne os quatro últimos arquivos diferentes da emissora, entre logotipos e imagens de apresentação. A gravação ocorre mesmo com o navegador fechado. A galeria começa vazia na primeira atualização. Para aparecer ali, uma imagem da v0.7.2 precisa ser transmitida e recebida novamente.
+
+- A hora de Brasília indica quando o Sentinela terminou de receber a imagem. Mantenha o relógio do equipamento sincronizado. A hora não depende do CT da emissora.
+- Uma cópia idêntica a um dos quatro arquivos mantém a posição e o registro original. Ao chegar o quinto arquivo diferente, sai apenas o mais antigo. Arquivos incompletos, com formato rejeitado ou com CRC anunciado ainda pendente ou inválido não entram. **Não anunciado** indica que o receptor não pôde verificar o CRC do arquivo.
+- Clique ou toque na miniatura para ver o original e o diagnóstico registrado na conclusão. Use as setas ou as miniaturas para navegar. Feche com o botão ×, Esc ou um clique fora da janela. A escuta continua na mesma página.
+- O histórico segue o canal, o nome e a frequência da emissora, com as mesmas permissões do painel. Se mudar essa combinação, a galeria anterior volta ao restabelecer os três valores. Reiniciar, perder sinal e interromper uma transferência não apagam a galeria.
+- No equipamento, o arquivo local `/var/lib/monitor-rf/local.rds2.sqlite` fica separado de logs e auditoria. Não há expiração por tempo. Em caso de aviso de falha, confira o espaço e as permissões de gravação. A inclusão e a retirada da imagem anterior formam uma única transação.
 
 ## Análise estéreo
 

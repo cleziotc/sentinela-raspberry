@@ -50,7 +50,10 @@ const phaseRow={serial:41,locked:true,us:75,rho:.85,balance:-1.2,mono:-.4,peaks:
 const stereoData={...data,spectrum:multiData.channels[0].spectrum,power:7.5,
  stereo:{last:5000000,rows:Array.from({length:20},(_,i)=>({...phaseRow,id:(1+i)*250000,serial:i+22}))}}
 const service={last:'2A',ps:'CLASSICP',pi:0xb301,rt:'A'.repeat(64),format:'2A',flag:'A',pty:10,ta:false,tp:true,af:[90.1,97.5],ct:'29/12/2026 16:02 UTC−03:00',artist:'Artista',title:'Título',lps:'Classic Pan Joinville'}
-const rdsData={...data,spectrumLine:encoded,power:7.6,service,broadcast:{
+const gallery=[0,1,2,3].map(i=>({id:'img'+i,kind:i?'slide':'logo',at:1798587927-i*60,pi:0xb8f3,
+ format:'JPEG',width:447,height:447,pipe:0,fileId:3,version:0,size:13294,segments:2659,
+ repeated:240,recovered:2656,seconds:77,speed:171,crc:'Não anunciado'}))
+const rdsData={...data,gallery,spectrumLine:encoded,power:7.6,service,broadcast:{
  upper:[1,2,3].map(i=>({sync:true,blocks:2700,errors:i,trend:Array(12).fill(100),groups:{C:550}})),
  files:{logo:{size:13294,received:13290,pipe:1,fileId:6,version:0,segments:2659,missing:1,holes:[2658],cycles:2,
   previousMissing:3,repeated:24,recovered:2,seconds:96,speed:138.4,idle:17,crc:'Não anunciado',status:'Recebendo'},
@@ -260,6 +263,27 @@ async function test(){
  if(canvas)fs.writeFileSync(process.env.FM_TEST_CANVAS+'.rds.png',images.rQuality.toBuffer('image/png'))
  nodes.rUpper.onclick()
  assert.equal(nodes.rUpperPage.hidden,false)
+ assert.equal(nodes.gCount.textContent,'4 de 4')
+ nodes.gTile0.onclick()
+ assert(nodes.rViewer.open)
+ assert.match(nodes.gStation.textContent,/Classic Pan · 88,3 MHz · PI B8F3/)
+ assert.match(nodes.gName.textContent,/Logotipo/)
+ assert.equal(nodes.gStamp.textContent,'29/12/2026  ·  20:45:27')
+ nodes.rViewer.onkeydown({key:'ArrowLeft',preventDefault:noop})
+ assert.equal(nodes.gPos.textContent,'4 de 4')
+ assert.match(nodes.gName.textContent,/Apresentação/)
+ rd.show({...rdsData,gallery:[{...gallery[0],id:'next'},...gallery.slice(0,3)]})
+ assert(nodes.rViewer.open)
+ assert.equal(nodes.gPos.textContent,'Fora da galeria')
+ nodes.gNext.onclick()
+ assert.equal(nodes.gPos.textContent,'1 de 4')
+ nodes.gMini1.onclick()
+ assert.equal(nodes.gPos.textContent,'2 de 4')
+ nodes.gClose.onclick()
+ assert(!nodes.rViewer.open)
+ rd.show({...rdsData,gallery:[],galleryError:true})
+ assert.match(nodes.gMessage.textContent,/armazenamento/)
+ rd.show(rdsData)
  assert.equal(nodes.rHero.hidden,true)
  assert.match(nodes.upperLock.textContent,/3 de 3/)
  assert.equal(nodes.slidePct.textContent,'80%')
@@ -280,9 +304,13 @@ async function test(){
  rd.show({...rdsData,signal:null,broadcast:null})
  assert.equal(nodes.logoImage.src,undefined)
  assert.equal(nodes.upperLock.textContent,'Sem sinal')
+ assert.equal(nodes.gCount.textContent,'4 de 4')
+ nodes.gTile1.onclick()
+ assert(nodes.rViewer.open)
  rd.show(rdsData)
  nodes.rPast.onclick()
  assert.equal(nodes.rUpperPage.hidden,true)
+ assert(!nodes.rViewer.open)
  assert.equal(nodes.rHistory.hidden,false)
  nodes.rData.onclick()
  rd.show({...rdsData,service:{},broadcast:{sync:false,info:{},blocks:0}})
@@ -337,7 +365,9 @@ function browserCheck(){
   fs.writeFileSync(dir+'/stereo.html',doc.replace(mock,()=>checkPhase))
   const checkRDS='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(rdsData).replaceAll('<','\\u003c')+')});'+
    'setTimeout(()=>{const el=id=>document.getElementById(id);el("rUpper").click();'+
-   'el("logoDetails").open=true;const upper=el("logoBrief").textContent==="Faltam 4 bytes"&&!el("rUpperPage").hidden&&el("slidePct").textContent==="80%"&&document.documentElement.scrollWidth<=innerWidth+1;el("rPast").click();'+
+   'el("gTile0").click();const shown=el("rViewer").open&&el("gStats").textContent.includes("13.294 bytes")&&el("rViewer").scrollWidth<=el("rViewer").clientWidth+1;'+
+   'el("gNext").click();const moved=el("gPos").textContent==="2 de 4";el("gClose").click();'+
+   'el("logoDetails").open=true;const upper=shown&&moved&&!el("rViewer").open&&el("logoBrief").textContent==="Faltam 4 bytes"&&!el("rUpperPage").hidden&&el("slidePct").textContent==="80%"&&document.documentElement.scrollWidth<=innerWidth+1;el("rPast").click();'+
    'const safe=!el("rEntries").querySelector("img")&&el("rEntries").textContent.includes("<b>FM</b>");el("rData").click();'+
    'document.body.dataset.ready=String(upper&&safe&&!el("rdsView").hidden&&!el("play0").disabled&&el("rRT").textContent.length===64&&'+
    'el("rQuality").getAttribute("aria-label").includes("99,70%")&&document.documentElement.scrollWidth<=innerWidth+1)},350)</script>'

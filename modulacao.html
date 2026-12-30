@@ -307,6 +307,142 @@ dialog footer{justify-content:flex-end}
  .rDiagnostic summary span{float:none;display:block;margin:.25em 0}
  .rTransfer:has(details:not([hidden])){padding:1.25em 0}
 }
+/* Histórico de imagens RDS2 */
+#rGallery,#rViewer{--border:#2a394a;--white:#f1f6fd;--cyan:#41d6ef;color:var(--white);font-variant-numeric:tabular-nums}
+#rGallery button,#rViewer button{font:inherit;white-space:normal}
+#rViewer button.square{padding:0}
+#rViewer button.mini{grid-template-columns:100%}
+#rGallery button.tile{justify-content:flex-start}
+#rGallery .kind,#rGallery .when{flex-wrap:wrap}
+#rViewer .sub{overflow-wrap:anywhere}
+#rGallery time,#rViewer time{font-family:inherit}
+#gMessage{color:var(--fg);font-size:.92em;padding:.75em 0}
+body:has(#rViewer[open]){overflow:hidden}
+@keyframes galleryFade{from{opacity:0}to{opacity:1}}
+:is(#rGallery,#rViewer) svg{flex:none;display:block}
+:is(#rGallery,#rViewer) .icon{width:1.2em;height:1.2em;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
+#rGallery{margin:var(--gap) 0 0;border-radius:.95vw;background:linear-gradient(#132030,#0f1928);border:1px solid var(--border);padding:.55vw 1.02vw .73vw}
+#rGallery .galleryHead,#rViewer .head,#rViewer .row,#rGallery .kind,#rGallery .new,#rViewer .browse,#rViewer .title,#rViewer .nav,#rViewer .galleryFoot,#rViewer .details,#rViewer .badge{display:flex;align-items:center}
+#rGallery .galleryHead{gap:.9vw;margin-bottom:.42vw}
+#rGallery h2,#rGallery p,#rViewer h3,#rViewer p,#rViewer h1,#rViewer figure,#rViewer dl,#rViewer dd{margin:0}
+#rGallery h2{display:flex;align-items:center;font-size:max(15px,1.07vw);letter-spacing:-.025em;gap:.62em}
+:is(#rGallery,#rViewer) h2 .icon,:is(#rGallery,#rViewer) .mint{color:var(--mint)}
+#rGallery .galleryHead .count{border:1px solid #2d485b;color:var(--cyan);background:#102b3b;font-weight:600;border-radius:.35em}
+#rGallery .galleryHead .count{font-size:.75vw;padding:.32em .68em}
+#rGallery .clock{font-size:.8vw;color:#9dacc1}
+#rGallery .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.77vw}
+#rGallery .tile{display:flex;text-align:left;align-items:center;gap:.8vw;position:relative;min-width:0;border:1px solid #2b4055;border-radius:.63vw;padding:.34vw .85vw .34vw .37vw;background:#0c1827;transition:border-color .18s,background .18s}
+#rGallery .tile:first-child{border-color:#2a655e;background:linear-gradient(100deg,#112d34,#0c1d2b)}
+#rGallery .tile:hover{border-color:var(--mint);background:#152b3d}
+:is(#rGallery,#rViewer) .art{width:4.02vw;aspect-ratio:1;flex:none;border-radius:.43vw;position:relative;overflow:hidden;background:#0b1d32;display:grid;place-items:center}
+:is(#rGallery,#rViewer) .art img,#rViewer .frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#rGallery .copy{flex:1;min-width:0}
+#rGallery .kind{font-size:max(11px,.83vw);font-weight:620;line-height:1.3;color:#c1d4e6;gap:.54em}
+#rGallery .kind .icon{color:#7fbcf8}
+#rGallery .kind.logo .icon{color:var(--mint)}
+#rGallery .when{display:flex;align-items:baseline;gap:.58vw;margin-top:.36vw;line-height:1.1}
+#rGallery .when strong{font-size:max(14px,1.2vw);letter-spacing:-.022em}
+#rGallery .when time{font-size:max(11px,.87vw);color:var(--fg)}
+#rGallery .open{color:#91a9c2;font-size:.88vw;align-self:start;margin-top:.35vw}
+#rGallery .tile:hover .open{color:var(--mint)}
+#rGallery .new{font-size:max(10px,.68vw);color:var(--mint);margin-left:.4em;gap:.42em}
+#rGallery .new:before,#rViewer .dot:before{content:"";width:.5em;height:.5em;border-radius:50%;background:currentColor;box-shadow:0 0 .55em #4ee6bb66}
+#rViewer{width:min(1040px,94vw);margin:auto;max-width:none;max-height:94dvh;padding:0;border:1px solid #405468;border-radius:20px;background:#101d2d;color:var(--white);box-shadow:0 35px 100px #0009;overscroll-behavior:contain;overflow:auto;scrollbar-color:#415572 transparent}
+#rViewer::backdrop{background:#020811bc;backdrop-filter:blur(4px)}
+#rViewer[open]::backdrop{animation:galleryFade .22s ease-out}
+#rViewer .head{padding:20px 25px;justify-content:space-between;border-bottom:1px solid var(--border);gap:12px}
+#rViewer .title{gap:14px}
+#rViewer .title>.mint{font-size:23px;color:var(--mint)}
+#rViewer h1{font-size:22px;letter-spacing:-.035em}
+#rViewer .sub{font-size:14px;color:var(--fg);margin-top:5px;line-height:1.45}
+#rViewer .nav{gap:9px}
+#rViewer .nav small{white-space:nowrap;font-size:14px;color:var(--fg);margin-right:8px}
+#rViewer .square{width:37px;height:37px;display:grid;place-items:center;border-radius:9px;background:#18293c;border:1px solid #36495d}
+#rViewer .square:hover{background:#25425c}
+#gClose{margin-left:10px}
+#rViewer .details{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);align-items:stretch}
+#rViewer .stage{padding:24px;display:grid;place-items:center;background:#09131f;border-right:1px solid var(--border)}
+#rViewer .frame{width:min(100%,455px);aspect-ratio:1;overflow:hidden;border-radius:12px;box-shadow:0 10px 36px #0003;position:relative}
+#rViewer .inspector{padding:22px 26px 18px}
+#rViewer .inspector h3{font-size:17px;display:flex;align-items:center;gap:9px;letter-spacing:-.02em}
+#rViewer .inspector h3 svg{color:var(--mint)}
+#rViewer .badge{font-size:13px;color:var(--mint);gap:.5em;margin-left:auto}
+#rViewer .receipt{margin:17px 0 8px;display:flex;gap:12px;align-items:center;background:#0d2a30;border:1px solid #23504e;border-radius:10px;padding:13px 15px;color:var(--mint)}
+#rViewer .receipt>span{font-size:22px}
+#rViewer .receipt small{display:block;color:#a6d5cd;font-size:12px;margin-bottom:4px}
+#rViewer .receipt time{font-size:19px;font-weight:650;letter-spacing:-.02em;white-space:pre}
+#rViewer dl .row{justify-content:space-between;gap:9px;font-size:14px;border-bottom:1px solid #273647;min-height:37px;padding:6px 0}
+#rViewer dt{color:#abbed2}
+#rViewer dd{font-weight:600;text-align:right}
+#rViewer dl .row:last-child{border:0}
+#rViewer .galleryFoot{border-top:1px solid var(--border);padding:15px 25px;gap:20px;justify-content:space-between}
+#rViewer .browse{gap:10px}
+#rViewer .mini{width:56px;aspect-ratio:1;display:grid;padding:3px;border:1px solid transparent;border-radius:9px;opacity:.64}
+#rViewer .mini[aria-pressed=true]{opacity:1;border-color:var(--mint);background:#173835}
+#rViewer .mini:hover{opacity:1}
+#rViewer .mini .art{width:100%;border-radius:6px}
+#rViewer .galleryFoot p{font-size:13px;color:#9ab0c4;line-height:1.6;text-align:right}
+@media(max-width:1000px){
+#rGallery{margin:var(--gap) 0 0;padding:12px;border-radius:14px}
+#rGallery .galleryHead{gap:9px;flex-wrap:wrap;margin-bottom:12px}
+#rGallery h2{font-size:17px}
+#rGallery .galleryHead .count,#rGallery .clock{font-size:12px}
+#rGallery .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#rGallery .tile{padding:7px 11px 7px 7px;gap:12px;border-radius:10px}
+:is(#rGallery,#rViewer) .art{width:62px;border-radius:7px}
+#rGallery .when{gap:7px;margin-top:6px}
+#rGallery .when strong{font-size:18px}
+#rGallery .when time,#rGallery .kind{font-size:13px}
+#rGallery .new{font-size:11px}
+#rGallery .open{font-size:13px}
+#rGallery .clock{display:none}
+#rViewer .details{grid-template-columns:1fr 1fr}
+#rViewer .inspector{padding:14px}
+#rViewer .stage{padding:16px}
+#rViewer .row{flex-wrap:wrap}
+#rViewer .sub{font-size:13px}
+}
+@media(max-width:740px){
+#rGallery{margin:var(--gap) 0 0;padding:14px}
+#rGallery .tiles{grid-template-columns:1fr}
+#rGallery .tile{gap:14px}
+:is(#rGallery,#rViewer) .art{width:74px}
+#rGallery .when strong{font-size:20px}
+#rGallery .when time{font-size:14px}
+#rGallery .when{gap:10px;flex-wrap:wrap}
+#rGallery .kind{font-size:14px}
+#rGallery .new{font-size:11px}
+#rViewer .details{grid-template-columns:1fr}
+#rViewer .stage{border:0;border-bottom:1px solid var(--border);padding:12px}
+#rViewer .frame{width:min(100%,32vh)}
+#rViewer .head{padding:14px;flex-wrap:wrap;justify-content:center}
+#rViewer .nav{gap:10px}
+#rViewer .nav small{margin-right:auto}
+#rViewer .nav{width:100%}
+#rViewer .title>.mint{display:none}
+#rViewer .title{width:100%}
+#rViewer .title h1{font-size:19px}
+#rViewer .sub{font-size:12px}
+#rViewer .galleryFoot{flex-wrap:wrap;justify-content:center;padding:12px;gap:8px}
+#rViewer .galleryFoot p{text-align:center;font-size:12px}
+#rViewer .inspector{padding:16px}
+#rViewer dl .row{font-size:13px;min-height:34px}
+#rViewer .receipt time{font-size:clamp(14px,4.4vw,17px);white-space:normal}
+#rViewer .receipt{margin:12px 0 5px}
+#rViewer .receipt>span{display:none}
+#rViewer .inspector h3{font-size:15px}
+#rViewer .badge{font-size:12px}
+}
+@media(max-width:375px){
+#rViewer .browse{gap:5px}
+#rViewer .mini{width:50px}
+#rViewer .inspector h3{flex-wrap:wrap}
+:is(#rGallery,#rViewer) .art{width:54px}
+#rGallery .new,#rGallery .open{display:none}
+#rGallery .when strong{font-size:17px}
+#rGallery .when time{font-size:13px}
+#rViewer .actions .example{font-size:11px}}
+@media(prefers-reduced-motion:reduce){#rViewer[open]::backdrop{animation:none}#rGallery button{transition:none}}
 </style>
 </head>
 <body>
@@ -440,6 +576,11 @@ dialog footer{justify-content:flex-end}
     <div id="rEvents"></div>
    </section>
   </div>
+  <section id="rGallery" aria-label="Histórico RDS2">
+<div class="galleryHead"><h2><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M3 4V10H9 M3 10A9 9 0 1 1 5 18 M12 7V12L16 14"/></svg>Imagens recebidas</h2><span class="count" id="gCount">0 de 4</span><span class="clock">Horário de Brasília</span></div>
+<div class="tiles" id="gTiles"></div>
+<p id="gMessage" role="status"></p>
+</section>
  </section>
 </section>
 <section id="stereoView" hidden>
@@ -493,6 +634,18 @@ dialog footer{justify-content:flex-end}
 </div>
 </section>
 </main>
+<dialog id="rViewer" aria-labelledby="gName">
+<div class="head">
+<div class="title"><span class="mint"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M4 3H20Q22 3 22 5V19Q22 21 20 21H4Q2 21 2 19V5Q2 3 4 3ZM2 17L9 10L14 15L17 12L22 17M16 7a1 1 0 1 1 0 2a1 1 0 1 1 0-2"/></svg></span><div><h1 id="gName"></h1><p class="sub" id="gStation"></p></div></div>
+<div class="nav"><small id="gPos" aria-live="polite"></small><button class="square" id="gPrev" aria-label="Imagem anterior"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></svg></button><button class="square" id="gNext" aria-label="Próxima imagem"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg></button><button autofocus class="square" id="gClose" aria-label="Fechar"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M6 6L18 18M6 18L18 6"/></svg></button></div></div>
+<div class="details">
+<div class="stage"><figure class="frame" id="gFocusArt"></figure></div>
+<section class="inspector"><h3><span class="mint"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M1 12H7L10 4L14 20L17 12H23"/></svg></span>Dados da recepção<span class="badge dot">Completa</span></h3>
+<div class="receipt"><span><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 7V12L16 14"/></svg></span><div><small>Recepção · Horário de Brasília</small><time id="gStamp"></time></div></div>
+<dl id="gStats"></dl></section>
+</div>
+<div class="galleryFoot"><div class="browse" id="gRail"></div><p>Use ← → para navegar ou Esc para fechar</p></div>
+</dialog>
 <dialog id="edit">
 <form id="form">
 <h2 id="editName"></h2>
@@ -1349,6 +1502,104 @@ let rdsPage=location.hash.startsWith('#rds')
 const piText=pi=>pi?pi.toString(16).toUpperCase().padStart(4,'0'):'—'
 const programTypes=['Sem definição','Notícias','Atualidades','Informação','Esportes','Educação','Drama','Cultura','Ciência','Variedades','Pop','Rock','Música leve','Clássica leve','Clássica','Outra música','Tempo','Finanças','Infantil','Social','Religião','Participação','Viagens','Lazer','Jazz','Country','Nacional','Sucessos antigos','Folclore','Documentário','Teste','Alarme']
 let upperPage=false
+const galleryUI=(()=>{
+ const symbols={picture:'M4 3H20Q22 3 22 5V19Q22 21 20 21H4Q2 21 2 19V5Q2 3 4 3ZM2 17L9 10L14 15L17 12L22 17M16 7a1 1 0 1 1 0 2a1 1 0 1 1 0-2',slide:'M5 4H21V17H5ZM2 8V20H18M5 14L10 9L14 13L17 10L21 14',expand:'M14 4H20V10M20 4L14 10M10 20H4V14M4 20L10 14'}
+ const icon=name=>'<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="'+symbols[name]+'"/></svg>'
+ const dlg=$('rViewer'),tiles=$('gTiles')
+ const zone={timeZone:'America/Sao_Paulo'}
+ const date=new Intl.DateTimeFormat('pt-BR',zone)
+ const clock=new Intl.DateTimeFormat('pt-BR',{...zone,hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
+ const motion=()=>!!dlg.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches
+ const fmt=n=>valid(n)?n.toLocaleString('pt-BR'):'—'
+ const kind=a=>a.kind==='logo'?'Logotipo':'Apresentação'
+ let list=[],slot,current=0,signature='',station=''
+ function picture(a){
+  return '<img alt="'+kind(a)+'" src="/api/rds2?slot='+slot+'&amp;id='+encodeURIComponent(a.id)+'">'
+ }
+ function clear(){
+  if(dlg.open)dlg.close()
+  signature='';list=[]
+  for(const el of [tiles,$('gRail'),$('gFocusArt'),$('gStats')])el.replaceChildren()
+ }
+ function render(data,item){
+  const items=data.gallery||[]
+  const key=JSON.stringify([data.slot,item.name,item.mhz,data.galleryError,items.map(a=>[a.id,a.at])])
+  if(key===signature)return
+  signature=key;slot=data.slot;station=item.name+' · '+value(item.mhz,' MHz')
+  const selected=list[current]?.id
+  list=items
+  $('gCount').textContent=list.length+' de 4'
+  $('gMessage').textContent=data.galleryError?'Falha ao acessar a galeria. Confira o armazenamento.':
+   list.length?'':'Aguardando a primeira imagem completa.'
+  $('gMessage').hidden=list.length>0&&!data.galleryError
+  tiles.innerHTML=list.map((a,i)=>{
+   const logo=a.kind==='logo',day=date.format(a.at*1000),time=clock.format(a.at*1000)
+   return '<button class="tile" id="gTile'+i+'" aria-label="Ampliar '+kind(a)+' de '+day+' às '+time+'">'+
+    '<span class="art">'+picture(a)+'</span><span class="copy"><span class="kind '+(logo?'logo':'')+'">'+
+    icon(logo?'picture':'slide')+kind(a)+(i===0?'<span class="new">Mais recente</span>':'')+'</span>'+
+    '<span class="when"><strong>'+time+'</strong><time>'+day+'</time></span></span><span class="open">'+icon('expand')+'</span></button>'
+  }).join('')
+  list.forEach((a,i)=>$('gTile'+i).onclick=()=>openViewer(i))
+  if(dlg.open){
+   const index=list.findIndex(a=>a.id===selected)
+   rail()
+   if(index<0){
+    // Manter a imagem que já estava ampliada até o usuário navegar ou sair.
+    current=-1
+    $('gPos').textContent='Fora da galeria'
+   }else inspect(index)
+  }
+ }
+ function rail(){
+  $('gRail').innerHTML=list.map((a,i)=>'<button id="gMini'+i+'" class="mini" aria-label="'+kind(a)+' '+(i+1)+
+    '"><span class="art">'+picture(a)+'</span></button>').join('')
+  list.forEach((a,i)=>$('gMini'+i).onclick=()=>inspect(i))
+  $('gPrev').disabled=$('gNext').disabled=list.length<2
+ }
+ function inspect(i){
+  current=(i+list.length)%list.length
+  const a=list[current],time=a.at*1000
+  $('gName').textContent=a.kind==='logo'?'Logotipo da emissora':'Apresentação de imagens'
+  $('gStation').textContent=station+' · PI '+piText(a.pi)
+  $('gPos').textContent=(current+1)+' de '+list.length
+  $('gFocusArt').innerHTML=picture(a)
+  $('gStamp').textContent=date.format(time)+'  ·  '+clock.format(time)
+  const duration=Math.floor(a.seconds/60)+' min '+fmt(Math.floor(a.seconds%60))+' s'
+  const fields=[['Formato e resolução',a.format+' · '+a.width+' × '+a.height+' px'],
+   ['Tamanho recebido',fmt(a.size)+' bytes'],['Tempo de transferência',duration],
+   ['Taxa útil',value(a.speed,' B/s')],['Canal RFT · ID · versão',[a.pipe,a.fileId,a.version].join(' · ')],
+   ['Segmentos recebidos',fmt(a.segments)+' de '+fmt(a.segments)],
+   ['Repetidos · recuperados',fmt(a.repeated)+' · '+fmt(a.recovered)],['CRC do arquivo',a.crc]]
+  $('gStats').innerHTML=fields.map(([k,v])=>'<div class="row"><dt>'+k+'</dt><dd>'+escapeHTML(v)+'</dd></div>').join('')
+  list.forEach((a,j)=>$('gMini'+j).setAttribute('aria-pressed',String(current===j)))
+  if(dlg.open&&motion())$('gFocusArt').animate([{opacity:.3,transform:'scale(.97)'},{opacity:1,transform:'none'}],{duration:190})
+ }
+ function openViewer(i){
+  rail();inspect(i)
+  dlg.showModal();dlg.scrollTop=0
+  if(!motion())return
+  const from=$('gTile'+i).querySelector('.art').getBoundingClientRect(),to=$('gFocusArt').getBoundingClientRect()
+  dlg.animate([{opacity:.1,transform:'translateY(22px) scale(.96)'},{opacity:1,transform:'none'}],{duration:260,easing:'ease-out'})
+  $('gFocusArt').animate([{transform:'translate('+(from.left-to.left)+'px,'+(from.top-to.top)+'px) scale('+(from.width/to.width)+')',transformOrigin:'0 0'},
+   {transform:'none',transformOrigin:'0 0'}],{duration:370,easing:'cubic-bezier(.2,.84,.25,1)'})
+ }
+ $('gClose').onclick=()=>dlg.close()
+ dlg.onclick=e=>{
+  if(e.target!==dlg)return
+  const b=dlg.getBoundingClientRect()
+  if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dlg.close()
+ }
+ $('gPrev').onclick=()=>inspect(Math.max(0,current)-1)
+ $('gNext').onclick=()=>inspect(current+1)
+ dlg.onkeydown=e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+   e.preventDefault()
+   $(e.key==='ArrowLeft'?'gPrev':'gNext').onclick()
+  }
+ }
+ return {render,clear}
+})()
+
 function rdsQuality(data){
  const id=upperPage?'uQuality':'rQuality',el=$(id),narrow=el.clientWidth<650
  const w=narrow?650:upperPage?1037:1016
@@ -1515,7 +1766,7 @@ function showRDS(data,item){
  $('rLock').textContent=d?.sync?(upperPage?'RDS · 57 kHz':'Sincronizado · 57 kHz'):!data.signal?'Sem leitura':'Buscando sincronismo'
  $('rLock').style.color=d?.sync?mint:gold
  $('rPower').textContent='MPX · '+value(data.power,' dBr',true)
- if(upperPage)return showUpper(data,s)
+ if(upperPage){galleryUI.render(data,item);return showUpper(data,s)}
  $('rName').textContent=item.name
  $('rFreq').textContent=value(item.mhz,' MHz')
  $('rPS').textContent=s.ps||'—'
@@ -1533,6 +1784,7 @@ function showRDS(data,item){
  else rdsHistory(d)
 }
 function changeRDS(past,upper=false){
+ if(!upper)galleryUI.clear()
  upperPage=upper
  $('rHero').hidden=upper
  $('rUpperPage').hidden=$('upperLock').hidden=!upper
@@ -1699,6 +1951,7 @@ function showMulti(data){
 }
 
 function reset(){
+ galleryUI.clear()
  stopListening()
  clearSpectrum();clearStereo()
  $('rdsView').hidden=$('rdsBar').hidden=$('analyzer').hidden=$('stereoView').hidden=true
