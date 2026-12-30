@@ -227,6 +227,15 @@ async function test(){
  assert.equal(nodes.play0.disabled,false)
  assert.match(nodes.phase['aria-label'],/Correlação \+0,85/)
  assert.match(nodes.waves['aria-label'],/1,2 dB L.*−0,4 dB/)
+ assert.equal(nodes.stGrade0.hidden,true)
+ assert.equal(nodes.stGrade1.hidden,true)
+ assert.equal(nodes.stGrade2.textContent,'Bom')
+ assert.equal(nodes.stGrade3.textContent,'Excelente')
+ assert.equal(nodes.stPointer2.style.left,'40%')
+ assert.equal(nodes.stValue2.textContent,'1,2 dB L')
+ assert.equal(nodes.stValue3.textContent,'−0,4 dB')
+ assert.equal(nodes.stFill0.hidden,false)
+ assert.equal(nodes.stFill3.hidden,true)
  assert.match(nodes.stereoSubs['aria-label'],/RDS2.*71,25/)
  assert.match(nodes.stereoPlot['aria-label'],/Espectro MPX/)
  if(canvas){
@@ -244,6 +253,40 @@ async function test(){
  sc.show({...stereoData,stereo:{last:5250000,rows:[{id:5250000,serial:42,locked:false}]}})
  assert.match(nodes.phase['aria-label'],/Sem sincronismo/)
  assert.doesNotMatch(nodes.phase['aria-label'],/0,85/)
+ for(let i=0;i<4;i++){
+  assert(nodes['stPointer'+i].hidden)
+  assert.equal(nodes['stValue'+i].textContent,'—')
+  assert(nodes['stGrade'+i].hidden)
+ }
+ const meter=(n,balance,mono)=>sc.stereoMeters({...phaseRow,id:n*250000,balance,mono,peaks:[0,0,-2.9,-34.4]})
+ meter(1,0,0)
+ assert.equal(nodes.stValue2.textContent,'Centro')
+ assert.equal(nodes.stValue1.textContent,'−34,4 dBFS')
+ assert.equal(nodes.stPointer2.style.left,'50%')
+ assert.equal(nodes.stPointer3.style.left,'100%')
+ assert.equal(nodes.stGrade3.textContent,'Excelente')
+ for(const n of [2,2,2,3])meter(n,4,-9)
+ assert.equal(nodes.stGrade2.textContent,'Excelente')
+ assert.equal(nodes.stGrade3.textContent,'Excelente')
+ meter(4,4,-9)
+ assert.equal(nodes.stGrade2.textContent,'Ruim')
+ assert.equal(nodes.stGrade3.textContent,'Ruim')
+ meter(5,-10,-18)
+ assert.equal(nodes.stPointer2.style.left,'0%')
+ assert.equal(nodes.stPointer3.style.left,'0%')
+ assert.equal(nodes.stValue2.textContent,'10,0 dB L')
+ assert.equal(nodes.stValue3.textContent,'−18,0 dB')
+ meter(6,null,null)
+ assert.equal(nodes.stGrade2.hidden,true)
+ assert.equal(nodes.stPointer3.hidden,true)
+ assert.equal(nodes.stValue2.textContent,'—')
+ for(const [b,m,grade] of [[.5,-1.5,'Excelente'],[1.5,-3,'Bom'],[-3,-6,'Moderado'],[3.1,-6.1,'Ruim']]){
+  sc.clearStereo()
+  meter(1,b,m)
+  assert.equal(nodes.stGrade2.textContent,grade)
+  assert.equal(nodes.stGrade3.textContent,grade)
+ }
+ assert.equal(nodes.stValue2.textContent,'3,1 dB R')
  sc.show({...stereoData,stereo:null,slot:4,signal:null,current:{quality:'Sem leitura'},spectrum:null})
  assert.equal(nodes.play0.disabled,true)
  assert.equal(vm.runInNewContext('stereoRows.length',sc),0)
@@ -323,7 +366,7 @@ async function test(){
  rd.serviceSummary({...rdsData,slot:4})
  assert.equal(nodes.rdsBar.href,'#rds-4')
  console.log('RDS OK · texto completo, sincronismo, perda de sinal e histórico')
- console.log('Estéreo OK · fase, balanço, soma mono, histórico e perda de sincronismo')
+ console.log('Estéreo OK · fase, réguas, estabilidade, limites, escuta e perda de sincronismo')
  console.log('Cascata OK · cursor, zoom, média linear, pico, congelamento e troca de emissora')
  console.log('Multicanal OK · falha isolada, escuta, tela estreita e escopo')
  console.log('Modulação OK · gráfico, VUs, ajustes, troca de canal e falta de sinal')
@@ -360,6 +403,8 @@ function browserCheck(){
   const checkPhase='<script>window.fetch=async()=>({ok:true,status:200,headers:new Headers(),json:async()=>('+JSON.stringify(stereoData)+')});'+
    'setTimeout(()=>{const el=id=>document.getElementById(id);el("seePhase").click();'+
    'document.body.dataset.ready=String(!el("stereoView").hidden&&!el("play0").disabled&&el("phase").getAttribute("aria-label").includes("+0,85")&&'+
+   'el("stGrade2").textContent==="Bom"&&el("stGrade3").textContent==="Excelente"&&el("stPointer3").offsetWidth>0&&'+
+   'Array.from(document.querySelectorAll(".stereoReading")).every(r=>r.scrollWidth<=r.clientWidth+1)&&'+
    'el("stereoPlot").getAttribute("aria-label").includes("60 segundos")&&document.documentElement.scrollWidth<=innerWidth+1&&'+
    '(innerWidth<1800||el("stereoSubs").getBoundingClientRect().bottom<=1080))},350)</script>'
   fs.writeFileSync(dir+'/stereo.html',doc.replace(mock,()=>checkPhase))

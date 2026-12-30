@@ -106,6 +106,13 @@ main nav a{padding:11px 0 12px}
 .logrow .detail{white-space:pre-line}.logrow .elapsedLog{color:#65efb8;display:block;font-variant-numeric:tabular-nums;margin-top:4px}.logrow b{font-size:12px}.logrow .ended,.logrow .fault{color:#ffbe6d}.logrow .alert{color:#ff848f}.logrow .recovery{color:#62dfbb}
 @media(max-width:780px){.legend.logrow{display:none}.logrow{grid-template-columns:1fr 1fr;gap:6px}.logrow .detail{grid-column:1/-1}.logrow span:nth-child(even){text-align:right}.logrow:first-child{border:none}.filters label:first-child{flex-basis:100%}}
 .head .tuning{flex-wrap:nowrap}
+.stationRDS{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;margin-top:8px;line-height:1.4}
+.stationRDS .code{font-size:11px;color:var(--muted);font-weight:720;letter-spacing:.08em}
+.stationRDS b{font:650 15px/1.4 ui-monospace,monospace;color:var(--color);white-space:pre-wrap;overflow-wrap:anywhere}
+.stationRDS small{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stationRDS .radioText{grid-column:2/-1;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;color:#edf5ff;min-height:2.8em}
+.stationRDS [data-empty=true]{color:var(--muted)}
+@media(max-width:410px){.stationRDS{column-gap:7px}.stationRDS small{font-size:11px}.stationRDS .radioText{font-size:13px}}
 .tuning .station{display:flex;gap:9px;align-items:center;min-width:0}
 .tuning .freq{white-space:nowrap}
 .tuneValues{display:flex;align-items:center;gap:9px;flex:none}
@@ -732,6 +739,20 @@ function paintCarrier(c,i){
  if(connected)readRange(i)
 }
 
+function stationRDS(i){
+ return `<div class="stationRDS">
+ <span class="code" title="Nome curto da emissora">PS</span><b id="stationPS${i}" dir="auto">—</b><small id="at${i}"></small>
+ <span class="code" title="RadioText">RT</span><span class="radioText" id="stationRT${i}" dir="auto">—</span></div>`
+}
+function showStationRDS(i,c){
+ const text=connected&&c.m&&!c.error?c.rds_text:null
+ for(const k of ['ps','rt']){
+  const node=$('station'+k.toUpperCase()+i),v=text?.[k]
+  const next=v||'—'
+  if(node.textContent!==next)node.textContent=next
+  node.dataset.empty=String(!v)
+ }
+}
 function build(){
  stopListening()
  const n=rows.filter(r=>r.enabled!==false).length
@@ -742,7 +763,7 @@ function build(){
  <div class="head"><div class="row"><span class="label">Canal 0${r.slot||i+1}${api?' · '+(r.agc?'AGC':pretty(r.gain)+' dB fixo'):''}</span><span class="badge" id="state${i}">Iniciando</span></div>
  <div class="row tuning"><div class="station"><h2 title="${escapeHTML(r.name)}">${escapeHTML(r.name)}</h2>${canListen?listenButton(i):''}</div><div class="tuneValues">${api?`<button type="button" class="ppm muted" id="ppm${i}" aria-controls="freqPanel${i}" aria-expanded="false" aria-label="Diagnóstico de frequência e aquisição · ${escapeHTML(r.name)}">— ppm</button>`:''}<span class="freq">${pretty(r.mhz)} <small>MHz</small></span></div></div>
  ${api?freqPanel(i):''}
- ${api?'<small id="at'+i+'"></small>'+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
+ ${api?stationRDS(i)+(canListen?listenPanel(i):''):`<label class="scenario"><small>Simular</small><select id="scene${i}"><option value="ok">Sinal normal</option><option value="low">Áudio baixo</option><option value="silence">Silêncio</option><option value="rf">RF baixa</option><option value="pilot">Sem piloto</option><option value="rds">RDS baixo</option><option value="usb">Receptor desconectado</option></select></label>`}</div>
  ${keys.map(k=>{let s=i+k,[n,min,max,u]=specs[k];return `${api&&k==='pilot'?`<a class="metric modStrip" href="/modulacao#${r.slot||i+1}">
  <div class="row"><b>Modulação total</b><span class="notice" id="ml${i}"></span><span class="value" id="mv${i}">—</span></div>
  <div class="modRail" id="mr${i}"><div class="modLit" id="mb${i}"></div><b id="mp${i}"></b><i id="mt${i}"></i></div>
@@ -824,6 +845,7 @@ function show(cs){
    if(unavailable&&player?.i===i)stopListening()
   }
   if(api){
+   showStationRDS(i,c)
    stack(i,c.incidents||[])
    const mod=c.modulation||{},valid=connected&&Number.isFinite(mod.total)
    const pct=x=>Math.max(0,Math.min(100,x/1.3))+'%'

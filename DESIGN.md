@@ -53,3 +53,9 @@ Mostrar na própria linha do arquivo a contagem exata de bytes e, abaixo da barr
 A faixa **Imagens recebidas** fica abaixo das duas colunas do RDS2. Cada miniatura indica o tipo, a hora e a data de conclusão. A primeira tem o destaque **Mais recente**. No computador há quatro posições lado a lado. Em telas menores a faixa passa para duas ou uma coluna.
 
 A ampliação mantém a tela e a escuta atuais. A janela reúne a imagem sem cortes, os dados técnicos, a identificação da emissora e uma fila de miniaturas. O efeito de abertura respeita a preferência de movimento reduzido. Se a imagem aberta sair da fila, ela continua visível até o usuário navegar ou fechar.
+
+## Réguas estéreo e RDS no Monitor na v0.7.4
+
+A opção 2 mantém as quatro escalas fixas sob as formas de onda. A primeira linha contém os picos M e S, a segunda traz balanço e soma mono. Um ponteiro branco indica a posição atual. O valor numérico acompanha a medição mesmo fora da escala. A cor e o texto da classificação complementam o ponteiro. Em telas estreitas as réguas ficam em uma coluna.
+
+No **Monitor**, o nome cadastrado, a frequência e a escuta permanecem no topo. O PS divide uma linha com o horário. O RT ocupa a largura disponível abaixo, com quebra automática e sem rolagem horizontal. A ausência de texto é indicada por um traço.

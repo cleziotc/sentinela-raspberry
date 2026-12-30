@@ -6,6 +6,8 @@ Em **Monitor**, clique no VU **Modulação total** ou abra **Modulação** no me
 
 Abra **Modulação → RDS** e selecione a emissora. A captura de cada canal ativo alimenta o decodificador mesmo com o navegador fechado. A deênfase e a seleção mono ou estéreo da escuta não afetam os dados. Clique no resumo de PS e RT nas demais telas de modulação para abrir o canal correspondente.
 
+No **Monitor** do navegador, cada cartão exibe o PS e o RT completos conforme são decodificados. As mensagens longas ocupam quantas linhas forem necessárias. Ao perder a leitura do receptor ou o sincronismo RDS, o painel substitui os textos por traços. A conta de consulta recebe apenas os textos das emissoras autorizadas. A tela HDMI permanece inalterada.
+
 ### Dados da emissora
 
 - **PS** reúne os quatro segmentos do nome curto de até oito caracteres. O nome cadastrado no Sentinela permanece separado.
@@ -76,10 +78,25 @@ Abra **Modulação → Estéreo** e selecione a emissora. O analisador usa o áu
 - **Imagem estéreo** mostra a soma na vertical e a diferença na horizontal. Um sinal igual nos dois canais desenha uma linha vertical. Um canal isolado produz uma diagonal. Canais iguais com polaridade oposta produzem uma linha horizontal.
 - **Correlação de fase** compara os canais a cada 250 ms pela soma dos produtos L × R dividida pela raiz do produto das energias de L e R. Valores próximos de +1 indicam sinais semelhantes. Valores negativos persistentes merecem uma escuta em mono. Uma passagem breve abaixo de zero pode fazer parte da programação.
 - **Forma de onda** mostra o mínimo e o máximo de cada trecho de 5 ms nos últimos 5 segundos. Os VUs L e R e as leituras (L+R)/2 e (L−R)/2 mostram picos em dBFS. O **Balanço** mostra a diferença de nível RMS em dB e indica o lado mais forte.
-- **Soma mono** compara a potência de (L+R)/2 com a média das potências de L e R, em dB. Canais iguais resultam em 0 dB. Canais sem correlação dão cerca de −3 dB. A leitura fica vermelha abaixo de −6 dB para chamar atenção para um possível cancelamento. Esse destaque visual não gera alerta.
+- **Soma mono** compara a potência de (L+R)/2 com a média das potências de L e R, em dB. Canais iguais resultam em 0 dB. Canais sem correlação dão cerca de −3 dB. Uma perda persistente acima de 6 dB destaca um possível cancelamento em vermelho. Esse destaque visual não gera alerta.
 - **Correlação · 60 s** alterna com **Espectro MPX**. O navegador acumula o histórico enquanto a tela está aberta. A troca de emissora reinicia a janela. O rodapé mantém as injeções estimadas de piloto, RDS e RDS2.
 
 As medições usam todas as amostras do bloco. Apenas os desenhos usam dados reduzidos. Sem sincronismo estéreo durante todo o bloco, as leituras estéreo ficam indisponíveis. Se um dos canais ficar abaixo de −60 dBFS RMS, o painel omite a correlação e o balanço. Se a potência média cair abaixo desse patamar, também omite a soma mono. Um traço indica leitura indisponível.
+
+### Réguas de precisão
+
+A v0.7.4 apresenta os picos de **(L+R)/2** e **(L−R)/2** de −60 a 0 dBFS. O nível da diferença pode ser baixo durante uma locução ao centro. Esses dois valores não recebem classificação.
+
+A régua de **Balanço** vai de 6 dB à esquerda (L) até 6 dB à direita (R). O centro indica níveis RMS iguais. A régua de **Soma mono** vai de −12 a 0 dB e mostra quanto se perde na soma. Leituras fora da escala mantêm o valor numérico e o ponteiro no extremo correspondente.
+
+| Classificação visual | Desvio do centro | Perda na soma mono |
+| --- | --- | --- |
+| Excelente · verde | Até 0,5 dB | Até 1,5 dB |
+| Bom · azul | Acima de 0,5 até 1,5 dB | Acima de 1,5 até 3 dB |
+| Moderado · amarelo | Acima de 1,5 até 3 dB | Acima de 3 até 6 dB |
+| Ruim · vermelho | Acima de 3 dB | Acima de 6 dB |
+
+As faixas são referências operacionais. O conteúdo da programação pode alterar o balanço e a compatibilidade mono. Após a leitura inicial, a classificação só cruza um limite quando três blocos consecutivos de 250 ms confirmam a mudança. O ponteiro acompanha cada bloco com transição suave. A falta de dados válidos remove imediatamente o ponteiro e a classificação da medida afetada. Nenhuma dessas faixas aciona alarmes.
 
 ## Espectro e cascata
 

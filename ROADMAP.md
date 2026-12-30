@@ -20,8 +20,9 @@ O monitor de transmissão deve continuar operando com até quatro receptores ind
 | 0.7.1 | [Decodificação RDS2 e imagens RFT](docs/modulacao.md#decodificador-rds2) | Três fluxos conhecidos e verificação dos arquivos |
 | 0.7.2 | [Recuperação e diagnóstico RFT](docs/modulacao.md#diagnóstico-rft) | Repetições com perdas distintas, troca de versão e CRC |
 | 0.7.3 | [Galeria persistente de imagens RDS2](docs/modulacao.md#imagens-recebidas) | Recepção, repetição, quinta imagem, reinício e isolamento por emissora |
+| 0.7.4 | [Réguas de precisão](docs/modulacao.md#réguas-de-precisão) e textos RDS no Monitor | Limites, estabilidade, perda de sincronismo e escopo por emissora |
 | 0.8.0 e 0.8.1 | Alarmes, históricos e relatórios | Rastreabilidade por emissora |
 | 0.9.0 e 0.9.5 | HDMI, desempenho e calibração | Comparação com referência e ensaio de 168 horas |
 | 1.0.0 | Versão final | Resultados de bancada, documentação e atualização pelo painel |
 
-A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.7.3 ainda estão planejados.
+A sequência é uma previsão. Cada etapa depende da validação da anterior. Os recursos posteriores à 0.7.4 ainda estão planejados.

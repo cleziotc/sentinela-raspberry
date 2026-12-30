@@ -161,6 +161,47 @@ dialog footer{justify-content:flex-end}
 }
 #stereoView{display:grid;grid-template-columns:minmax(0,803fr) minmax(0,1025fr);gap:1vw}
 #stereoDetails{display:grid;align-content:start;gap:1vw;min-width:0}
+#stereoSignal{container-type:inline-size;min-width:0;background:linear-gradient(#122031,#0e1928);border:1px solid var(--edge);border-radius:1vw;overflow:hidden}
+#stereoMeters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0 2.4cqw;font-variant-numeric:tabular-nums}
+.stereoMeter{min-width:0;border-top:1px solid var(--edge);padding:1.1cqw 2.5cqw 1cqw 0;font-size:1.8cqw}
+.stereoMeter:nth-child(even){padding:1.1cqw 0 1cqw 2.5cqw;border-left:1px solid var(--edge)}
+.stereoReading{display:flex;align-items:center;gap:.8em;line-height:1.2;white-space:nowrap}
+.stereoReading strong{margin-left:auto;font-size:1.12em;color:var(--ink)}
+.stereoReading span{font-size:.76em;font-weight:700;padding:.24em .72em;border:1px solid color-mix(in srgb,currentColor 32%,transparent);border-radius:.48em;background:color-mix(in srgb,currentColor 8%,transparent)}
+.stereoMeter[data-grade="0"]{--grade:#50e5bd}
+.stereoMeter[data-grade="1"]{--grade:#73baff}
+.stereoMeter[data-grade="2"]{--grade:#ffca67}
+.stereoMeter[data-grade="3"]{--grade:#ff667d}
+.stereoMeter .stereoReading span{color:var(--grade)}
+.stereoMeter:last-child strong{color:var(--grade)}
+.stereoMeter[data-grade="off"] strong{color:#92a7bf}
+.stereoTrack{position:relative;margin:1.32cqw .3cqw 0;height:1.22cqw;background:#233449;border-radius:2px}
+.stereoTrack:after{content:"";position:absolute;inset:0;background:linear-gradient(to left,#0b1726 1.5px,transparent 1.5px) 0 0 / calc(100% / 60) 100%}
+.stereoMeter[data-grade="off"] .stereoTrack{background:#233449!important}
+.stereoTrack i{display:block;height:100%;background:var(--ink);transition:width .16s linear}
+.stereoTrack em{position:absolute;z-index:1;top:-26%;height:152%;width:.46cqw;min-width:3px;transform:translateX(-50%);border-radius:2px;background:#f8fbff;box-shadow:0 0 0 1px #09111e,0 0 4px #09111e;transition:left .16s linear}
+.stereoTrack em:after{content:"";position:absolute;left:50%;transform:translateX(-50%);bottom:100%;border:.58cqw solid transparent;border-top-color:#fff;border-bottom:0}
+.stereoTicks{position:relative;font-size:.79em;line-height:1.12;margin:.28cqw .3cqw 0;padding-top:.95cqw;color:var(--fg);height:2.55cqw;background:linear-gradient(to right,#567189 1px,transparent 1px) 0 0 / var(--step) .43cqw repeat-x}
+.stereoTicks span{position:absolute;transform:translateX(-50%)}
+.stereoTicks span:first-child{transform:none}
+.stereoTicks span:last-child{transform:translateX(-100%)}
+.stereoTicks span:before{content:"";position:absolute;top:-.95cqw;left:50%;width:1px;height:.7cqw;background:#7793af}
+.stereoTicks span:first-child:before{left:0}
+.stereoTicks span:last-child:before{left:100%}
+@container (max-width:790px){
+ .stereoMeter,.stereoMeter:nth-child(even){font-size:14px;padding-top:10px;padding-bottom:10px}
+ .stereoTrack{height:10px;margin-top:13px}
+ .stereoTicks{height:23px;padding-top:8px;font-size:12px}
+ .stereoReading{gap:.45em}
+ .stereoReading span{padding:.23em .42em}
+}
+@container (max-width:630px){
+ #stereoMeters{grid-template-columns:100%;margin:0 5cqw}
+ .stereoMeter,.stereoMeter:nth-child(even){padding:12px 0;border-left:0}
+ .stereoTrack em:after{border-width:5px 5px 0}
+ .stereoReading{flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){.stereoTrack em,.stereoTrack i{transition:none}}
 #stereoChart{position:relative}
 #stereoChart div{position:absolute;top:5%;right:2.5%;display:flex;background:#0b1625;padding:3px;gap:3px;border-radius:.68em;border:1px solid var(--edge)}
 #stereoChart button{font-size:clamp(12px,.88vw,21px);color:var(--fg);border:1px solid transparent;background:transparent;white-space:nowrap;padding:.4em .75em}
@@ -586,7 +627,10 @@ body:has(#rViewer[open]){overflow:hidden}
 <section id="stereoView" hidden>
  <canvas id="phase" width="803" height="860" role="img" title="Vertical para sinais em fase e horizontal para oposição. Os VUs indicam picos de L e R antes do volume."></canvas>
  <div id="stereoDetails">
-  <canvas id="waves" width="1025" height="383" role="img" title="Picos de soma e diferença normalizadas por 2. Balanço RMS entre os canais e variação de potência ao somar em mono."></canvas>
+  <section id="stereoSignal" aria-label="Forma de onda e medidores estéreo">
+   <canvas id="waves" width="1025" height="180" role="img" title="Picos de soma e diferença normalizadas por 2. Balanço RMS entre os canais e variação de potência ao somar em mono."></canvas>
+   <div id="stereoMeters"></div>
+  </section>
   <div id="stereoChart">
    <canvas id="stereoPlot" width="1025" height="363" role="img"></canvas>
    <div role="group" aria-label="Gráfico da análise estéreo">
@@ -687,12 +731,12 @@ function arc(x,y,r,a,b,col,l){c.beginPath();c.arc(x,y,r,a,b);c.strokeStyle=col;c
 function readout(x,y,l,v,u,col=white){center(l,x,y,18,dim);font(30,1);let w=c.measureText(v).width;font(18,0);let a=x-(w+c.measureText(u).width+7)/2;txt(v,a,y+39,30,col,1);txt(u,a+w+7,y+42,18,fg)}
 const valid=Number.isFinite
 const value=(v,unit='',signed=false,n=1)=>valid(v)?(signed&&v>0?'+':'')+f(v,n).replace('-','−')+unit:'—'
-function start(id,description){
+function start(id,description,framed=true){
  const el=$(id), w=el.width,h=el.height
  el.setAttribute('aria-label',description)
  c=el.getContext('2d')
  c.clearRect(0,0,w,h)
- card(1,1,w-2,h-2)
+ if(framed)card(1,1,w-2,h-2)
 }
 // Preservar lacunas no fluxo I/Q.
 function trace(series,get,x,y,w,h,lo,hi,col,area){
@@ -1360,41 +1404,114 @@ function phaseMeter(r,reason){
  if(valid(rho))circ(40+723*(1+rho)/2,781,11,white,'#10222c',3)
  for(let j=0;j<3;j++)center(['−1','0','+1'][j],40+723*j/2,817,18,fg,2)
 }
-function stereoWave(r,history){
+// Os dois primeiros indicadores são picos. Somente balanço e perda em mono recebem conceitos.
+const stereoGrades=['Excelente','Bom','Moderado','Ruim']
+const stereoColors=[mint,blue,gold,coral]
+const stereoScales=[
+ {label:'(L+R)/2',lo:-60,hi:0,ink:mint},
+ {label:'(L−R)/2',lo:-60,hi:0,ink:blue},
+ {label:'Balanço',lo:-6,hi:6,limits:[.5,1.5,3]},
+ {label:'Soma mono',lo:-12,hi:0,limits:[1.5,3,6]}
+]
+function stereoPosition(scale,v){
+ return 100*clamp((v-scale.lo)/(scale.hi-scale.lo))+'%'
+}
+function stereoGrade(scale,v){
+ return scale.limits.filter(limit=>abs(v)>limit).length
+}
+function stereoMeterMarkup(scale,i){
+ const {label,lo,hi,limits,ink}=scale
+ const steps=limits?4:5
+ const ticks=[]
+ for(let n=0;n<=steps;n++){
+  const v=lo+n*(hi-lo)/steps
+  const text=i===2&&v?abs(v)+(abs(v)===6?' dB':'')+(v<0?' L':' R'):String(v).replace('-','−')
+  ticks.push('<span style="left:'+stereoPosition(scale,v)+'">'+text+'</span>')
+ }
+ let fill=''
+ if(limits){
+  const cuts=[lo,...limits.map(v=>-v),...(hi>0?limits:[]),hi].sort((a,b)=>a-b)
+  const bands=cuts.slice(1).map((b,n)=>{
+   const a=cuts[n],color=stereoColors[stereoGrade(scale,(a+b)/2)]
+   return color+' '+stereoPosition(scale,a)+' '+stereoPosition(scale,b)
+  })
+  fill='background:linear-gradient(to right,'+bands.join(',')+')'
+ }
+ const hint=limits?(i===2?'Desvio do centro':'Perda ao somar em mono')+' · '+
+  limits.map((v,n)=>stereoGrades[n]+' até '+value(v,' dB')).join(' · ')+' · Ruim acima disso':
+  'Pico em dBFS antes do ajuste de volume'
+ return '<div class="stereoMeter" id="stMeter'+i+'" data-grade="off" title="'+hint+'" style="--ink:'+(ink||white)+'">'+
+  '<div class="stereoReading"><b>'+label+'</b><span id="stGrade'+i+'" hidden></span><strong id="stValue'+i+'">—</strong></div>'+
+  '<div class="stereoTrack" aria-hidden="true" style="'+fill+'"><i id="stFill'+i+'" hidden></i><em id="stPointer'+i+'" hidden></em></div>'+
+  '<div class="stereoTicks" aria-hidden="true" style="--step:'+100/(steps*6)+'%">'+ticks.join('')+'</div></div>'
+}
+$('stereoMeters').innerHTML=stereoScales.map(stereoMeterMarkup).join('')
+// Aceitar uma mudança de faixa somente após três blocos distintos do mesmo lado.
+// Repetir o desenho ou alternar o gráfico não avança a confirmação.
+const gradeWindow=[]
+function stableGrade(i,id,grade){
+ let state=gradeWindow[i]
+ if(!state||id<state.id||id-state.id>600000){
+  gradeWindow[i]={id,shown:grade,recent:[grade]}
+  return grade
+ }
+ if(id!==state.id){
+  state.id=id
+  state.recent=[...state.recent.slice(-2),grade]
+  if(state.recent.length===3)state.shown=clamp(state.shown,min(...state.recent),max(...state.recent))
+ }
+ return state.shown
+}
+function stereoMeters(r){
  const b=r?.balance
  const balance=valid(b)?abs(b)<.1?'Centro':value(abs(b),' dB')+(b<0?' L':' R'):'—'
  const mono=r?.mono<=-120?'≤ −120 dB':value(r?.mono,' dB')
- const labels=['(L+R)/2','(L−R)/2','Balanço','Soma mono']
  const readings=[value(r?.peaks?.[2],' dBFS'),value(r?.peaks?.[3],' dBFS'),balance,mono]
- start('waves','Forma de onda · 5 s · '+labels.map((v,i)=>v+' '+readings[i]).join(' · '))
- title(26,40,'pulse','Forma de onda');right('Últimos 5 s',996,40,19,fg)
+ const levels=[r?.peaks?.[2],r?.peaks?.[3],b,r?.mono]
+ return stereoScales.map((scale,i)=>{
+  const v=levels[i],ok=!!r?.locked&&valid(v)
+  const badge=$('stGrade'+i),pointer=$('stPointer'+i),fill=$('stFill'+i)
+  const reading=ok?readings[i]:'—'
+  if($('stValue'+i).textContent!==reading)$('stValue'+i).textContent=reading
+  pointer.hidden=!ok
+  badge.hidden=!ok||!scale.limits
+  fill.hidden=!ok||!!scale.limits
+  let grade=ok?'level':'off'
+  if(ok){
+   const pos=stereoPosition(scale,v)
+   pointer.style.left=pos
+   if(scale.limits)grade=stableGrade(i,r.id,stereoGrade(scale,v))
+   else fill.style.width=pos
+  }else gradeWindow[i]=null
+  const label=stereoGrades[grade]||''
+  if(badge.textContent!==label)badge.textContent=label
+  $('stMeter'+i).dataset.grade=String(grade)
+  return scale.label+' '+reading+(label?' · '+label:'')
+ }).join(' · ')
+}
+function stereoWave(r,history){
+ start('waves','Forma de onda · 5 s · '+stereoMeters(r),false)
+ title(26,26,'pulse','Forma de onda');right('Últimos 5 s',996,26,19,fg)
  const w=919,x=69
  for(let j=0;j<2;j++){
-  const y=111+91*j,col=j?blue:mint
+  const y=69+55*j,col=j?blue:mint
   txt(j?'R':'L',24,y,21,col,1)
-  rect(x,y-40,w,80,'#081421',6)
+  rect(x,y-24,w,48,'#081421',6)
   line(x,y,x+w,y,edge)
-  for(let k=0;k<=5;k++)line(x+w*k/5,y-40,x+w*k/5,y+40,grid)
+  for(let k=0;k<=5;k++)line(x+w*k/5,y-24,x+w*k/5,y+24,grid)
   c.beginPath()
   for(const [age,row] of history){
    if(age>=5||!row.wave)continue
    for(let i=0;i<50;i++){
     const at=x+w*(1-(age+(50-i)/200)/5),k=i*4+j*2
     if(at<x)continue
-    c.moveTo(at,y-clamp(row.wave[k]/63,-1,1)*39+.5)
-    c.lineTo(at,y-clamp(row.wave[k+1]/63,-1,1)*39-.5)
+    c.moveTo(at,y-clamp(row.wave[k]/63,-1,1)*23+.5)
+    c.lineTo(at,y-clamp(row.wave[k+1]/63,-1,1)*23-.5)
    }
   }
   c.strokeStyle=col;c.lineWidth=1.25;c.stroke()
  }
- for(let j=0;j<=5;j++)txt(j===5?'Agora':(j-5)+' s',x+w*j/5,264,17,dim,2,j===5?'right':j?'center':'left')
- line(26,287,999,287)
- labels.forEach((s,j)=>{
-  const mid=128+256*j
-  if(j)line(mid-128,301,mid-128,366)
-  center(s,mid,312,19,fg,1)
-  center(readings[j],mid,348,24,[mint,blue,white,r?.mono<-6?coral:mint][j],1)
- })
+ for(let j=0;j<=5;j++)txt(j===5?'Agora':(j-5)+' s',x+w*j/5,164,17,dim,2,j===5?'right':j?'center':'left')
 }
 function stereoHistory(history,points){
  const x=76,w=889,y=99,h=205
@@ -1487,6 +1604,7 @@ function showStereo(data){
  }else paintStereo(stereoRows.at(-1))
 }
 function clearStereo(){
+ gradeWindow.length=0
  stereoRows=[];stereoLast=0;shownStereo=null
 }
 function chooseStereoPlot(history){

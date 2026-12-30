@@ -1591,6 +1591,12 @@ class Monitor:
                 now = time.monotonic()
                 for view, channel in zip(channels, self.channels):
                     view['incidents'] = channel.incidents.visible(now)
+                    if web and not display:
+                        # Somente os textos decodificados. A galeria e os grupos ficam na aba RDS.
+                        service = channel.broadcast
+                        if (channel.p['enabled'] and channel.m and not channel.error and service
+                                and service.get('sync') and (not self.live or view['acquisition']['receiving'])):
+                            view['rds_text'] = {k:service['info'][k] for k in ('ps','rt') if k in service['info']}
                     for item in view['incidents']:
                         if item['state']=='active' and isinstance(self.bot,Bots):
                             ident = channel.incidents.rows[item['key']]['event_id']

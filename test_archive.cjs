@@ -73,6 +73,21 @@ async function test(pathname,viewer=false){
    await nodes.save.onclick()
    assert.deepEqual(calls,['/state'])
   }
+  assert.equal(nodes.stationRT0.textContent,'—')
+  const rt='<img src=x> Música'.padEnd(64,'A')
+  state.channels[0].rds_text={ps:'CLASSICP',rt}
+  ctx.show(state.channels)
+  assert.equal(nodes.stationPS0.textContent,'CLASSICP')
+  assert.equal(nodes.stationRT0.textContent,rt)
+  assert.equal(nodes.stationRT1.textContent,'—')
+  assert.equal(nodes.stationRT0.html,undefined)
+  state.channels[0].rds_text={ps:'PAN'}
+  ctx.show(state.channels)
+  assert.equal(nodes.stationRT0.textContent,'—')
+  assert.equal(nodes.stationPS0.textContent,'PAN')
+  delete state.channels[0].rds_text
+  ctx.show(state.channels)
+  assert.equal(nodes.stationPS0.textContent,'—')
   const previousFetch=ctx.fetch
   await testAudio(ctx,nodes,state)
   ctx.fetch=previousFetch
@@ -341,7 +356,7 @@ function verifyChrome(){
      const stations=[[1,1,'Classic Pan',88.3],[2,2,'Jovem Pan',91.1]]
      const rows=${fs.readFileSync('tests/dupla.json','utf8')}
      const incidents=['active','recent','resolved'].map((state,i)=>({key:['audio','rf','pilot'][i],state,label:'Falha',since:'10:10:10',seconds:10}))
-     if(url==='/state')return {box:{ready:true,version:'0.1.1',update_tag:'v0.1.10',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,ram_pct:38.6,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
+     if(url==='/state')return {box:{ready:true,version:'0.1.1',update_tag:'v0.1.10',ip:'192.0.2.1',port:8443,resources:{cpu_pct:100,ram_pct:38.6,card_pct:37.5},thermal:{sensors:[{label:'CPU',current:60000}]}},live:true,read_only:${viewer},can_listen:true,indicator:{label:'Ethernet OK - RF OK',level:'ok'},rows,channels:rows.map(()=>({incidents,rds_text:{ps:'CLASSICP',rt:'W'.repeat(64)},at:'29/12 21:34:39',active:{audio:'Alerta'},below:{},m:{audio:-40,rf:-24,pilot:-25,rds:-37}}))}
      if(url.startsWith('/api/audit'))return {live:true,actors:['fm'],count:1,rows:[{actor:'fm',ts:1800000180,ip:'192.0.2.5',action:'Expiração',result:'Sucesso',detail:'15 minutos de inatividade',ref:'01ab23cd45ef67ab'}]}
      if(url.startsWith('/api/logs'))return {live:true,stations,count:1,failure_time:{seconds:87},rows:[[1800000100,1,'rf','alert','RF baixa']]}
      return {live:true,stations,station:1,start:1800000000,end:1800003540,step:1,rows:[[0,...Array(7).fill([-40,-30,-20]).flat()]],system:[['cpu',1,1,2,3],['ram',1,31,33.5,34],['card',1,15,15,15]],heat:[['cpu',1,61000,63100,1800000080]]}
@@ -359,7 +374,9 @@ function verifyChrome(){
      const route='${page}'
      const strip=document.querySelector('#systemStrip')
      const metricsOK=strip.offsetWidth>0&&strip.textContent.includes('60,0 °C')&&strip.textContent.includes('100,0%')&&strip.textContent.includes('38,6%')&&strip.textContent.includes('37,5%')
-     const ok=route==='/'?metricsOK&&q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
+     const radioText=document.getElementById('stationRT0')
+     const ok=route==='/'?metricsOK&&radioText.textContent.length===64&&radioText.scrollWidth<=radioText.clientWidth+1&&
+       document.getElementById('stationPS0').textContent==='CLASSICP'&&q('.listen:enabled')===2&&q('.inc.active')===2&&q('.inc')===6&&document.getElementById('archive').hidden:
        route==='/logs'?document.getElementById('exportPDF').offsetWidth>0&&document.getElementById('pdfScope').offsetWidth>0&&q('#records .logrow')===1&&q('#station option')===3&&
         (!${viewer}||document.getElementById('logTabs').hidden)&&
         (auditTest?document.getElementById('records').textContent.includes('Expiração')&&document.getElementById('failureTime').hidden:

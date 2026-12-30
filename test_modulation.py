@@ -177,6 +177,39 @@ class Web(unittest.TestCase):
         self.assertNotIn(self.rows[0]['name'],str(stereo))
         self.assertIsNone(stereo['stereo'])
 
+    def test_station_text_on_monitor(self):
+        c=self.app.channels[0]
+        text=dict(ps='CLASSICP',rt='Música <&> '.ljust(64,'X'))
+        broadcast=dict(info=dict(text,pi=0xb8f3,artist='privado'),sync=True,
+                       _images={'key':('image/png',b'privado')},history=['privado'])
+        c.acquisition.received(os.getpid(),c.audio)
+        c.update(dict(radio.inspect(radio.synthetic()),_broadcast=broadcast))
+        def read(headers):
+            return json.loads(call(self.addr,'/state',headers)[2])['channels']
+        state=read(self.h)
+        self.assertEqual(state[0]['rds_text'],text)
+        self.assertNotIn('privado',str(state))
+        self.assertNotIn('rds_text',state[1])
+        self.assertNotIn('rds_text',self.app.state(display=True)['channels'][0])
+        self.assertNotIn('rds_text',self.app.state()['channels'][0])
+        refs=monitor.station_keys(self.rows)
+        for i in (0,1):
+            name='consulta'+str(i)
+            self.assertEqual(call(self.addr,'/viewers',self.h,dict(action='create',name=name,
+                             password='7',scope=[refs[i]]))[0],200)
+            restricted=read({**login(self.addr,'7',name),'X-FM-Panel':'1'})
+            self.assertEqual(len(restricted),1)
+            self.assertEqual(restricted[0].get('rds_text'),None if i else text)
+        c.broadcast=dict(broadcast,info={'ps':'PAN'})
+        self.assertEqual(read(self.h)[0]['rds_text'],{'ps':'PAN'})
+        c.broadcast=dict(broadcast,sync=False)
+        self.assertNotIn('rds_text',read(self.h)[0])
+        c.broadcast=broadcast
+        c.acquisition.interrupted('USB')
+        self.assertNotIn('rds_text',read(self.h)[0])
+        c.fault('USB')
+        self.assertNotIn('rds_text',read(self.h)[0])
+
     def test_rds_access_and_fault(self):
         url='/api/modulation?slot=1&rds=1'
         self.assertEqual(call(self.addr,url)[0],401)
